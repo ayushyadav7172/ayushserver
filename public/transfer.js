@@ -1140,6 +1140,8 @@
     // Update URL query without full page reload
     const url = new URL(window.location);
     url.searchParams.set('room', cleanRoom);
+    const savedTab = localStorage.getItem('ffstudio-transfer-tab') || 'radar';
+    url.searchParams.set('tab', savedTab);
     window.history.replaceState({}, '', url);
 
     updateIdentityUI();
@@ -1216,7 +1218,7 @@
 
   // ======================== TAB NAVIGATION & DOM BINDINGS ========================
   function initDOM() {
-    // Stepper Tab Switching
+    // Stepper Tab Switching with persistence
     const tabs = document.querySelectorAll('#transferNav .nav-item');
     const panels = {
       radar: document.getElementById('tab-radar'),
@@ -1224,32 +1226,63 @@
       clipboard: document.getElementById('tab-clipboard')
     };
 
+    function activateTab(target, updateUrl = true) {
+      if (!panels[target]) return;
+      tabs.forEach((t) => {
+        if (t.getAttribute('data-tab') === target) {
+          t.classList.add('active');
+        } else {
+          t.classList.remove('active');
+        }
+      });
+
+      Object.keys(panels).forEach((k) => {
+        if (panels[k]) {
+          panels[k].style.display = k === target ? 'block' : 'none';
+          if (k === target) panels[k].classList.add('active');
+          else panels[k].classList.remove('active');
+        }
+      });
+
+      // Persist active tab across page refreshes
+      try {
+        localStorage.setItem('ffstudio-transfer-tab', target);
+      } catch (e) {}
+
+      if (updateUrl) {
+        const url = new URL(window.location);
+        url.searchParams.set('tab', target);
+        window.history.replaceState({}, '', url);
+      }
+    }
+
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
         const target = tab.getAttribute('data-tab');
-        tabs.forEach((t) => t.classList.remove('active'));
-        tab.classList.add('active');
-
-        Object.keys(panels).forEach((k) => {
-          if (panels[k]) {
-            panels[k].style.display = k === target ? 'block' : 'none';
-            if (k === target) panels[k].classList.add('active');
-            else panels[k].classList.remove('active');
-          }
-        });
+        activateTab(target, true);
       });
     });
 
-    // Check query params for default tab (e.g. `?tab=vault&code=829104`)
+    // Restore active tab: 1) URL query param, 2) localStorage, 3) default 'radar'
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('tab') === 'vault') {
-      const vaultNav = document.querySelector('#transferNav .nav-item[data-tab="vault"]');
-      if (vaultNav) vaultNav.click();
-      const codeFromUrl = urlParams.get('code');
-      if (codeFromUrl) {
-        const claimInput = document.getElementById('claimCodeInput');
-        if (claimInput) claimInput.value = codeFromUrl;
-      }
+    const tabFromUrl = urlParams.get('tab');
+    let initialTab = tabFromUrl;
+    if (!initialTab || !panels[initialTab]) {
+      try {
+        initialTab = localStorage.getItem('ffstudio-transfer-tab');
+      } catch (e) {}
+    }
+    if (!initialTab || !panels[initialTab]) {
+      initialTab = 'radar';
+    }
+
+    activateTab(initialTab, false);
+
+    // Pre-fill claim code if present in URL (e.g. `?code=829104`)
+    const codeFromUrl = urlParams.get('code');
+    if (codeFromUrl) {
+      const claimInput = document.getElementById('claimCodeInput');
+      if (claimInput) claimInput.value = codeFromUrl;
     }
 
     // Edit Device Name Button
