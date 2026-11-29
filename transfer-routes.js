@@ -109,6 +109,13 @@ function createTransferRouter({
     // Client IP detection
     const clientIp = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 
+    // Prevent socket idle timeout for long-lived SSE connections
+    if (req.socket) {
+      req.socket.setTimeout(0);
+      req.socket.setNoDelay?.(true);
+      req.socket.setKeepAlive?.(true);
+    }
+
     // Prepare SSE headers
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -116,7 +123,10 @@ function createTransferRouter({
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
-    // If an existing peer with this ID exists, close it
+    // Advise browser client to wait 3s before retrying dropped connections
+    res.write('retry: 3000\n\n');
+
+    // If an existing peer with this ID exists, cleanly close the previous socket
     if (peers.has(peerId)) {
       const oldPeer = peers.get(peerId);
       if (oldPeer.pingTimer) clearInterval(oldPeer.pingTimer);
@@ -176,8 +186,11 @@ function createTransferRouter({
     // Handle disconnect
     req.on('close', () => {
       clearInterval(pingTimer);
-      peers.delete(peerId);
-      broadcastToRoom(room, 'peer-left', { peerId }, peerId);
+      // Only delete if this instance is still the registered peer connection
+      if (peers.get(peerId) === peerInfo) {
+        peers.delete(peerId);
+        broadcastToRoom(room, 'peer-left', { peerId }, peerId);
+      }
     });
   });
 
