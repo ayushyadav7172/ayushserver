@@ -48,6 +48,25 @@
       border-color: rgba(239, 68, 68, 0.35);
       color: #f87171;
     }
+    @media (max-width: 640px) {
+      .auth-user-badge {
+        font-size: 11px !important;
+        padding: 3px 7px !important;
+        gap: 4px !important;
+        white-space: nowrap;
+      }
+      .badge-user-name {
+        display: none !important;
+      }
+      .btn-logout {
+        font-size: 11px !important;
+        padding: 4px 8px !important;
+        white-space: nowrap;
+      }
+      #authBadgeContainer {
+        gap: 4px !important;
+      }
+    }
     .mode-btn-locked {
       opacity: 0.6 !important;
       cursor: not-allowed !important;
@@ -121,7 +140,7 @@
     const badge = document.createElement('span');
     badge.className = `auth-user-badge ${user.role}`;
     badge.innerHTML = user.role === 'admin'
-      ? `🛡️ Admin (${escapeHtml(user.username)})`
+      ? `🛡️ Admin <span class="badge-user-name">(${escapeHtml(user.username)})</span>`
       : '👤 Guest';
     badge.title = user.role === 'admin'
       ? 'Administrator - Full Server & Storage Access'
