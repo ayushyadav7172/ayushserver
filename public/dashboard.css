@@ -297,63 +297,8 @@ body {
   animation: spin 0.6s linear infinite;
 }
 
-/* Topbar Dash Nav */
-.dash-nav {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-right: 12px;
-}
-
-.dash-nav-link {
-  color: var(--dash-muted);
-  text-decoration: none;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 6px 10px;
-  border-radius: 6px;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-
-.dash-nav-link:hover {
-  color: var(--dash-text);
-  background: var(--dash-surface-hover);
-}
-
-.dash-nav-link.active {
-  color: var(--dash-primary);
-  background: rgba(56, 189, 248, 0.12);
-}
-
 @media (max-width: 768px) {
   html { font-size: 13.5px; }
-  .topbar {
-    height: auto !important;
-    min-height: 50px;
-    padding: 8px 12px !important;
-    flex-wrap: wrap;
-    gap: 8px !important;
-  }
-  .dash-nav {
-    order: 3;
-    width: 100%;
-    margin-right: 0;
-    margin-top: 2px;
-    gap: 6px;
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
-  }
-  .dash-nav::-webkit-scrollbar {
-    display: none;
-  }
-  .dash-nav-link {
-    font-size: 12px;
-    padding: 5px 8px;
-  }
   .dashboard-container {
     padding: 12px 10px 48px;
   }

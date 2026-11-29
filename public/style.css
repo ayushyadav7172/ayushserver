@@ -200,6 +200,16 @@ code, pre, .mono { font-family: var(--mono); }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 
 .topbar-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.topbar-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  border-radius: var(--r-sm);
+  white-space: nowrap;
+}
+.btn-text-desktop { display: inline; }
 .sys-status {
   display: inline-flex;
   align-items: center;
@@ -1124,6 +1134,8 @@ details[open] > .collapsible-head .collapsible-arrow { transform: rotate(180deg)
     color: var(--text) !important;
     background: var(--surface-3) !important;
   }
+  .btn-text-desktop { display: none; }
+  .nav-link-dash, .nav-link-transfer { display: none; }
 
   .panel-header { flex-direction: column; gap: 8px; margin-bottom: 14px; }
   .panel-header h1 { font-size: 1.25rem; }
