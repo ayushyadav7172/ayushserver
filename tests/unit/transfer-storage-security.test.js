@@ -257,6 +257,36 @@ describe('Transfer Studio Direct Storage Security & Penetration Tests', () => {
     assert.ok(zipString.includes('documents/secret.pdf'), 'ZIP must contain documents/secret.pdf');
   });
 
+  test('Admin Access: ZIP download preserves file metadata (timestamps, unix permissions)', async () => {
+    currentAuthRole = 'admin';
+    const res = await fetch(`${baseUrl}/api/transfer/storage/zip?path=${encodeURIComponent(testStorageDir)}`);
+    assert.equal(res.status, 200);
+    const zipBuffer = Buffer.from(await res.arrayBuffer());
+
+    // Locate Central Directory Header (0x02014b50)
+    const cdSig = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+    const cdIdx = zipBuffer.indexOf(cdSig);
+    assert.ok(cdIdx !== -1, 'Central directory header must be present');
+
+    const versionMadeBy = zipBuffer.readUInt16LE(cdIdx + 4);
+    assert.equal(versionMadeBy, 0x0314, 'Version made by should be Unix (0x03) + ZIP 2.0 (0x14)');
+
+    const dosTime = zipBuffer.readUInt16LE(cdIdx + 12);
+    const dosDate = zipBuffer.readUInt16LE(cdIdx + 14);
+    assert.ok(dosTime > 0, 'DOS time must be valid non-zero');
+    assert.ok(dosDate > 0, 'DOS date must be valid non-zero');
+
+    const fnLen = zipBuffer.readUInt16LE(cdIdx + 28);
+    const extraLen = zipBuffer.readUInt16LE(cdIdx + 30);
+    assert.ok(extraLen >= 9, 'Extra field must include Info-ZIP extended timestamp (at least 9 bytes)');
+
+    const extraField = zipBuffer.slice(cdIdx + 46 + fnLen, cdIdx + 46 + fnLen + extraLen);
+    assert.equal(extraField.readUInt16LE(0), 0x5455, 'Extra field header ID must be 0x5455 (UT / Extended Timestamp)');
+    assert.equal(extraField.readUInt8(4), 0x01, 'Extra field flag must indicate modification time present');
+    const mtimeSec = extraField.readUInt32LE(5);
+    assert.ok(mtimeSec > 1700000000, 'Modification timestamp must be a valid recent Unix epoch time');
+  });
+
   // ==================== ERROR BOUNDARY CHECKS ====================
   test('Admin Access: Missing path returns 400 Bad Request', async () => {
     currentAuthRole = 'admin';
