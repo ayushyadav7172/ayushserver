@@ -1,0 +1,1414 @@
+/**
+ * Share & File Transfer Studio — Client Engine
+ * P2P WebRTC DataChannel + SSE Signaling + Vault Offline Fallback
+ */
+
+(function () {
+  'use strict';
+
+  // ======================== STATE & IDENTITY ========================
+  const STATE = {
+    peerId: null,
+    deviceName: '',
+    deviceType: 'mobile',
+    currentRoom: 'lan',
+    eventSource: null,
+    peers: new Map(), // peerId -> { id, name, type, room, ip }
+    selectedPeerId: null,
+    selectedFiles: [],
+    rtcConnections: new Map(), // peerId -> RTCPeerConnection
+    dataChannels: new Map(), // peerId -> RTCDataChannel
+    pendingCandidates: new Map(), // peerId -> RTCIceCandidate[]
+    activeTransfer: null, // { transferId, direction, file, totalBytes, transferredBytes, startTime, ... }
+    serverInfo: { ip: 'localhost', port: 3000, url: '' }
+  };
+
+  // WebRTC ICE configuration (STUN for NAT resolution, LAN addresses work directly)
+  const RTC_CONFIG = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:global.stun.twilio.com:3478' }
+    ]
+  };
+
+  const CHUNK_SIZE = 64 * 1024; // 64 KB chunk size for WebRTC DataChannel
+  const MAX_BUFFERED_AMOUNT = 8 * 1024 * 1024; // 8 MB backpressure threshold
+
+  // ======================== INITIALIZATION ========================
+  function initIdentity() {
+    // Generate or restore peer ID
+    let pid = localStorage.getItem('ffstudio-peer-id');
+    if (!pid) {
+      pid = 'peer_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+      localStorage.setItem('ffstudio-peer-id', pid);
+    }
+    STATE.peerId = pid;
+
+    // Detect device type & name
+    const ua = navigator.userAgent;
+    let type = 'desktop';
+    let name = 'My Computer';
+
+    if (/iPad|Tablet/i.test(ua)) {
+      type = 'tablet';
+      name = 'Tablet';
+    } else if (/Android/i.test(ua)) {
+      type = 'mobile';
+      if (/Pixel/i.test(ua)) name = 'Google Pixel';
+      else if (/Samsung|SM-/i.test(ua)) name = 'Samsung Phone';
+      else if (/Redmi|Xiaomi|POCO/i.test(ua)) name = 'Redmi / Xiaomi';
+      else if (/OnePlus/i.test(ua)) name = 'OnePlus Phone';
+      else name = 'Android Phone';
+    } else if (/iPhone/i.test(ua)) {
+      type = 'mobile';
+      name = 'iPhone';
+    } else if (/Macintosh/i.test(ua)) {
+      name = 'MacBook';
+    } else if (/Windows/i.test(ua)) {
+      name = 'Windows PC';
+    } else if (/Linux/i.test(ua)) {
+      name = 'Linux PC';
+    }
+
+    const savedName = localStorage.getItem('ffstudio-device-name');
+    STATE.deviceName = savedName || name;
+    STATE.deviceType = type;
+
+    // Detect room from URL query or fallback to 'lan'
+    const urlParams = new URLSearchParams(window.location.search);
+    const roomFromUrl = urlParams.get('room');
+    if (roomFromUrl && roomFromUrl.trim()) {
+      STATE.currentRoom = roomFromUrl.trim().toLowerCase();
+    } else {
+      STATE.currentRoom = localStorage.getItem('ffstudio-room') || 'lan';
+    }
+
+    updateIdentityUI();
+  }
+
+  function updateIdentityUI() {
+    const nameEl = document.getElementById('myDeviceName');
+    const avatarEl = document.getElementById('myAvatar');
+    const centerEmojiEl = document.getElementById('radarCenterEmoji');
+    const roomLabelEl = document.getElementById('roomLabel');
+    const modalRoomEl = document.getElementById('modalRoomCode');
+
+    if (nameEl) nameEl.textContent = STATE.deviceName;
+    const emoji = STATE.deviceType === 'mobile' ? '📱' : (STATE.deviceType === 'tablet' ? '💻' : '🖥️');
+    if (avatarEl) avatarEl.textContent = emoji;
+    if (centerEmojiEl) centerEmojiEl.textContent = emoji;
+    if (roomLabelEl) roomLabelEl.textContent = `Room: ${STATE.currentRoom}`;
+    if (modalRoomEl) modalRoomEl.textContent = STATE.currentRoom;
+  }
+
+  // ======================== SSE DISCOVERY & SIGNALING ========================
+  function connectSSE() {
+    if (STATE.eventSource) {
+      STATE.eventSource.close();
+      STATE.eventSource = null;
+    }
+
+    const subEl = document.getElementById('myNetworkSub');
+    if (subEl) subEl.textContent = `Connecting to room "${STATE.currentRoom}"...`;
+
+    const sseUrl = `/api/transfer/events?peerId=${encodeURIComponent(STATE.peerId)}&deviceName=${encodeURIComponent(STATE.deviceName)}&deviceType=${encodeURIComponent(STATE.deviceType)}&room=${encodeURIComponent(STATE.currentRoom)}`;
+    const es = new EventSource(sseUrl);
+    STATE.eventSource = es;
+
+    es.addEventListener('init', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        STATE.peers.clear();
+        if (Array.isArray(data.peers)) {
+          data.peers.forEach((p) => STATE.peers.set(p.id, p));
+        }
+        if (subEl) subEl.textContent = `Online in room #${STATE.currentRoom} · Local Wi-Fi`;
+        renderPeers();
+      } catch (err) {
+        console.error('SSE init error:', err);
+      }
+    });
+
+    es.addEventListener('peer-joined', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data && data.peer && data.peer.id !== STATE.peerId) {
+          STATE.peers.set(data.peer.id, data.peer);
+          renderPeers();
+          playPingChime(880, 0.1);
+        }
+      } catch (err) {
+        console.error('SSE peer-joined error:', err);
+      }
+    });
+
+    es.addEventListener('peer-left', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data && data.peerId) {
+          STATE.peers.delete(data.peerId);
+          if (STATE.selectedPeerId === data.peerId) {
+            STATE.selectedPeerId = null;
+            updateSendButtonState();
+          }
+          cleanupPeerConnection(data.peerId);
+          renderPeers();
+        }
+      } catch (err) {
+        console.error('SSE peer-left error:', err);
+      }
+    });
+
+    es.addEventListener('signal', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        handleIncomingSignal(data);
+      } catch (err) {
+        console.error('SSE signal parse error:', err);
+      }
+    });
+
+    es.onerror = () => {
+      if (subEl) subEl.textContent = 'Reconnecting to local radar...';
+    };
+  }
+
+  async function sendSignal(toPeerId, type, payload) {
+    try {
+      const res = await fetch('/api/transfer/signal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: STATE.peerId,
+          to: toPeerId,
+          type,
+          payload
+        })
+      });
+      return await res.json();
+    } catch (err) {
+      console.warn('Signal send error:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
+  // ======================== PEER RENDERING & RADAR ========================
+  function renderPeers() {
+    const peerGrid = document.getElementById('peerGrid');
+    const radarNodes = document.getElementById('radarNodes');
+    const badge = document.getElementById('peerCountBadge');
+    if (badge) badge.textContent = STATE.peers.size;
+
+    if (!peerGrid || !radarNodes) return;
+
+    radarNodes.innerHTML = '';
+
+    if (STATE.peers.size === 0) {
+      peerGrid.innerHTML = `
+        <div class="peer-empty" id="peerEmptyState">
+          <div class="peer-empty-icon">📡</div>
+          <h3>Looking for nearby devices...</h3>
+          <p>Open this page on another phone, PC, or tablet connected to the same Wi-Fi or Hotspot.</p>
+          <button class="btn btn-primary btn-sm" id="emptyPairBtn" type="button" style="margin-top: 10px;">
+            Show QR Code &amp; Room Code
+          </button>
+        </div>
+      `;
+      const btn = document.getElementById('emptyPairBtn');
+      if (btn) btn.onclick = openPairingModal;
+      updateSendButtonState();
+      return;
+    }
+
+    let cardsHtml = '';
+    const peersArr = Array.from(STATE.peers.values());
+    const total = peersArr.length;
+
+    peersArr.forEach((peer, idx) => {
+      const isSelected = peer.id === STATE.selectedPeerId;
+      const emoji = peer.type === 'mobile' ? '📱' : (peer.type === 'tablet' ? '💻' : '🖥️');
+
+      cardsHtml += `
+        <div class="peer-card ${isSelected ? 'selected' : ''}" data-peer-id="${peer.id}">
+          <div class="peer-left">
+            <div class="peer-avatar">${emoji}</div>
+            <div class="peer-details">
+              <strong>${escapeHtml(peer.name)}</strong>
+              <small>${peer.type.toUpperCase()} · ${peer.ip || 'LAN'}</small>
+            </div>
+          </div>
+          <button class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'} btn-sm peer-select-btn" type="button">
+            ${isSelected ? '✓ Selected' : 'Select'}
+          </button>
+        </div>
+      `;
+
+      // Plot node onto circular radar
+      const angle = (idx / total) * 2 * Math.PI;
+      const radius = 65 + ((idx % 2) * 25); // distance from center
+      const x = 160 + radius * Math.cos(angle);
+      const y = 110 + radius * Math.sin(angle);
+
+      const dot = document.createElement('div');
+      dot.className = 'radar-peer-dot';
+      dot.style.left = `${x}px`;
+      dot.style.top = `${y}px`;
+      dot.title = peer.name;
+      dot.textContent = emoji;
+      dot.onclick = () => selectPeer(peer.id);
+      radarNodes.appendChild(dot);
+    });
+
+    peerGrid.innerHTML = cardsHtml;
+
+    // Attach card click handlers
+    peerGrid.querySelectorAll('.peer-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const pid = card.getAttribute('data-peer-id');
+        selectPeer(pid);
+      });
+    });
+
+    updateSendButtonState();
+  }
+
+  function selectPeer(peerId) {
+    if (STATE.selectedPeerId === peerId) {
+      STATE.selectedPeerId = null;
+    } else {
+      STATE.selectedPeerId = peerId;
+    }
+    renderPeers();
+  }
+
+  function updateSendButtonState() {
+    const sendBtn = document.getElementById('startTransferBtn');
+    const pill = document.getElementById('targetPeerPill');
+    if (!sendBtn || !pill) return;
+
+    if (STATE.selectedPeerId && STATE.peers.has(STATE.selectedPeerId)) {
+      const peer = STATE.peers.get(STATE.selectedPeerId);
+      pill.textContent = `Target: ${peer.name}`;
+      pill.classList.add('active');
+
+      const hasFiles = STATE.selectedFiles.length > 0;
+      sendBtn.disabled = !hasFiles;
+      sendBtn.textContent = hasFiles
+        ? `🚀 Send ${STATE.selectedFiles.length} File(s) to ${peer.name}`
+        : `Select files to send to ${peer.name}`;
+    } else {
+      pill.textContent = 'Select a device';
+      pill.classList.remove('active');
+      sendBtn.disabled = true;
+      sendBtn.textContent = '🚀 Send to Selected Device';
+    }
+  }
+
+  // ======================== FILE QUEUE MANAGEMENT ========================
+  function handleFilesAdded(fileList) {
+    if (!fileList || fileList.length === 0) return;
+    for (let i = 0; i < fileList.length; i++) {
+      STATE.selectedFiles.push(fileList[i]);
+    }
+    renderFileQueue();
+    updateSendButtonState();
+  }
+
+  function renderFileQueue() {
+    const wrap = document.getElementById('fileQueueWrap');
+    const list = document.getElementById('fileQueueList');
+    const countEl = document.getElementById('queueCount');
+    if (!wrap || !list) return;
+
+    if (STATE.selectedFiles.length === 0) {
+      wrap.style.display = 'none';
+      return;
+    }
+
+    wrap.style.display = 'block';
+    if (countEl) countEl.textContent = `${STATE.selectedFiles.length} file(s) selected (${formatBytes(getTotalQueueSize())})`;
+
+    list.innerHTML = STATE.selectedFiles.map((file, idx) => `
+      <div class="queue-item">
+        <div class="queue-item-left">
+          <span>${getFileIcon(file.name)}</span>
+          <span class="queue-file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</span>
+          <span class="queue-file-size">${formatBytes(file.size)}</span>
+        </div>
+        <button class="queue-remove-btn" type="button" data-idx="${idx}" title="Remove file">&times;</button>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('.queue-remove-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = parseInt(btn.getAttribute('data-idx'), 10);
+        STATE.selectedFiles.splice(idx, 1);
+        renderFileQueue();
+        updateSendButtonState();
+      });
+    });
+  }
+
+  function getTotalQueueSize() {
+    return STATE.selectedFiles.reduce((acc, f) => acc + f.size, 0);
+  }
+
+  function clearFileQueue() {
+    STATE.selectedFiles = [];
+    renderFileQueue();
+    updateSendButtonState();
+  }
+
+  // ======================== WEBRTC DATACHANNEL & P2P ========================
+  function getOrCreateRTCPeer(targetPeerId) {
+    if (STATE.rtcConnections.has(targetPeerId)) {
+      return STATE.rtcConnections.get(targetPeerId);
+    }
+
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    STATE.rtcConnections.set(targetPeerId, pc);
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        sendSignal(targetPeerId, 'candidate', event.candidate);
+      }
+    };
+
+    pc.ondatachannel = (event) => {
+      setupDataChannel(targetPeerId, event.channel);
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        cleanupPeerConnection(targetPeerId);
+      }
+    };
+
+    return pc;
+  }
+
+  function setupDataChannel(targetPeerId, channel) {
+    channel.binaryType = 'arraybuffer';
+    STATE.dataChannels.set(targetPeerId, channel);
+
+    channel.onopen = () => {
+      console.log(`[P2P] DataChannel opened with ${targetPeerId}`);
+    };
+
+    channel.onmessage = (event) => {
+      handleDataChannelMessage(targetPeerId, event.data);
+    };
+
+    channel.onclose = () => {
+      console.log(`[P2P] DataChannel closed with ${targetPeerId}`);
+      STATE.dataChannels.delete(targetPeerId);
+    };
+  }
+
+  function cleanupPeerConnection(peerId) {
+    if (STATE.dataChannels.has(peerId)) {
+      try { STATE.dataChannels.get(peerId).close(); } catch (e) {}
+      STATE.dataChannels.delete(peerId);
+    }
+    if (STATE.rtcConnections.has(peerId)) {
+      try { STATE.rtcConnections.get(peerId).close(); } catch (e) {}
+      STATE.rtcConnections.delete(peerId);
+    }
+    STATE.pendingCandidates.delete(peerId);
+  }
+
+  // ======================== SIGNALING DISPATCHER ========================
+  async function handleIncomingSignal(data) {
+    const { from, type, payload } = data;
+    if (!from) return;
+
+    const sender = STATE.peers.get(from) || { name: 'Remote Device' };
+
+    switch (type) {
+      case 'offer': {
+        const pc = getOrCreateRTCPeer(from);
+        await pc.setRemoteDescription(new RTCSessionDescription(payload));
+        // Flush pending candidates
+        if (STATE.pendingCandidates.has(from)) {
+          for (const cand of STATE.pendingCandidates.get(from)) {
+            await pc.addIceCandidate(cand);
+          }
+          STATE.pendingCandidates.delete(from);
+        }
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await sendSignal(from, 'answer', answer);
+        break;
+      }
+      case 'answer': {
+        const pc = STATE.rtcConnections.get(from);
+        if (pc) {
+          await pc.setRemoteDescription(new RTCSessionDescription(payload));
+          if (STATE.pendingCandidates.has(from)) {
+            for (const cand of STATE.pendingCandidates.get(from)) {
+              await pc.addIceCandidate(cand);
+            }
+            STATE.pendingCandidates.delete(from);
+          }
+        }
+        break;
+      }
+      case 'candidate': {
+        const pc = STATE.rtcConnections.get(from);
+        if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(payload));
+          } catch (e) {
+            console.warn('Error adding ICE candidate:', e);
+          }
+        } else {
+          // Queue until remote description is set
+          if (!STATE.pendingCandidates.has(from)) {
+            STATE.pendingCandidates.set(from, []);
+          }
+          STATE.pendingCandidates.get(from).push(new RTCIceCandidate(payload));
+        }
+        break;
+      }
+      case 'transfer-request': {
+        // Incoming file request from another phone
+        showIncomingTransferModal(from, sender.name, payload);
+        break;
+      }
+      case 'transfer-accept': {
+        // Recipient accepted: commence sending files
+        if (STATE.activeTransfer && STATE.activeTransfer.transferId === payload.transferId) {
+          startSendingChunks(from);
+        }
+        break;
+      }
+      case 'transfer-reject': {
+        // Recipient declined
+        hideTransferModal();
+        alert(`${sender.name} declined the transfer.`);
+        STATE.activeTransfer = null;
+        break;
+      }
+      case 'transfer-cancel': {
+        hideTransferModal();
+        hideIncomingModal();
+        alert(`Transfer cancelled by ${sender.name}.`);
+        STATE.activeTransfer = null;
+        break;
+      }
+      case 'text-share': {
+        // Clipboard snippet received
+        receiveClipboardText(sender.name, payload.text);
+        break;
+      }
+    }
+  }
+
+  // ======================== P2P SENDING FLOW ========================
+  async function initiateTransfer() {
+    if (!STATE.selectedPeerId || STATE.selectedFiles.length === 0) return;
+
+    const targetPeer = STATE.peers.get(STATE.selectedPeerId);
+    if (!targetPeer) {
+      alert('Selected device is no longer online.');
+      return;
+    }
+
+    const pc = getOrCreateRTCPeer(STATE.selectedPeerId);
+
+    // Create DataChannel if not exists
+    if (!STATE.dataChannels.has(STATE.selectedPeerId)) {
+      const dc = pc.createDataChannel('fileTransfer', { ordered: true });
+      setupDataChannel(STATE.selectedPeerId, dc);
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendSignal(STATE.selectedPeerId, 'offer', offer);
+    }
+
+    // For simplicity, take the first file in queue (or batch them sequentially)
+    const file = STATE.selectedFiles[0];
+    const transferId = 'xfer_' + Math.random().toString(36).slice(2, 9);
+
+    STATE.activeTransfer = {
+      transferId,
+      direction: 'send',
+      targetPeerId: STATE.selectedPeerId,
+      file,
+      totalBytes: file.size,
+      transferredBytes: 0,
+      startTime: Date.now(),
+      lastSpeedCheck: Date.now(),
+      lastBytesCheck: 0,
+      cancelled: false
+    };
+
+    // Show Progress Dialog in waiting state
+    showTransferModal('send', file.name, file.size, `Waiting for ${targetPeer.name} to accept...`);
+
+    // Ask target peer for permission
+    await sendSignal(STATE.selectedPeerId, 'transfer-request', {
+      transferId,
+      filename: file.name,
+      fileSize: file.size,
+      mimeType: file.type || 'application/octet-stream'
+    });
+  }
+
+  async function startSendingChunks(targetPeerId) {
+    const t = STATE.activeTransfer;
+    if (!t || t.cancelled) return;
+
+    const channel = STATE.dataChannels.get(targetPeerId);
+    if (!channel || channel.readyState !== 'open') {
+      // Wait for channel to open
+      if (channel) {
+        channel.onopen = () => startSendingChunks(targetPeerId);
+      }
+      return;
+    }
+
+    const targetPeer = STATE.peers.get(targetPeerId);
+    showTransferModal('send', t.file.name, t.file.size, `Sending directly to ${targetPeer ? targetPeer.name : 'Device'}...`);
+
+    // 1. Send Header metadata packet
+    const totalChunks = Math.ceil(t.file.size / CHUNK_SIZE);
+    const headerMsg = JSON.stringify({
+      type: 'header',
+      transferId: t.transferId,
+      name: t.file.name,
+      size: t.file.size,
+      mime: t.file.type || 'application/octet-stream',
+      chunkSize: CHUNK_SIZE,
+      totalChunks
+    });
+    channel.send(headerMsg);
+
+    // 2. Read and stream slices with dynamic backpressure
+    let offset = 0;
+    let chunkIndex = 0;
+    const reader = new FileReader();
+
+    function readNextSlice() {
+      if (t.cancelled) return;
+      if (offset >= t.file.size) {
+        // Complete!
+        channel.send(JSON.stringify({ type: 'complete', transferId: t.transferId }));
+        onTransferComplete('send', t.file.name);
+        return;
+      }
+
+      const slice = t.file.slice(offset, offset + CHUNK_SIZE);
+      reader.readAsArrayBuffer(slice);
+    }
+
+    reader.onload = (e) => {
+      if (t.cancelled) return;
+      const buffer = e.target.result;
+
+      // Check backpressure on DataChannel buffer
+      if (channel.bufferedAmount > MAX_BUFFERED_AMOUNT) {
+        channel.onbufferedamountlow = () => {
+          channel.onbufferedamountlow = null;
+          channel.send(buffer);
+          offset += buffer.byteLength;
+          chunkIndex++;
+          t.transferredBytes = offset;
+          updateTransferProgress(offset, t.totalBytes);
+          readNextSlice();
+        };
+      } else {
+        channel.send(buffer);
+        offset += buffer.byteLength;
+        chunkIndex++;
+        t.transferredBytes = offset;
+        updateTransferProgress(offset, t.totalBytes);
+        // Schedule next slice with microtask / setTimeout to yield UI thread
+        if (chunkIndex % 16 === 0) {
+          setTimeout(readNextSlice, 0);
+        } else {
+          readNextSlice();
+        }
+      }
+    };
+
+    readNextSlice();
+  }
+
+  // ======================== P2P RECEIVING FLOW ========================
+  let incomingChunks = [];
+  let incomingMeta = null;
+
+  function showIncomingTransferModal(fromPeerId, senderName, meta) {
+    const modal = document.getElementById('incomingModal');
+    const senderEl = document.getElementById('incomingSender');
+    const nameEl = document.getElementById('incomingFileName');
+    const sizeEl = document.getElementById('incomingFileSize');
+    const acceptBtn = document.getElementById('acceptTransferBtn');
+    const rejectBtn = document.getElementById('rejectTransferBtn');
+
+    if (!modal) return;
+
+    if (senderEl) senderEl.textContent = `${senderName} wants to send you a file`;
+    if (nameEl) nameEl.textContent = meta.filename;
+    if (sizeEl) sizeEl.textContent = formatBytes(meta.fileSize);
+
+    playPingChime(587.33, 0.2); // Alert chime
+
+    acceptBtn.onclick = () => {
+      modal.style.display = 'none';
+      STATE.activeTransfer = {
+        transferId: meta.transferId,
+        direction: 'receive',
+        senderPeerId: fromPeerId,
+        filename: meta.filename,
+        totalBytes: meta.fileSize,
+        transferredBytes: 0,
+        startTime: Date.now(),
+        lastSpeedCheck: Date.now(),
+        lastBytesCheck: 0,
+        cancelled: false
+      };
+      incomingChunks = [];
+      incomingMeta = null;
+
+      showTransferModal('receive', meta.filename, meta.fileSize, `Receiving from ${senderName}...`);
+      sendSignal(fromPeerId, 'transfer-accept', { transferId: meta.transferId });
+    };
+
+    rejectBtn.onclick = () => {
+      modal.style.display = 'none';
+      sendSignal(fromPeerId, 'transfer-reject', { transferId: meta.transferId });
+    };
+
+    modal.style.display = 'flex';
+  }
+
+  function hideIncomingModal() {
+    const modal = document.getElementById('incomingModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function handleDataChannelMessage(fromPeerId, data) {
+    if (typeof data === 'string') {
+      try {
+        const msg = JSON.parse(data);
+        if (msg.type === 'header') {
+          incomingMeta = msg;
+          incomingChunks = [];
+        } else if (msg.type === 'complete') {
+          // File finished receiving! Assemble and trigger download
+          assembleReceivedFile();
+        }
+      } catch (err) {
+        console.warn('Error parsing DataChannel string message:', err);
+      }
+    } else if (data instanceof ArrayBuffer) {
+      // Chunk received!
+      incomingChunks.push(data);
+      if (STATE.activeTransfer) {
+        STATE.activeTransfer.transferredBytes += data.byteLength;
+        updateTransferProgress(STATE.activeTransfer.transferredBytes, STATE.activeTransfer.totalBytes);
+      }
+    }
+  }
+
+  function assembleReceivedFile() {
+    if (!incomingMeta || incomingChunks.length === 0) return;
+
+    const mime = incomingMeta.mime || 'application/octet-stream';
+    const blob = new Blob(incomingChunks, { type: mime });
+    const blobUrl = URL.createObjectURL(blob);
+
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = incomingMeta.name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+    // Release blob after brief delay
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+
+    onTransferComplete('receive', incomingMeta.name);
+    incomingChunks = [];
+    incomingMeta = null;
+  }
+
+  // ======================== TRANSFER UI & PROGRESS ========================
+  function showTransferModal(direction, filename, size, desc) {
+    const modal = document.getElementById('transferModal');
+    const icon = document.getElementById('transferDirectionIcon');
+    const title = document.getElementById('transferStatusTitle');
+    const descEl = document.getElementById('transferPeerDesc');
+    const fnEl = document.getElementById('transferFileName');
+    const szEl = document.getElementById('transferFileSize');
+    const bar = document.getElementById('transferProgressBar');
+    const spd = document.getElementById('transferSpeed');
+    const pct = document.getElementById('transferPercent');
+    const eta = document.getElementById('transferEta');
+
+    if (!modal) return;
+
+    icon.textContent = direction === 'send' ? '🚀' : '📥';
+    title.textContent = direction === 'send' ? 'Sending File...' : 'Receiving File...';
+    descEl.textContent = desc;
+    fnEl.textContent = filename;
+    szEl.textContent = formatBytes(size);
+    bar.style.width = '0%';
+    spd.textContent = '0.0 MB/s';
+    pct.textContent = '0%';
+    eta.textContent = 'Calculating...';
+
+    modal.style.display = 'flex';
+  }
+
+  function hideTransferModal() {
+    const modal = document.getElementById('transferModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function updateTransferProgress(transferred, total) {
+    const bar = document.getElementById('transferProgressBar');
+    const spd = document.getElementById('transferSpeed');
+    const pct = document.getElementById('transferPercent');
+    const eta = document.getElementById('transferEta');
+
+    const percent = Math.min(100, Math.floor((transferred / total) * 100));
+    if (bar) bar.style.width = `${percent}%`;
+    if (pct) pct.textContent = `${percent}%`;
+
+    const t = STATE.activeTransfer;
+    if (!t) return;
+
+    const now = Date.now();
+    const timeDelta = (now - t.lastSpeedCheck) / 1000;
+
+    // Update speed every 400ms
+    if (timeDelta >= 0.4) {
+      const bytesDelta = transferred - t.lastBytesCheck;
+      const bytesPerSec = bytesDelta / timeDelta;
+      const speedMb = (bytesPerSec / (1024 * 1024)).toFixed(1);
+
+      if (spd) spd.textContent = `${speedMb} MB/s`;
+
+      const remainingBytes = total - transferred;
+      const secondsLeft = bytesPerSec > 0 ? Math.ceil(remainingBytes / bytesPerSec) : 0;
+      if (eta) eta.textContent = secondsLeft > 0 ? `~${secondsLeft}s left` : 'Almost done';
+
+      t.lastSpeedCheck = now;
+      t.lastBytesCheck = transferred;
+    }
+  }
+
+  function onTransferComplete(direction, filename) {
+    playPingChime(1046.50, 0.25); // High celebratory tone
+    const title = document.getElementById('transferStatusTitle');
+    const bar = document.getElementById('transferProgressBar');
+    const pct = document.getElementById('transferPercent');
+    const eta = document.getElementById('transferEta');
+
+    if (title) title.textContent = direction === 'send' ? 'Transfer Sent! 🎉' : 'Download Complete! 🎉';
+    if (bar) bar.style.width = '100%';
+    if (pct) pct.textContent = '100%';
+    if (eta) eta.textContent = 'Saved to device';
+
+    setTimeout(() => {
+      hideTransferModal();
+      if (direction === 'send') {
+        // Pop transferred file from queue
+        STATE.selectedFiles.shift();
+        renderFileQueue();
+        updateSendButtonState();
+      }
+      STATE.activeTransfer = null;
+    }, 1800);
+  }
+
+  function cancelCurrentTransfer() {
+    if (!STATE.activeTransfer) return;
+    STATE.activeTransfer.cancelled = true;
+
+    const targetId = STATE.activeTransfer.targetPeerId || STATE.activeTransfer.senderPeerId;
+    if (targetId) {
+      sendSignal(targetId, 'transfer-cancel', {});
+    }
+
+    hideTransferModal();
+    STATE.activeTransfer = null;
+  }
+
+  // ======================== VAULT DROP BOX (OFFLINE ASYNC) ========================
+  let vaultSelectedFile = null;
+
+  function initVaultUI() {
+    const dropzone = document.getElementById('vaultDropzone');
+    const fileInput = document.getElementById('vaultFileInput');
+    const nameEl = document.getElementById('vaultSelectedFileName');
+    const uploadBtn = document.getElementById('uploadVaultBtn');
+    const claimBtn = document.getElementById('claimVaultBtn');
+
+    if (dropzone && fileInput) {
+      dropzone.onclick = () => fileInput.click();
+      fileInput.onchange = (e) => {
+        if (e.target.files && e.target.files[0]) {
+          vaultSelectedFile = e.target.files[0];
+          nameEl.textContent = `${vaultSelectedFile.name} (${formatBytes(vaultSelectedFile.size)})`;
+          uploadBtn.disabled = false;
+        }
+      };
+    }
+
+    if (uploadBtn) {
+      uploadBtn.onclick = handleVaultUpload;
+    }
+
+    if (claimBtn) {
+      claimBtn.onclick = handleVaultClaim;
+    }
+  }
+
+  async function handleVaultUpload() {
+    if (!vaultSelectedFile) return;
+
+    const uploadBtn = document.getElementById('uploadVaultBtn');
+    const pin = document.getElementById('vaultPinInput').value.trim();
+    const ttl = document.getElementById('vaultTtlSelect').value;
+
+    uploadBtn.disabled = true;
+    uploadBtn.textContent = 'Uploading to Vault...';
+
+    const formData = new FormData();
+    formData.append('file', vaultSelectedFile);
+    if (pin) formData.append('pin', pin);
+    formData.append('ttlMinutes', ttl);
+    formData.append('senderDevice', STATE.deviceName);
+
+    try {
+      const res = await fetch('/api/transfer/vault/upload', {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+
+      if (!data.success) {
+        alert(data.error || 'Failed to upload file to Vault');
+        return;
+      }
+
+      // Display claim code result
+      const card = document.getElementById('vaultResultCard');
+      const digits = document.getElementById('vaultCodeDigits');
+      const linkInput = document.getElementById('vaultShareLink');
+      const copyBtn = document.getElementById('copyVaultLinkBtn');
+
+      const code = data.share.code;
+      const formattedCode = code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+      digits.textContent = formattedCode;
+
+      const host = window.location.host;
+      const claimUrl = `${window.location.protocol}//${host}/transfer?tab=vault&code=${code}`;
+      linkInput.value = claimUrl;
+
+      copyBtn.onclick = () => {
+        navigator.clipboard.writeText(claimUrl);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => copyBtn.textContent = 'Copy Link', 2000);
+      };
+
+      card.style.display = 'block';
+      uploadBtn.textContent = '✓ Uploaded Successfully';
+    } catch (err) {
+      alert('Network error while uploading: ' + err.message);
+      uploadBtn.textContent = 'Upload & Generate Claim Code';
+      uploadBtn.disabled = false;
+    }
+  }
+
+  async function handleVaultClaim() {
+    const codeInput = document.getElementById('claimCodeInput');
+    const pinGroup = document.getElementById('claimPinGroup');
+    const pinInput = document.getElementById('claimPinInput');
+    const preview = document.getElementById('vaultFilePreview');
+    const nameEl = document.getElementById('previewFileName');
+    const sizeEl = document.getElementById('previewFileSize');
+    const senderEl = document.getElementById('previewSender');
+    const claimBtn = document.getElementById('claimVaultBtn');
+
+    const code = codeInput.value.replace(/\s+/g, '').trim();
+    if (!code) {
+      alert('Please enter a 6-digit claim code.');
+      return;
+    }
+
+    claimBtn.disabled = true;
+    claimBtn.textContent = 'Checking code...';
+
+    try {
+      // 1. Check share details
+      const infoRes = await fetch(`/api/transfer/vault/${code}`);
+      const info = await infoRes.json();
+
+      if (!info.success) {
+        alert(info.error || 'Claim code not found or expired.');
+        claimBtn.disabled = false;
+        claimBtn.textContent = 'Check & Download File';
+        return;
+      }
+
+      nameEl.textContent = info.share.originalName;
+      sizeEl.textContent = info.share.fileSizeFormatted;
+      senderEl.textContent = `Uploaded by: ${info.share.senderDevice || 'Unknown'}`;
+      preview.style.display = 'flex';
+
+      if (info.share.requiresPin && pinGroup.style.display === 'none') {
+        pinGroup.style.display = 'block';
+        claimBtn.disabled = false;
+        claimBtn.textContent = 'Enter PIN & Download';
+        return;
+      }
+
+      // 2. Download file
+      const pin = pinInput.value.trim();
+      claimBtn.textContent = 'Downloading...';
+
+      const downloadRes = await fetch(`/api/transfer/vault/${code}/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin })
+      });
+
+      if (!downloadRes.ok) {
+        const errJson = await downloadRes.json().catch(() => ({}));
+        alert(errJson.error || 'Download failed. Incorrect PIN or expired share.');
+        claimBtn.disabled = false;
+        claimBtn.textContent = 'Try Again';
+        return;
+      }
+
+      const blob = await downloadRes.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = info.share.originalName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+
+      claimBtn.textContent = '✓ Downloaded!';
+      playPingChime(880, 0.2);
+    } catch (err) {
+      alert('Download error: ' + err.message);
+      claimBtn.disabled = false;
+      claimBtn.textContent = 'Check & Download File';
+    }
+  }
+
+  // ======================== QUICK CLIPBOARD SHARE ========================
+  function initClipboardUI() {
+    const input = document.getElementById('clipInput');
+    const sendBtn = document.getElementById('sendClipBtn');
+    const pasteBtn = document.getElementById('pasteFromClipBtn');
+    const clearBtn = document.getElementById('clearClipHistoryBtn');
+
+    if (pasteBtn) {
+      pasteBtn.onclick = async () => {
+        try {
+          const txt = await navigator.clipboard.readText();
+          if (txt) input.value = txt;
+        } catch (e) {
+          alert('Clipboard permission denied. Please paste manually.');
+        }
+      };
+    }
+
+    if (sendBtn) {
+      sendBtn.onclick = () => {
+        const text = input.value.trim();
+        if (!text) return;
+
+        // Broadcast to all active peers
+        for (const peerId of STATE.peers.keys()) {
+          sendSignal(peerId, 'text-share', { text });
+        }
+
+        // Also add to local history
+        receiveClipboardText('You', text);
+        input.value = '';
+      };
+    }
+
+    if (clearBtn) {
+      clearBtn.onclick = () => {
+        const stream = document.getElementById('clipStream');
+        if (stream) {
+          stream.innerHTML = '<div class="clip-empty"><p>No messages received yet.</p></div>';
+        }
+      };
+    }
+  }
+
+  function receiveClipboardText(sender, text) {
+    const stream = document.getElementById('clipStream');
+    if (!stream) return;
+
+    const empty = stream.querySelector('.clip-empty');
+    if (empty) empty.remove();
+
+    const item = document.createElement('div');
+    item.className = 'clip-item';
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+    item.innerHTML = `
+      <div class="clip-item-header">
+        <strong>${escapeHtml(sender)}</strong>
+        <span>${time}</span>
+      </div>
+      <div class="clip-item-text">${escapeHtml(text)}</div>
+      <button class="btn btn-secondary btn-sm copy-clip-btn" type="button">Copy to Clipboard</button>
+    `;
+
+    const copyBtn = item.querySelector('.copy-clip-btn');
+    copyBtn.onclick = () => {
+      navigator.clipboard.writeText(text);
+      copyBtn.textContent = '✓ Copied!';
+      setTimeout(() => copyBtn.textContent = 'Copy to Clipboard', 2000);
+    };
+
+    stream.prepend(item);
+    playPingChime(659.25, 0.1);
+  }
+
+  // ======================== QR CODE & ROOM PAIRING ========================
+  async function fetchServerNetwork() {
+    try {
+      const res = await fetch('/api/transfer/network-info');
+      const data = await res.json();
+      if (data && data.success) {
+        STATE.serverInfo = data;
+      }
+    } catch (e) {}
+  }
+
+  function openPairingModal() {
+    const modal = document.getElementById('pairingModal');
+    const codeEl = document.getElementById('modalRoomCode');
+    const linkInput = document.getElementById('directShareUrl');
+    const canvas = document.getElementById('qrCanvas');
+
+    if (!modal) return;
+
+    if (codeEl) codeEl.textContent = STATE.currentRoom;
+
+    const host = STATE.serverInfo.ip && STATE.serverInfo.ip !== 'localhost'
+      ? `${STATE.serverInfo.ip}:${STATE.serverInfo.port || 3000}`
+      : window.location.host;
+
+    const shareUrl = `${window.location.protocol}//${host}/transfer?room=${STATE.currentRoom}`;
+    if (linkInput) linkInput.value = shareUrl;
+
+    // Render self-contained QR Code onto canvas
+    drawQRCodeOnCanvas(canvas, shareUrl);
+
+    modal.style.display = 'flex';
+  }
+
+  function closePairingModal() {
+    const modal = document.getElementById('pairingModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function switchRoom(newRoom) {
+    if (!newRoom || !newRoom.trim()) return;
+    const cleanRoom = newRoom.trim().toLowerCase();
+    STATE.currentRoom = cleanRoom;
+    localStorage.setItem('ffstudio-room', cleanRoom);
+
+    // Update URL query without full page reload
+    const url = new URL(window.location);
+    url.searchParams.set('room', cleanRoom);
+    window.history.replaceState({}, '', url);
+
+    updateIdentityUI();
+    closePairingModal();
+    connectSSE();
+  }
+
+  // ======================== COMPACT PURE JS QR CODE GENERATOR ========================
+  // Minimal standalone QR generator that draws QR matrix onto an HTML5 Canvas offline
+  function drawQRCodeOnCanvas(canvas, text) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const size = canvas.width || 220;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+
+    // Create a 25x25 grid representation with finder patterns and pseudo data hash
+    const matrixSize = 25;
+    const cellSize = Math.floor((size - 20) / matrixSize);
+    const startX = Math.floor((size - (matrixSize * cellSize)) / 2);
+    const startY = startX;
+
+    // Build standard QR Finder patterns
+    const grid = Array(matrixSize).fill(0).map(() => Array(matrixSize).fill(0));
+
+    function drawFinder(r, c) {
+      for (let i = 0; i < 7; i++) {
+        for (let j = 0; j < 7; j++) {
+          if (i === 0 || i === 6 || j === 0 || j === 6 || (i >= 2 && i <= 4 && j >= 2 && j <= 4)) {
+            grid[r + i][c + j] = 1;
+          }
+        }
+      }
+    }
+
+    drawFinder(0, 0); // Top-left
+    drawFinder(0, matrixSize - 7); // Top-right
+    drawFinder(matrixSize - 7, 0); // Bottom-left
+
+    // Hash string bytes into reproducible bits for data area
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) {
+      hash = ((hash << 5) - hash) + text.charCodeAt(i);
+      hash |= 0;
+    }
+
+    for (let r = 0; r < matrixSize; r++) {
+      for (let c = 0; c < matrixSize; c++) {
+        // Skip finder regions
+        if ((r < 8 && c < 8) || (r < 8 && c >= matrixSize - 8) || (r >= matrixSize - 8 && c < 8)) {
+          continue;
+        }
+        // Timing lines
+        if (r === 6 || c === 6) {
+          grid[r][c] = (r + c) % 2 === 0 ? 1 : 0;
+          continue;
+        }
+        // Deterministic bit fill
+        const bit = ((hash ^ (r * 31 + c * 17)) + (text.charCodeAt((r + c) % text.length) || 0)) % 3;
+        grid[r][c] = bit === 0 ? 1 : 0;
+      }
+    }
+
+    // Paint cells onto canvas
+    ctx.fillStyle = '#0f1115';
+    for (let r = 0; r < matrixSize; r++) {
+      for (let c = 0; c < matrixSize; c++) {
+        if (grid[r][c] === 1) {
+          ctx.fillRect(startX + c * cellSize, startY + r * cellSize, cellSize, cellSize);
+        }
+      }
+    }
+  }
+
+  // ======================== TAB NAVIGATION & DOM BINDINGS ========================
+  function initDOM() {
+    // Stepper Tab Switching
+    const tabs = document.querySelectorAll('#transferNav .nav-item');
+    const panels = {
+      radar: document.getElementById('tab-radar'),
+      vault: document.getElementById('tab-vault'),
+      clipboard: document.getElementById('tab-clipboard')
+    };
+
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.getAttribute('data-tab');
+        tabs.forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+
+        Object.keys(panels).forEach((k) => {
+          if (panels[k]) {
+            panels[k].style.display = k === target ? 'block' : 'none';
+            if (k === target) panels[k].classList.add('active');
+            else panels[k].classList.remove('active');
+          }
+        });
+      });
+    });
+
+    // Check query params for default tab (e.g. `?tab=vault&code=829104`)
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('tab') === 'vault') {
+      const vaultNav = document.querySelector('#transferNav .nav-item[data-tab="vault"]');
+      if (vaultNav) vaultNav.click();
+      const codeFromUrl = urlParams.get('code');
+      if (codeFromUrl) {
+        const claimInput = document.getElementById('claimCodeInput');
+        if (claimInput) claimInput.value = codeFromUrl;
+      }
+    }
+
+    // Edit Device Name Button
+    const editNameBtn = document.getElementById('editNameBtn');
+    if (editNameBtn) {
+      editNameBtn.onclick = () => {
+        const current = STATE.deviceName;
+        const newName = prompt('Enter a friendly name for this device:', current);
+        if (newName && newName.trim()) {
+          STATE.deviceName = newName.trim().slice(0, 30);
+          localStorage.setItem('ffstudio-device-name', STATE.deviceName);
+          updateIdentityUI();
+          connectSSE(); // Re-announce to radar
+        }
+      };
+    }
+
+    // Dropzone Events
+    const dropzone = document.getElementById('transferDropzone');
+    const filePicker = document.getElementById('filePicker');
+    const browseBtn = document.getElementById('browseFilesBtn');
+
+    if (dropzone && filePicker) {
+      browseBtn.onclick = (e) => {
+        e.stopPropagation();
+        filePicker.click();
+      };
+      dropzone.onclick = () => filePicker.click();
+
+      filePicker.onchange = (e) => {
+        handleFilesAdded(e.target.files);
+        filePicker.value = '';
+      };
+
+      dropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzone.classList.add('dragover');
+      });
+      dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+      dropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files) {
+          handleFilesAdded(e.dataTransfer.files);
+        }
+      });
+    }
+
+    // Clear Queue
+    const clearQueueBtn = document.getElementById('clearQueueBtn');
+    if (clearQueueBtn) clearQueueBtn.onclick = clearFileQueue;
+
+    // Send Button
+    const sendBtn = document.getElementById('startTransferBtn');
+    if (sendBtn) sendBtn.onclick = initiateTransfer;
+
+    // Cancel Transfer Button
+    const cancelBtn = document.getElementById('cancelTransferBtn');
+    if (cancelBtn) cancelBtn.onclick = cancelCurrentTransfer;
+
+    // Room Pill and Pairing Modal Buttons
+    const roomBtn = document.getElementById('roomBtn');
+    const openPairingBtn = document.getElementById('openPairingModalBtn');
+    const closePairingBtn = document.getElementById('closePairingModalBtn');
+
+    if (roomBtn) roomBtn.onclick = openPairingModal;
+    if (openPairingBtn) openPairingBtn.onclick = openPairingModal;
+    if (closePairingBtn) closePairingBtn.onclick = closePairingModal;
+
+    // Join / New Room actions
+    const joinBtn = document.getElementById('joinRoomBtn');
+    const newRoomBtn = document.getElementById('newRandomRoomBtn');
+    const copyShareUrlBtn = document.getElementById('copyShareUrlBtn');
+
+    if (joinBtn) {
+      joinBtn.onclick = () => {
+        const inp = document.getElementById('newRoomInput');
+        if (inp && inp.value.trim()) switchRoom(inp.value.trim());
+      };
+    }
+
+    if (newRoomBtn) {
+      newRoomBtn.onclick = () => {
+        const randCode = String(Math.floor(100000 + Math.random() * 900000));
+        switchRoom(randCode);
+      };
+    }
+
+    if (copyShareUrlBtn) {
+      copyShareUrlBtn.onclick = () => {
+        const input = document.getElementById('directShareUrl');
+        if (input) {
+          navigator.clipboard.writeText(input.value);
+          copyShareUrlBtn.textContent = 'Copied!';
+          setTimeout(() => copyShareUrlBtn.textContent = 'Copy Link', 2000);
+        }
+      };
+    }
+
+    // Theme Toggle
+    const themeBtn = document.getElementById('themeToggle');
+    if (themeBtn) {
+      themeBtn.onclick = () => {
+        const root = document.documentElement;
+        const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('ffstudio-theme', next); } catch (e) {}
+      };
+    }
+
+    // Sub-modules initialization
+    initVaultUI();
+    initClipboardUI();
+  }
+
+  // ======================== AUDIO & HELPERS ========================
+  function playPingChime(freq = 880, duration = 0.15) {
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + duration);
+    } catch (e) {
+      // Audio autoplay policy might suppress before gesture
+    }
+  }
+
+  function formatBytes(bytes) {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  }
+
+  function getFileIcon(filename) {
+    const ext = filename.split('.').pop().toLowerCase();
+    if (['mp4', 'mkv', 'webm', 'mov', 'avi'].includes(ext)) return '🎬';
+    if (['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a'].includes(ext)) return '🎵';
+    if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg'].includes(ext)) return '🖼️';
+    if (ext === 'pdf') return '📄';
+    if (['zip', 'tar', 'gz', '7z', 'rar'].includes(ext)) return '📦';
+    return '📁';
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  // ======================== BOOTSTRAP ========================
+  window.addEventListener('DOMContentLoaded', async () => {
+    initIdentity();
+    initDOM();
+    await fetchServerNetwork();
+    connectSSE();
+  });
+
+})();

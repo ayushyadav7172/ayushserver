@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <title>Share &amp; File Transfer Studio — Termux Utility Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('ffstudio-theme');
+        if (t !== 'light' && t !== 'dark') {
+          t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/transfer.css">
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Topbar -->
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Termux Utility Studio home" style="text-decoration:none;color:inherit;">
+        <span class="brand-mark" aria-hidden="true" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+            <polyline points="16 6 12 2 8 6"></polyline>
+            <line x1="12" y1="2" x2="12" y2="15"></line>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>Transfer Studio</strong>
+          <small>Direct P2P · 0 MB Disk</small>
+        </span>
+      </a>
+
+      <!-- Tool Navigation Stepper -->
+      <nav class="stepper transfer-nav" id="transferNav" aria-label="Transfer tools">
+        <button class="nav-item active" data-tab="radar" type="button">
+          <span class="step-label">P2P Radar</span>
+          <span class="tab-badge" id="peerCountBadge">0</span>
+        </button>
+        <button class="nav-item" data-tab="vault" type="button">
+          <span class="step-label">Vault Drop</span>
+        </button>
+        <button class="nav-item" data-tab="clipboard" type="button">
+          <span class="step-label">Clipboard</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="roomBtn" class="room-pill-btn" type="button" title="Manage Room or Scan QR">
+          <span class="room-dot"></span>
+          <span id="roomLabel">Room: lan</span>
+        </button>
+        <a class="btn btn-secondary btn-sm" href="/" title="Back to home">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:3px;">
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+            <polyline points="9 22 9 12 15 12 15 22"></polyline>
+          </svg>Home
+        </a>
+        <a class="btn btn-ghost btn-sm" href="/dashboard" title="Open Dashboard">Dashboard</a>
+        <button id="themeToggle" class="icon-btn" type="button" title="Toggle theme" aria-label="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-content transfer-main">
+      <div class="transfer-wrap">
+
+        <!-- Device Identity Banner -->
+        <section class="device-banner">
+          <div class="device-info">
+            <div class="device-avatar" id="myAvatar">📱</div>
+            <div class="device-details">
+              <div class="device-name-row">
+                <span class="device-label">Your Device:</span>
+                <strong id="myDeviceName">My Device</strong>
+                <button class="edit-name-btn" id="editNameBtn" title="Edit device name" aria-label="Edit device name">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 20h9"></path>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                  </svg>
+                </button>
+              </div>
+              <span class="device-status-sub" id="myNetworkSub">Connecting to local radar...</span>
+            </div>
+          </div>
+          <div class="device-actions">
+            <button class="btn btn-secondary btn-sm" id="openPairingModalBtn" type="button">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 5px;">
+                <rect x="3" y="3" width="7" height="7"></rect>
+                <rect x="14" y="3" width="7" height="7"></rect>
+                <rect x="3" y="14" width="7" height="7"></rect>
+                <path d="M14 14h3v3h-3z"></path>
+                <path d="M20 14v6"></path>
+                <path d="M14 20h6"></path>
+              </svg>
+              QR Code / Room Code
+            </button>
+          </div>
+        </section>
+
+        <!-- ================= TAB 1: P2P RADAR & DIRECT TRANSFER ================= -->
+        <section class="tab-panel active" id="tab-radar">
+          <div class="radar-layout">
+            <!-- Radar Visual & Nearby Devices Section -->
+            <div class="radar-card">
+              <div class="radar-card-header">
+                <div>
+                  <h2>Nearby Devices</h2>
+                  <p class="section-desc">Direct WebRTC DataChannel transfer over local Wi-Fi. Files never touch server storage.</p>
+                </div>
+                <div class="radar-live-indicator">
+                  <span class="radar-pulse-dot"></span>
+                  <span>Radar Active</span>
+                </div>
+              </div>
+
+              <!-- Animated Radar Container -->
+              <div class="radar-screen">
+                <div class="radar-circle circle-1"></div>
+                <div class="radar-circle circle-2"></div>
+                <div class="radar-circle circle-3"></div>
+                <div class="radar-sweep"></div>
+                <div class="radar-center-node" title="Your Device">
+                  <span id="radarCenterEmoji">📱</span>
+                  <span class="radar-center-label">You</span>
+                </div>
+                <!-- Dynamic peer nodes plotted in radar -->
+                <div class="radar-nodes" id="radarNodes"></div>
+              </div>
+
+              <!-- Peer List Cards Grid -->
+              <div class="peer-grid-container">
+                <div class="peer-grid" id="peerGrid">
+                  <!-- Empty State -->
+                  <div class="peer-empty" id="peerEmptyState">
+                    <div class="peer-empty-icon">📡</div>
+                    <h3>Looking for nearby devices...</h3>
+                    <p>Open this page on another phone, PC, or tablet connected to the same Wi-Fi or Hotspot.</p>
+                    <button class="btn btn-primary btn-sm" id="emptyPairBtn" type="button" style="margin-top: 10px;">
+                      Show QR Code &amp; Room Code
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Send Queue & Transfer Control Panel -->
+            <div class="send-card">
+              <div class="send-card-header">
+                <h2>Send Files</h2>
+                <span class="selected-target-pill" id="targetPeerPill">Select a device</span>
+              </div>
+
+              <!-- Dropzone -->
+              <div class="transfer-dropzone" id="transferDropzone">
+                <input type="file" id="filePicker" multiple class="file-input-hidden">
+                <div class="dropzone-inner">
+                  <div class="dropzone-icon">
+                    <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="17 8 12 3 7 8"></polyline>
+                      <line x1="12" y1="3" x2="12" y2="15"></line>
+                    </svg>
+                  </div>
+                  <h3>Drag &amp; Drop files here</h3>
+                  <p>Or tap to browse any video, audio, photo, PDF, or zip file</p>
+                  <button class="btn btn-secondary btn-sm" type="button" id="browseFilesBtn">Browse Files</button>
+                </div>
+              </div>
+
+              <!-- Selected Files Queue -->
+              <div class="file-queue-wrap" id="fileQueueWrap" style="display: none;">
+                <div class="file-queue-header">
+                  <span id="queueCount">0 files selected</span>
+                  <button class="clear-queue-btn" id="clearQueueBtn" type="button">Clear all</button>
+                </div>
+                <div class="file-queue-list" id="fileQueueList"></div>
+              </div>
+
+              <!-- Action Bar -->
+              <div class="send-action-bar">
+                <div class="speed-hint">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                  </svg>
+                  <span>Direct Wi-Fi speed (~50–100 MB/s)</span>
+                </div>
+                <button class="btn btn-primary" id="startTransferBtn" type="button" disabled>
+                  🚀 Send to Selected Device
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= TAB 2: VAULT DROP BOX (OFFLINE ASYNC) ================= -->
+        <section class="tab-panel" id="tab-vault" style="display: none;">
+          <div class="vault-grid">
+            <!-- Upload to Vault -->
+            <div class="panel-card">
+              <div class="panel-card-header">
+                <h2>Drop a File into Vault</h2>
+                <p class="section-desc">Store a file temporarily on the server for an offline recipient. Generates a 6-digit claim PIN.</p>
+              </div>
+
+              <div class="vault-upload-zone" id="vaultDropzone">
+                <input type="file" id="vaultFileInput" class="file-input-hidden">
+                <div class="dropzone-inner">
+                  <div class="dropzone-icon">📥</div>
+                  <h3>Select file to store in Vault</h3>
+                  <p id="vaultSelectedFileName">Tap to choose any file</p>
+                </div>
+              </div>
+
+              <div class="form-group-grid" style="margin-top: 16px;">
+                <div class="form-group">
+                  <label for="vaultPinInput">Security PIN (Optional):</label>
+                  <input type="text" id="vaultPinInput" class="form-control" placeholder="e.g. 1234" maxlength="6" inputmode="numeric">
+                </div>
+                <div class="form-group">
+                  <label for="vaultTtlSelect">Auto-Delete After:</label>
+                  <select id="vaultTtlSelect" class="form-control">
+                    <option value="15">15 Minutes</option>
+                    <option value="60" selected>1 Hour</option>
+                    <option value="360">6 Hours</option>
+                    <option value="1440">24 Hours</option>
+                  </select>
+                </div>
+              </div>
+
+              <button class="btn btn-primary btn-block" id="uploadVaultBtn" type="button" style="margin-top: 18px;" disabled>
+                Upload &amp; Generate Claim Code
+              </button>
+
+              <!-- Vault Result Card -->
+              <div class="vault-result-card" id="vaultResultCard" style="display: none;">
+                <div class="vault-code-display">
+                  <span class="vault-code-label">Claim Code:</span>
+                  <div class="vault-code-digits" id="vaultCodeDigits">000 000</div>
+                </div>
+                <p class="vault-code-desc">Share this 6-digit code with the receiver. The file will auto-destruct once downloaded or expired.</p>
+                <div class="vault-link-row">
+                  <input type="text" id="vaultShareLink" class="form-control" readonly>
+                  <button class="btn btn-secondary btn-sm" id="copyVaultLinkBtn" type="button">Copy Link</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Claim / Download from Vault -->
+            <div class="panel-card">
+              <div class="panel-card-header">
+                <h2>Claim a File from Vault</h2>
+                <p class="section-desc">Enter the 6-digit code sent by the sender to claim and download your file.</p>
+              </div>
+
+              <div class="vault-claim-box">
+                <div class="form-group">
+                  <label for="claimCodeInput">Enter 6-Digit Claim Code:</label>
+                  <input type="text" id="claimCodeInput" class="form-control form-control-lg" placeholder="e.g. 849201" maxlength="8" style="text-align:center;letter-spacing:4px;font-size:1.3rem;font-weight:700;">
+                </div>
+
+                <div class="form-group" id="claimPinGroup" style="display: none;">
+                  <label for="claimPinInput">Enter File Security PIN:</label>
+                  <input type="password" id="claimPinInput" class="form-control" placeholder="4-6 digit PIN" maxlength="6" inputmode="numeric">
+                </div>
+
+                <div class="vault-file-preview" id="vaultFilePreview" style="display: none;">
+                  <div class="preview-icon">📄</div>
+                  <div class="preview-details">
+                    <strong id="previewFileName">filename.ext</strong>
+                    <span id="previewFileSize">0 MB</span>
+                    <small id="previewSender">From: Device</small>
+                  </div>
+                </div>
+
+                <button class="btn btn-primary btn-block btn-lg" id="claimVaultBtn" type="button" style="margin-top: 14px;">
+                  Check &amp; Download File
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= TAB 3: QUICK CLIPBOARD SHARE ================= -->
+        <section class="tab-panel" id="tab-clipboard" style="display: none;">
+          <div class="clipboard-layout">
+            <div class="panel-card">
+              <div class="panel-card-header">
+                <h2>Send Text or Link to Devices</h2>
+                <p class="section-desc">Quickly beam OTPs, links, or notes to paired devices over the local network.</p>
+              </div>
+
+              <textarea id="clipInput" class="form-control" rows="4" placeholder="Type or paste text, links, or notes to send..."></textarea>
+
+              <div class="clip-actions" style="margin-top: 12px; display: flex; justify-content: flex-end; gap: 8px;">
+                <button class="btn btn-secondary btn-sm" id="pasteFromClipBtn" type="button">Paste from Clipboard</button>
+                <button class="btn btn-primary" id="sendClipBtn" type="button">🚀 Beam to Devices</button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-card-header">
+                <h2>Received Text &amp; Links</h2>
+                <button class="btn btn-secondary btn-sm" id="clearClipHistoryBtn" type="button">Clear</button>
+              </div>
+
+              <div class="clip-stream" id="clipStream">
+                <div class="clip-empty" id="clipEmpty">
+                  <p>No messages received yet. Beamed text from other devices will appear here.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- ================= MODALS & OVERLAYS ================= -->
+
+    <!-- Transfer Progress Dialog -->
+    <div class="modal-backdrop" id="transferModal" style="display: none;">
+      <div class="modal-dialog">
+        <div class="modal-card">
+          <div class="transfer-status-header">
+            <div class="transfer-status-icon" id="transferDirectionIcon">🚀</div>
+            <div>
+              <h3 id="transferStatusTitle">Transferring...</h3>
+              <p id="transferPeerDesc">Connecting to device...</p>
+            </div>
+          </div>
+
+          <div class="transfer-file-info">
+            <span class="file-name" id="transferFileName">video.mp4</span>
+            <span class="file-meta" id="transferFileSize">0 MB</span>
+          </div>
+
+          <!-- Speedometer & Progress -->
+          <div class="transfer-progress-track">
+            <div class="transfer-progress-fill" id="transferProgressBar" style="width: 0%;"></div>
+          </div>
+
+          <div class="transfer-metrics-row">
+            <span class="metric-speed" id="transferSpeed">0.0 MB/s</span>
+            <span class="metric-percent" id="transferPercent">0%</span>
+            <span class="metric-eta" id="transferEta">Calculating...</span>
+          </div>
+
+          <div class="modal-footer">
+            <button class="btn btn-secondary btn-sm" id="cancelTransferBtn" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Incoming Transfer Consent Dialog -->
+    <div class="modal-backdrop" id="incomingModal" style="display: none;">
+      <div class="modal-dialog">
+        <div class="modal-card incoming-card">
+          <div class="incoming-header">
+            <div class="incoming-avatar">📥</div>
+            <div>
+              <h3>Incoming File Request</h3>
+              <p id="incomingSender">Device wants to send you a file</p>
+            </div>
+          </div>
+
+          <div class="incoming-file-box">
+            <div class="incoming-file-icon">📁</div>
+            <div class="incoming-file-details">
+              <strong id="incomingFileName">file.ext</strong>
+              <span id="incomingFileSize">0 MB</span>
+            </div>
+          </div>
+
+          <p class="incoming-note">Transfer happens directly peer-to-peer. The file will be downloaded to your device storage.</p>
+
+          <div class="incoming-buttons">
+            <button class="btn btn-secondary" id="rejectTransferBtn" type="button">✕ Decline</button>
+            <button class="btn btn-primary" id="acceptTransferBtn" type="button">✓ Accept &amp; Download</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- QR Code & Room Pairing Modal -->
+    <div class="modal-backdrop" id="pairingModal" style="display: none;">
+      <div class="modal-dialog">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h3>Pair Device / Room Code</h3>
+            <button class="modal-close" id="closePairingModalBtn" type="button">&times;</button>
+          </div>
+
+          <div class="pairing-body">
+            <p class="pairing-sub">Scan this QR code with any phone's camera on the same Wi-Fi / Hotspot to connect instantly:</p>
+
+            <div class="qr-canvas-container">
+              <canvas id="qrCanvas" width="220" height="220"></canvas>
+            </div>
+
+            <div class="room-code-badge">
+              <span class="label">Current Room Code:</span>
+              <span class="code" id="modalRoomCode">lan</span>
+            </div>
+
+            <div class="room-switch-box">
+              <label for="newRoomInput">Join or create a custom 6-digit room:</label>
+              <div class="input-action-row">
+                <input type="text" id="newRoomInput" class="form-control" placeholder="e.g. 748291" maxlength="6">
+                <button class="btn btn-secondary btn-sm" id="joinRoomBtn" type="button">Join</button>
+                <button class="btn btn-primary btn-sm" id="newRandomRoomBtn" type="button">New Room</button>
+              </div>
+            </div>
+
+            <div class="direct-link-row">
+              <input type="text" id="directShareUrl" class="form-control" readonly>
+              <button class="btn btn-secondary btn-sm" id="copyShareUrlBtn" type="button">Copy Link</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Scripts -->
+  <script src="/transfer.js"></script>
+</body>
+</html>

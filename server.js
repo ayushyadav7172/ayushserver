@@ -10,6 +10,7 @@ const sharp = require('sharp');
 const multer = require('multer');
 const cookieParser = require('cookie-parser');
 const { createPdfRouter } = require('./pdf-routes');
+const { createTransferRouter } = require('./transfer-routes');
 const { wakeLockManager } = require('./wake-lock');
 const { databaseManager } = require('./database/database');
 const { jobManager } = require('./services/job-manager');
@@ -398,6 +399,10 @@ app.get(['/pdf', '/pdf/', '/pdf.html'], (req, res) => {
 
 app.get(['/image', '/image/', '/image.html'], (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'image.html'));
+});
+
+app.get(['/transfer', '/transfer/', '/transfer.html', '/share', '/share/'], (req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'transfer.html'));
 });
 
 app.get('/index.html', (req, res) => {
@@ -2733,6 +2738,14 @@ app.use('/api/pdf', createPdfRouter({
   cleanupTempUploadsOnError,
   wakeLockManager,
   recordAnalyticsEvent: (evt) => analyticsService.recordEvent(evt)
+}));
+
+// Share & File Transfer Studio API (WebRTC signaling + Vault offline fallback)
+app.use('/api/transfer', createTransferRouter({
+  databaseManager,
+  getLocalIP,
+  formatBytes,
+  serverPort: PORT
 }));
 
 // ======================== IMAGE STUDIO API (sharp) ========================
