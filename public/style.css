@@ -45,7 +45,7 @@
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --topbar-h: 60px;
-  --maxw: 1080px;
+  --maxw: 1140px;
 }
 
 [data-theme="dark"] {
@@ -114,6 +114,8 @@ code, pre, .mono { font-family: var(--mono); }
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
+  width: 100%;
+  overflow-x: hidden;
 }
 
 .topbar {
@@ -229,7 +231,9 @@ code, pre, .mono { font-family: var(--mono); }
 .main-content {
   flex: 1 1 auto;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 28px 20px 64px;
+  -webkit-overflow-scrolling: touch;
 }
 .content-panel { display: none; width: 100%; max-width: var(--maxw); margin: 0 auto; }
 .content-panel.active { display: block; animation: fade 0.2s ease; }
@@ -1060,6 +1064,12 @@ details[open] > .collapsible-head .collapsible-arrow { transform: rotate(180deg)
     font-size: 13.5px;
   }
   .brand-text small { display: none; }
+  .brand-text strong {
+    max-width: 160px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .sys-status { display: none; }
   .nav-toggle { display: inline-grid; }
   .topbar {
@@ -1110,6 +1120,31 @@ details[open] > .collapsible-head .collapsible-arrow { transform: rotate(180deg)
 @media (max-width: 480px) {
   html { font-size: 12.5px; }
   body { font-size: 12.5px; }
+  .brand-text strong {
+    max-width: 120px;
+  }
+  .topbar {
+    padding: 0 10px;
+  }
+  .topbar-actions {
+    gap: 4px;
+  }
+  .modal-overlay {
+    padding: 10px;
+  }
+  .modal {
+    max-width: 100%;
+    border-radius: var(--r);
+  }
+  .modal-head {
+    padding: 12px 14px;
+  }
+  .modal-body {
+    padding: 12px 14px;
+  }
+  .modal-foot {
+    padding: 10px 14px;
+  }
   .main-content { padding: 10px 8px 44px; }
   .panel-header h1 { font-size: 1.15rem; }
   .card-head { padding: 8px 10px; }

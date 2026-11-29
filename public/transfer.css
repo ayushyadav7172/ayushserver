@@ -8,7 +8,7 @@
 
 .transfer-wrap {
   width: 100%;
-  max-width: 1080px;
+  max-width: 1120px;
   margin: 0 auto;
 }
 
@@ -34,10 +34,22 @@
 }
 
 @media (max-width: 640px) {
+  .topbar {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .topbar-actions .btn-ghost {
+    display: none;
+  }
+  .room-pill-btn {
+    padding: 4px 8px;
+    font-size: 0.75rem;
+  }
   .transfer-nav {
     overflow-x: auto;
     max-width: 100%;
     scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
   }
   .transfer-nav::-webkit-scrollbar {
     display: none;
@@ -51,6 +63,51 @@
   }
   .device-actions .btn {
     width: 100%;
+    justify-content: center;
+  }
+  .storage-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .storage-actions-bar {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .storage-search-box {
+    flex: 1;
+    min-width: 0;
+  }
+  .storage-search-box input {
+    width: 100%;
+    min-width: 0;
+  }
+  .storage-table th, .storage-table td {
+    padding: 8px 8px;
+    font-size: 0.78rem;
+  }
+  .storage-action-btns {
+    gap: 4px;
+  }
+  .storage-btn-action {
+    padding: 4px 6px;
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 440px) {
+  .brand-text strong {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .room-pill-btn #roomLabel {
+    display: none;
+  }
+  .room-pill-btn {
+    padding: 6px;
+    min-width: 28px;
     justify-content: center;
   }
 }
