@@ -5,13 +5,13 @@
   <img src="https://img.shields.io/badge/Node.js-v20%2B-green?logo=node.js&logoColor=white" alt="Node.js">
   <img src="https://img.shields.io/badge/FFmpeg-Ready-red?logo=ffmpeg&logoColor=white" alt="FFmpeg">
   <img src="https://img.shields.io/badge/Database-SQLite%20WAL-lightgrey?logo=sqlite&logoColor=white" alt="SQLite">
-  <img src="https://img.shields.io/badge/Tests-94%20Passed-brightgreen?logo=checkmarx&logoColor=white" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-103%20Passed-brightgreen?logo=checkmarx&logoColor=white" alt="Tests">
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License">
 </p>
 
-A high-performance, self-hosted, offline-first media and document studio built natively for **Android via Termux**. 
+A high-performance, self-hosted, offline-first 4-in-1 media, document, and high-speed peer-to-peer file transfer studio built natively for **Android via Termux**. 
 
-AyushServer turns your Android smartphone into a personal media workstation. It provides a modern, responsive web dashboard with direct access to internal phone storage (`/sdcard`), real-time Server-Sent Events (SSE) progress streaming, an intelligent FFmpeg background queue, zero-RAM-buffering pipelines capable of processing 3GB+ files without memory pressure, and a production-grade **Authentication & Role-Based Access Control (RBAC)** system.
+AyushServer turns your Android smartphone into a personal media workstation and local cloud hub. It provides a modern, responsive web dashboard with direct access to internal phone storage (`/sdcard`), real-time Server-Sent Events (SSE) progress streaming, zero-host-disk WebRTC peer-to-peer file sharing, an intelligent background queue, zero-RAM-buffering pipelines capable of processing 3GB+ files without memory pressure, and a production-grade **Authentication & Role-Based Access Control (RBAC)** system.
 
 ---
 
@@ -62,7 +62,19 @@ Comprehensive document utilities powered by `qpdf`, `ghostscript`, and `poppler`
 * **Page Transformations:** Rotate individual or all pages (90°, 180°, 270°).
 * **Text & Image Extraction:** Extract text content and embedded images directly.
 
-### 4. 📊 Dashboard & System Monitor (`/dashboard`)
+### 4. 🚀 Share & File Transfer Studio (`/transfer` or `/share`)
+Ultra-fast, zero-cloud peer-to-peer file transfer engine:
+* **Direct P2P Radar Mode (WebRTC DataChannel):** Beam files directly between phones, tablets, or computers over local Wi-Fi or Hotspot. **0 MB of server host phone storage is used**—files stream peer-to-peer at full Wi-Fi throughput (~50–100 MB/s).
+* **Instant Device Discovery:** Live radar screen displays concentric animated pulse rings showing all active nearby devices in real time.
+* **Consent & Receiver Control:** Senders must wait for receiver consent. Receivers hear an audible chime and see an Accept / Decline modal with filename and size before any bytes transfer.
+* **Large File Streaming & Dynamic Backpressure:** 64 KB binary chunks with automatic buffer backpressure throttling prevents browser tab Out-Of-Memory (OOM) crashes on multi-GB transfers.
+* **Offline / Asynchronous Vault Drop:** When the receiver is offline, senders can drop a file into a temporary locker with a generated 6-digit claim PIN (e.g., `839 201`).
+* **Auto-Destruct & Expiration Timer:** Vault shares automatically delete permanently from host disk immediately upon successful download (single-use) or when their timer expires (15m, 1h, 24h).
+* **Dynamic 6-Digit Room & QR Code Pairing:** Pair devices instantly using phone cameras to scan the auto-generated offline canvas QR code or enter numeric room codes.
+* **Quick Text & Clipboard Beam:** Instantly share passwords, links, notes, or OTP snippets between devices without creating files.
+* **Refresh & Interruption Protection:** Active transfers trigger native browser reload protection (`beforeunload`), socket timeout prevention, and chunk buffer flushes.
+
+### 5. 📊 Dashboard & System Monitor (`/dashboard`)
 * **Real-time Metrics:** Process and system RSS memory, heap allocations, and disk space usage.
 * **Queue Controller:** Live view of active and pending jobs, with runtime worker concurrency configuration (1–4 concurrent processes).
 * **Job History & Logs:** Searchable history of completed, failed, and cancelled tasks with terminal log inspect modal.
@@ -181,6 +193,7 @@ update ayushserver
 ayushserver/
 ├── server.js               # Express app, RBAC auth middleware, SSE streaming, file explorer
 ├── pdf-routes.js           # PDF processing router (qpdf, poppler, ghostscript)
+├── transfer-routes.js      # WebRTC signaling router, SSE discovery & Vault Drop API
 ├── nodemon.json            # Development auto-reload configuration
 ├── package.json            # Project manifest, dependencies & scripts
 ├── setup.sh                # Automated alias and environment setup script
@@ -189,7 +202,8 @@ ayushserver/
 │   ├── database.js         # SQLite manager (WAL mode, auth queries, prepared statements)
 │   └── migrations/
 │       ├── 001_initial_schema.js  # Jobs, logs, analytics, backups schema
-│       └── 002_auth_schema.js    # Users and auth_sessions schema
+│       ├── 002_auth_schema.js    # Users and auth_sessions schema
+│       └── 003_transfer_vault_schema.js # Temporary offline Vault shares schema
 ├── scripts/
 │   └── reset-admin.js      # Terminal CLI tool for admin password reset & recovery
 ├── services/
@@ -210,6 +224,7 @@ ayushserver/
 │   ├── media.html          # Video & audio processing interface
 │   ├── image.html          # Sharp-powered image manipulation studio
 │   ├── pdf.html            # Document manipulation studio
+│   ├── transfer.html       # P2P Radar and Vault file sharing studio
 │   ├── dashboard.html      # System health, analytics & queue monitor
 │   └── *.css, *.js         # Studio logic, stylesheets, and real-time SSE handlers
 ├── docs/
@@ -318,6 +333,7 @@ Once started, open your web browser (Chrome, Firefox, Kiwi) on your phone or any
 | **Media Studio** | `http://localhost:3000/media` | Auth Required | Video/Audio converters, extractors, and trimmers |
 | **Image Studio** | `http://localhost:3000/image` | Auth Required | Sharp-powered format conversion & optimization |
 | **PDF Studio** | `http://localhost:3000/pdf` | Auth Required | PDF merging, splitting, and compression |
+| **Transfer Studio** | `http://localhost:3000/transfer` | Public / LAN | Direct P2P Radar sharing (0 MB host disk) & Offline Vault |
 | **Dashboard** | `http://localhost:3000/dashboard` | 🛡️ **Admin Only** | Live CPU/RAM charts, queue control, and logs |
 
 > [!TIP]
@@ -330,7 +346,7 @@ Once started, open your web browser (Chrome, Firefox, Kiwi) on your phone or any
 AyushServer includes a comprehensive test suite written with the native Node.js test runner (`node:test`):
 
 ```bash
-# Run all unit, security, and integration tests (89 tests)
+# Run all unit, security, and integration tests (103 tests)
 npm test
 
 # Run all test suites including heavy integration
@@ -340,7 +356,9 @@ npm run test:all
 npm run test:3gb
 ```
 
-All 89 tests run and pass without external mock frameworks:
+All 103 tests run and pass without external mock frameworks:
+* ✅ Direct WebRTC P2P signaling, room discovery & SSE relay
+* ✅ Offline Vault upload, PIN verification, download streaming & auto-destruct
 * ✅ Authentication, Scrypt hashing, and session expiration
 * ✅ Guest bypass attacks (phone storage, custom commands, streaming) blocked (403)
 * ✅ Initial admin setup closure & privilege escalation blocked
