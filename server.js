@@ -4942,13 +4942,15 @@ app.get('/api/stream-file', (req, res) => {
     const fileSize = stat.size;
     const range = req.headers.range;
     const ext = path.extname(filePath).toLowerCase();
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
 
-    if (!ALLOWED_MEDIA_EXTS.has(ext) && ext !== '.gif') {
+    if (!isDownload && !ALLOWED_MEDIA_EXTS.has(ext) && ext !== '.gif') {
       return res.status(403).send('Only media files can be streamed.');
     }
 
-    let contentType = 'video/mp4';
-    if (ext === '.webm') contentType = 'video/webm';
+    let contentType = 'application/octet-stream';
+    if (ext === '.mp4') contentType = 'video/mp4';
+    else if (ext === '.webm') contentType = 'video/webm';
     else if (ext === '.mkv') contentType = 'video/x-matroska';
     else if (ext === '.mp3') contentType = 'audio/mpeg';
     else if (ext === '.wav') contentType = 'audio/wav';
@@ -4957,8 +4959,13 @@ app.get('/api/stream-file', (req, res) => {
     else if (ext === '.ogg') contentType = 'audio/ogg';
     else if (ext === '.flac') contentType = 'audio/flac';
     else if (ext === '.gif') contentType = 'image/gif';
+    else if (ext === '.pdf') contentType = 'application/pdf';
+    else if (ext === '.jpg' || ext === '.jpeg') contentType = 'image/jpeg';
+    else if (ext === '.png') contentType = 'image/png';
+    else if (ext === '.webp') contentType = 'image/webp';
+    else if (ext === '.txt' || ext === '.log') contentType = 'text/plain';
 
-    if (req.query.download === '1' || req.query.download === 'true') {
+    if (isDownload) {
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(path.basename(filePath))}"`);
     }
 

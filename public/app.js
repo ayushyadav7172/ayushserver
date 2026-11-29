@@ -1297,7 +1297,10 @@ function renderExplorerItems(items) {
           <span class="explorer-item-icon">${icon}</span>
           <span class="explorer-item-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
         </div>
-        <div class="explorer-right">
+        <div class="explorer-right" style="display:flex;align-items:center;gap:6px;">
+          <a class="meta-pill" style="cursor:pointer;background:var(--accent-soft);color:var(--accent);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:3px;" href="/api/stream-file?path=${encodeURIComponent(item.path)}&download=1" download="${escapeHtml(item.name)}" title="Download to Laptop" onclick="event.stopPropagation();">
+            ⬇️ Download
+          </a>
           <span class="meta-pill">${item.ext}</span>
           <span class="meta-pill">${item.sizeFormatted}</span>
         </div>
@@ -1323,6 +1326,8 @@ function clearSelectedMedia() {
   if (selectedMediaName) selectedMediaName.textContent = '';
   if (selectedMediaPath) selectedMediaPath.textContent = '';
   if (selectedMetaPills) selectedMetaPills.innerHTML = '';
+  const btnDl = document.getElementById('btnDownloadSelectedMedia');
+  if (btnDl) btnDl.style.display = 'none';
 
   const targetMediaCard = document.getElementById('targetMediaCard');
   if (targetMediaCard) targetMediaCard.style.display = 'none';
@@ -1358,6 +1363,13 @@ function populateSelectedMediaUI(data) {
   if (selectedMediaCard) selectedMediaCard.style.display = 'block';
   if (selectedMediaName) selectedMediaName.textContent = selectedMedia.name;
   if (selectedMediaPath) selectedMediaPath.textContent = selectedMedia.filePath;
+
+  const btnDl = document.getElementById('btnDownloadSelectedMedia');
+  if (btnDl && selectedMedia.filePath) {
+    btnDl.href = `/api/stream-file?path=${encodeURIComponent(selectedMedia.filePath)}&download=1`;
+    btnDl.setAttribute('download', selectedMedia.name || 'download');
+    btnDl.style.display = 'inline-flex';
+  }
 
   const isVideo = Boolean(selectedMedia.hasVideo !== false && selectedMedia.video);
   const selThumbImg = document.getElementById('selectedMediaThumbImg');
