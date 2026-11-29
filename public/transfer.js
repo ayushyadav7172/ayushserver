@@ -1481,23 +1481,39 @@
     }
 
     const storageRefreshBtn = document.getElementById('storageRefreshBtn');
+    let isRefreshingStorage = false;
     if (storageRefreshBtn) {
-      storageRefreshBtn.onclick = () => {
-        loadStorageDirectory(STORAGE_STATE.currentDir);
+      storageRefreshBtn.onclick = async () => {
+        if (isRefreshingStorage) return;
+        isRefreshingStorage = true;
+        storageRefreshBtn.disabled = true;
+        storageRefreshBtn.style.opacity = '0.6';
+        try {
+          await loadStorageDirectory(STORAGE_STATE.currentDir);
+        } finally {
+          setTimeout(() => {
+            isRefreshingStorage = false;
+            if (storageRefreshBtn) {
+              storageRefreshBtn.disabled = false;
+              storageRefreshBtn.style.opacity = '1';
+            }
+          }, 400);
+        }
       };
     }
 
     const storageZipBtn = document.getElementById('storageDownloadZipBtn');
     if (storageZipBtn) {
       storageZipBtn.onclick = () => {
-        if (!STORAGE_STATE.currentDir) return;
+        if (!STORAGE_STATE.currentDir || !STORAGE_STATE.parentDir) {
+          alert('Root device storage (/sdcard) is too large to download as a single ZIP. Please click and open a specific folder below (e.g. Download, Documents) to download it as ZIP.');
+          return;
+        }
         const folderName = STORAGE_STATE.currentDir.split('/').filter(Boolean).pop() || 'folder';
-        const a = document.createElement('a');
-        a.href = `/api/transfer/storage/zip?path=${encodeURIComponent(STORAGE_STATE.currentDir)}`;
-        a.setAttribute('download', `${folderName}.zip`);
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+        if (!confirm(`Are you sure you want to download the entire "${folderName}" folder as a .ZIP archive?`)) {
+          return;
+        }
+        window.location.href = `/api/transfer/storage/zip?path=${encodeURIComponent(STORAGE_STATE.currentDir)}`;
       };
     }
 
@@ -1551,6 +1567,16 @@
         upBtn.style.opacity = data.parentDir ? '1' : '0.4';
       }
 
+      // Root storage (/sdcard) cannot be downloaded as a whole ZIP
+      const zipToolbarBtn = document.getElementById('storageDownloadZipBtn');
+      if (zipToolbarBtn) {
+        zipToolbarBtn.disabled = !data.parentDir;
+        zipToolbarBtn.style.opacity = data.parentDir ? '1' : '0.4';
+        zipToolbarBtn.title = data.parentDir
+          ? `Download current folder as .zip`
+          : 'Open a specific subfolder below to download as ZIP (root /sdcard is too large)';
+      }
+
       renderStorageBreadcrumbs(data.currentDir);
       renderStorageItems(STORAGE_STATE.items, STORAGE_STATE.filter);
     } catch (err) {
@@ -1571,24 +1597,20 @@
     const parts = currentDir.split('/').filter(Boolean);
     let accum = '';
 
-    const rootSpan = document.createElement('span');
-    rootSpan.className = 'storage-crumb';
-    rootSpan.textContent = '/';
-    rootSpan.onclick = () => loadStorageDirectory('/');
-    bcContainer.appendChild(rootSpan);
-
     parts.forEach((part, idx) => {
       accum += '/' + part;
       const target = accum;
 
-      const sep = document.createElement('span');
-      sep.className = 'storage-crumb-sep';
-      sep.textContent = ' / ';
-      bcContainer.appendChild(sep);
+      if (idx > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'storage-crumb-sep';
+        sep.textContent = ' / ';
+        bcContainer.appendChild(sep);
+      }
 
       const span = document.createElement('span');
       span.className = 'storage-crumb';
-      span.textContent = part;
+      span.textContent = idx === 0 ? `/${part}` : part;
       if (idx === parts.length - 1) {
         span.style.color = 'var(--text-main)';
         span.style.cursor = 'default';
@@ -1674,12 +1696,17 @@
       actionsWrap.className = 'storage-action-btns';
 
       if (it.isDirectory) {
-        const zipBtn = document.createElement('a');
+        const zipBtn = document.createElement('button');
+        zipBtn.type = 'button';
         zipBtn.className = 'storage-btn-action storage-btn-zip';
-        zipBtn.href = `/api/transfer/storage/zip?path=${encodeURIComponent(it.path)}`;
-        zipBtn.setAttribute('download', `${it.name}.zip`);
         zipBtn.title = `Download entire ${it.name} folder as .zip`;
         zipBtn.innerHTML = `<span>📦 ZIP</span>`;
+        zipBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (confirm(`Download "${it.name}" folder as a .ZIP archive?`)) {
+            window.location.href = `/api/transfer/storage/zip?path=${encodeURIComponent(it.path)}`;
+          }
+        };
         actionsWrap.appendChild(zipBtn);
       } else {
         const dlBtn = document.createElement('a');

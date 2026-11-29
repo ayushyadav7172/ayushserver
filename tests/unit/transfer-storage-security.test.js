@@ -288,4 +288,13 @@ describe('Transfer Studio Direct Storage Security & Penetration Tests', () => {
     const body = await res.json();
     assert.match(body.error, /file.*file/i);
   });
+
+  test('Safety Guard: Attempting to download root storage /sdcard as ZIP is rejected with 400', async () => {
+    currentAuthRole = 'admin';
+    const res = await fetch(`${baseUrl}/api/transfer/storage/zip?path=/sdcard`);
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.success, false);
+    assert.match(body.error, /root phone storage/i);
+  });
 });

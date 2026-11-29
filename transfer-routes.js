@@ -580,6 +580,24 @@ function createTransferRouter({
         return res.status(400).json({ success: false, error: 'Target is a file. Use /api/transfer/storage/file to download files.' });
       }
 
+      // Root storage protection: Do not allow whole-device root storage zipping
+      const resolvedTarget = path.resolve(folderPath);
+      const protectedRoots = ['/sdcard', '/storage/emulated/0', '/storage/self/primary', '/storage', '/', os.homedir(), process.env.HOME].filter(Boolean);
+      const isRootTarget = protectedRoots.some(r => {
+        try {
+          return resolvedTarget === r || (fs.existsSync(r) && fs.realpathSync(resolvedTarget) === fs.realpathSync(r));
+        } catch (e) {
+          return resolvedTarget === r;
+        }
+      });
+
+      if (isRootTarget) {
+        return res.status(400).json({
+          success: false,
+          error: 'Cannot download entire root phone storage as ZIP. Please open a specific subfolder (e.g. Download, Documents) to download as ZIP.'
+        });
+      }
+
       const folderName = path.basename(folderPath) || 'folder';
       const zipFileName = `${folderName}.zip`;
 
