@@ -220,6 +220,37 @@
               </svg>
             </div>
           </a>
+
+          <a id="simpleServerCard" class="studio-card studio-simpleserver" href="http://localhost:5000" target="_blank" rel="noopener noreferrer" style="border-color: rgba(245, 158, 11, 0.25);">
+            <span class="studio-glow" aria-hidden="true"></span>
+            <div class="studio-card-top">
+              <span class="studio-icon" style="color: #f59e0b; background: rgba(245, 158, 11, 0.1);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+                  <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+                  <line x1="6" y1="6" x2="6.01" y2="6"></line>
+                  <line x1="6" y1="18" x2="6.01" y2="18"></line>
+                </svg>
+              </span>
+              <span id="simpleServerStatus" class="studio-badge" style="color: #f59e0b; border-color: rgba(245, 158, 11, 0.3);">Port 5000 • Checking...</span>
+            </div>
+            <h2>Simple HTTP Server</h2>
+            <p>Access the native Android storage server (com.phlox.simpleserver) on port 5000. Browse files and stream content on local Wi-Fi or hotspot.</p>
+            <div class="studio-chips">
+              <span>Port 5000</span>
+              <span>Local Wi-Fi / Hotspot</span>
+              <span>Android App</span>
+              <span>File Browser</span>
+            </div>
+            <div class="studio-cta">
+              <span id="simpleServerCtaText">Open Server (:5000)</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <line x1="10" y1="14" x2="21" y2="3"></line>
+              </svg>
+            </div>
+          </a>
         </div>
 
         <div class="home-foot">
@@ -240,6 +271,47 @@
         root.setAttribute('data-theme', next);
         try { localStorage.setItem('ffstudio-theme', next); } catch (e) {}
       });
+    })();
+
+    (function () {
+      var serverCard = document.getElementById('simpleServerCard');
+      var statusBadge = document.getElementById('simpleServerStatus');
+      var ctaText = document.getElementById('simpleServerCtaText');
+      if (!serverCard) return;
+
+      var host = window.location.hostname || 'localhost';
+      var formattedHost = host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host;
+      var targetUrl = 'http://' + formattedHost + ':5000';
+      serverCard.href = targetUrl;
+      if (ctaText) {
+        ctaText.textContent = 'Open ' + formattedHost + ':5000';
+      }
+
+      try {
+        var controller = new AbortController();
+        var timer = setTimeout(function () { controller.abort(); }, 1800);
+        fetch(targetUrl, { mode: 'no-cors', signal: controller.signal })
+          .then(function () {
+            clearTimeout(timer);
+            if (statusBadge) {
+              statusBadge.textContent = '🟢 Port 5000 • Online';
+              statusBadge.style.color = '#10b981';
+              statusBadge.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+            }
+          })
+          .catch(function () {
+            clearTimeout(timer);
+            if (statusBadge) {
+              statusBadge.textContent = '⚪ Port 5000 • Inactive';
+              statusBadge.style.color = 'var(--text-dim)';
+              statusBadge.style.borderColor = 'var(--border)';
+            }
+          });
+      } catch (e) {
+        if (statusBadge) {
+          statusBadge.textContent = 'Port 5000 • App Link';
+        }
+      }
     })();
   </script>
   <script src="/auth.js"></script>

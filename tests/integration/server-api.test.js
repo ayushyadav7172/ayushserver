@@ -75,6 +75,8 @@ describe('API Integration: Server, Health, Analytics, Queue & Storage', () => {
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.ok(html.includes('Termux Utility Studio'));
+    assert.ok(html.includes('Simple HTTP Server'));
+    assert.ok(html.includes('simpleServerCard'));
   });
 
   test('GET /dashboard returns 200 and serves HTML view; /docs is removed', async () => {

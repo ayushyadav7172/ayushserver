@@ -115,6 +115,9 @@
 .studio-media { --studio-color: #38bdf8; }
 .studio-pdf { --studio-color: #a78bfa; }
 .studio-image { --studio-color: #f472b6; }
+.studio-transfer { --studio-color: #10b981; }
+.studio-dash { --studio-color: #0ea5e9; }
+.studio-simpleserver { --studio-color: #f59e0b; }
 
 .studio-glow {
   position: absolute;
