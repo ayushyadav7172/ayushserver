@@ -571,16 +571,7 @@ function createTransferRouter({
         return res.status(pathErr.status || 403).json({ success: false, error: pathErr.message });
       }
 
-      if (!fs.existsSync(folderPath)) {
-        return res.status(404).json({ success: false, error: 'Requested directory does not exist' });
-      }
-
-      const stat = fs.statSync(folderPath);
-      if (!stat.isDirectory()) {
-        return res.status(400).json({ success: false, error: 'Target is a file. Use /api/transfer/storage/file to download files.' });
-      }
-
-      // Root storage protection: Do not allow whole-device root storage zipping
+      // 1. Root storage protection: Do not allow whole-device root storage zipping
       const resolvedTarget = path.resolve(folderPath);
       const protectedRoots = ['/sdcard', '/storage/emulated/0', '/storage/self/primary', '/storage', '/', os.homedir(), process.env.HOME].filter(Boolean);
       const isRootTarget = protectedRoots.some(r => {
@@ -598,8 +589,25 @@ function createTransferRouter({
         });
       }
 
-      const folderName = path.basename(folderPath) || 'folder';
-      const zipFileName = `${folderName}.zip`;
+      // 2. Android system folder protection: Do not allow zipping system Android folder
+      const folderName = path.basename(resolvedTarget);
+      if (folderName.toLowerCase() === 'android' || resolvedTarget.toLowerCase().endsWith('/android')) {
+        return res.status(400).json({
+          success: false,
+          error: 'Cannot download Android system folder as ZIP.'
+        });
+      }
+
+      if (!fs.existsSync(folderPath)) {
+        return res.status(404).json({ success: false, error: 'Requested directory does not exist' });
+      }
+
+      const stat = fs.statSync(folderPath);
+      if (!stat.isDirectory()) {
+        return res.status(400).json({ success: false, error: 'Target is a file. Use /api/transfer/storage/file to download files.' });
+      }
+
+      const zipFileName = `${folderName || 'folder'}.zip`;
 
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(zipFileName)}`);

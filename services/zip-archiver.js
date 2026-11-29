@@ -51,6 +51,12 @@ function streamZipDirectory(dirPath, outStream, options = {}) {
         return reject(new Error(`Zipping root device storage (${baseDir}) is blocked to protect phone performance. Please navigate into a specific folder.`));
       }
 
+      // Block Android system folder
+      const folderName = path.basename(canonicalBase);
+      if (folderName.toLowerCase() === 'android' || canonicalBase.toLowerCase().endsWith('/android')) {
+        return reject(new Error('Cannot download Android system folder as ZIP.'));
+      }
+
       const maxFiles = options.maxFiles || 2000;
       const maxTotalBytes = options.maxTotalBytes || 2 * 1024 * 1024 * 1024; // 2 GB limit for mobile safety
 

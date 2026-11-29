@@ -35,6 +35,7 @@ jobs:
         run: |
           node -c server.js
           node -c pdf-routes.js
+          node -c transfer-routes.js
           node -c database/database.js
           node -c services/*.js
 
