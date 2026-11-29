@@ -33,6 +33,28 @@
   color: #fff;
 }
 
+@media (max-width: 640px) {
+  .transfer-nav {
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+  .transfer-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .device-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .device-actions {
+    width: 100%;
+  }
+  .device-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 .room-pill-btn {
   display: inline-flex;
   align-items: center;
