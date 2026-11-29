@@ -2740,12 +2740,16 @@ app.use('/api/pdf', createPdfRouter({
   recordAnalyticsEvent: (evt) => analyticsService.recordEvent(evt)
 }));
 
-// Share & File Transfer Studio API (WebRTC signaling + Vault offline fallback)
+// Share & File Transfer Studio API (WebRTC signaling + Vault offline fallback + Direct Storage)
 app.use('/api/transfer', createTransferRouter({
   databaseManager,
   getLocalIP,
   formatBytes,
-  serverPort: PORT
+  serverPort: PORT,
+  requireAdminAccess,
+  assertPathAllowed,
+  getAllowedParent,
+  getAllowedRootsForUi
 }));
 
 // ======================== IMAGE STUDIO API (sharp) ========================

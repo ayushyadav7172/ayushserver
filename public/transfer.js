@@ -1223,7 +1223,8 @@
     const panels = {
       radar: document.getElementById('tab-radar'),
       vault: document.getElementById('tab-vault'),
-      clipboard: document.getElementById('tab-clipboard')
+      clipboard: document.getElementById('tab-clipboard'),
+      storage: document.getElementById('tab-storage')
     };
 
     function activateTab(target, updateUrl = true) {
@@ -1254,7 +1255,13 @@
         url.searchParams.set('tab', target);
         window.history.replaceState({}, '', url);
       }
+
+      if (target === 'storage') {
+        loadStorageDirectory(STORAGE_STATE.currentDir);
+      }
     }
+
+    window.switchTab = activateTab;
 
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
@@ -1396,6 +1403,7 @@
     // Sub-modules initialization
     initVaultUI();
     initClipboardUI();
+    initStorageUI();
   }
 
   // ======================== AUDIO & HELPERS ========================
@@ -1445,6 +1453,249 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+  }
+
+  // ======================== DIRECT STORAGE (ADMIN ONLY) ========================
+  const STORAGE_STATE = {
+    currentDir: '',
+    parentDir: null,
+    items: [],
+    filter: ''
+  };
+
+  function initStorageUI() {
+    const storageBackBtn = document.getElementById('storageBackToRadarBtn');
+    if (storageBackBtn) {
+      storageBackBtn.onclick = () => {
+        if (typeof window.switchTab === 'function') window.switchTab('radar');
+      };
+    }
+
+    const storageUpBtn = document.getElementById('storageUpBtn');
+    if (storageUpBtn) {
+      storageUpBtn.onclick = () => {
+        if (STORAGE_STATE.parentDir) {
+          loadStorageDirectory(STORAGE_STATE.parentDir);
+        }
+      };
+    }
+
+    const storageRefreshBtn = document.getElementById('storageRefreshBtn');
+    if (storageRefreshBtn) {
+      storageRefreshBtn.onclick = () => {
+        loadStorageDirectory(STORAGE_STATE.currentDir);
+      };
+    }
+
+    const storageZipBtn = document.getElementById('storageDownloadZipBtn');
+    if (storageZipBtn) {
+      storageZipBtn.onclick = () => {
+        if (!STORAGE_STATE.currentDir) return;
+        const folderName = STORAGE_STATE.currentDir.split('/').filter(Boolean).pop() || 'folder';
+        const a = document.createElement('a');
+        a.href = `/api/transfer/storage/zip?path=${encodeURIComponent(STORAGE_STATE.currentDir)}`;
+        a.setAttribute('download', `${folderName}.zip`);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      };
+    }
+
+    const storageSearch = document.getElementById('storageSearchInput');
+    if (storageSearch) {
+      storageSearch.oninput = (e) => {
+        STORAGE_STATE.filter = e.target.value;
+        renderStorageItems(STORAGE_STATE.items, STORAGE_STATE.filter);
+      };
+    }
+  }
+
+  async function loadStorageDirectory(targetPath) {
+    const loading = document.getElementById('storageLoading');
+    const errorEl = document.getElementById('storageError');
+    const lockPanel = document.getElementById('storageAuthLock');
+    const explorerPanel = document.getElementById('storageExplorerPanel');
+    const upBtn = document.getElementById('storageUpBtn');
+
+    if (errorEl) errorEl.style.display = 'none';
+    if (loading) loading.style.display = 'block';
+
+    const pathQuery = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
+    try {
+      const res = await fetch(`/api/transfer/storage/browse${pathQuery}`, {
+        credentials: 'same-origin'
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        if (loading) loading.style.display = 'none';
+        if (explorerPanel) explorerPanel.style.display = 'none';
+        if (lockPanel) lockPanel.style.display = 'block';
+        return;
+      }
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to read directory');
+      }
+
+      // Admin authenticated
+      if (lockPanel) lockPanel.style.display = 'none';
+      if (explorerPanel) explorerPanel.style.display = 'block';
+
+      STORAGE_STATE.currentDir = data.currentDir;
+      STORAGE_STATE.parentDir = data.parentDir;
+      STORAGE_STATE.items = data.items || [];
+
+      if (upBtn) {
+        upBtn.disabled = !data.parentDir;
+        upBtn.style.opacity = data.parentDir ? '1' : '0.4';
+      }
+
+      renderStorageBreadcrumbs(data.currentDir);
+      renderStorageItems(STORAGE_STATE.items, STORAGE_STATE.filter);
+    } catch (err) {
+      if (errorEl) {
+        errorEl.textContent = `Storage error: ${err.message}`;
+        errorEl.style.display = 'block';
+      }
+    } finally {
+      if (loading) loading.style.display = 'none';
+    }
+  }
+
+  function renderStorageBreadcrumbs(currentDir) {
+    const bcContainer = document.getElementById('storageBreadcrumbs');
+    if (!bcContainer || !currentDir) return;
+
+    bcContainer.innerHTML = '';
+    const parts = currentDir.split('/').filter(Boolean);
+    let accum = '';
+
+    const rootSpan = document.createElement('span');
+    rootSpan.className = 'storage-crumb';
+    rootSpan.textContent = '/';
+    rootSpan.onclick = () => loadStorageDirectory('/');
+    bcContainer.appendChild(rootSpan);
+
+    parts.forEach((part, idx) => {
+      accum += '/' + part;
+      const target = accum;
+
+      const sep = document.createElement('span');
+      sep.className = 'storage-crumb-sep';
+      sep.textContent = ' / ';
+      bcContainer.appendChild(sep);
+
+      const span = document.createElement('span');
+      span.className = 'storage-crumb';
+      span.textContent = part;
+      if (idx === parts.length - 1) {
+        span.style.color = 'var(--text-main)';
+        span.style.cursor = 'default';
+        span.style.fontWeight = '700';
+      } else {
+        span.onclick = () => loadStorageDirectory(target);
+      }
+      bcContainer.appendChild(span);
+    });
+
+    bcContainer.scrollLeft = bcContainer.scrollWidth;
+  }
+
+  function getFileCategoryIcon(item) {
+    if (item.isDirectory) return '📁';
+    const ext = (item.ext || '').replace('.', '').toLowerCase();
+    if (['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv'].includes(ext)) return '🎬';
+    if (['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg'].includes(ext)) return '🎵';
+    if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'].includes(ext)) return '🖼️';
+    if (['pdf'].includes(ext)) return '📄';
+    if (['zip', 'tar', 'gz', 'bz2', '7z', 'rar', 'apk'].includes(ext)) return '📦';
+    if (['txt', 'md', 'json', 'js', 'html', 'css', 'py', 'sh'].includes(ext)) return '📝';
+    return '📄';
+  }
+
+  function renderStorageItems(items, filter) {
+    const tbody = document.getElementById('storageTbody');
+    const emptyEl = document.getElementById('storageEmpty');
+    if (!tbody) return;
+
+    tbody.innerHTML = '';
+    const search = (filter || '').trim().toLowerCase();
+    const filtered = search
+      ? items.filter(it => it.name.toLowerCase().includes(search))
+      : items;
+
+    if (filtered.length === 0) {
+      if (emptyEl) {
+        emptyEl.style.display = 'block';
+        emptyEl.innerHTML = search
+          ? `<p>No files match "<strong>${escapeHtml(search)}</strong>".</p>`
+          : '<p>This folder is empty.</p>';
+      }
+      return;
+    }
+
+    if (emptyEl) emptyEl.style.display = 'none';
+
+    filtered.forEach(it => {
+      const tr = document.createElement('tr');
+      tr.className = 'storage-row';
+
+      const icon = getFileCategoryIcon(it);
+      const mtimeStr = it.mtime ? new Date(it.mtime).toLocaleString() : '--';
+
+      // Name column
+      const tdName = document.createElement('td');
+      const nameWrap = document.createElement('span');
+      nameWrap.className = `storage-item-name ${it.isDirectory ? 'is-folder' : ''}`;
+      nameWrap.innerHTML = `<span class="storage-item-icon">${icon}</span><span>${escapeHtml(it.name)}</span>`;
+      if (it.isDirectory) {
+        nameWrap.onclick = () => loadStorageDirectory(it.path);
+      }
+      tdName.appendChild(nameWrap);
+      tr.appendChild(tdName);
+
+      // Size column
+      const tdSize = document.createElement('td');
+      tdSize.className = 'storage-cell-muted';
+      tdSize.textContent = it.sizeFormatted || '--';
+      tr.appendChild(tdSize);
+
+      // Mtime column
+      const tdMtime = document.createElement('td');
+      tdMtime.className = 'storage-cell-muted';
+      tdMtime.textContent = mtimeStr;
+      tr.appendChild(tdMtime);
+
+      // Actions column
+      const tdActions = document.createElement('td');
+      tdActions.className = 'col-actions';
+      const actionsWrap = document.createElement('div');
+      actionsWrap.className = 'storage-action-btns';
+
+      if (it.isDirectory) {
+        const zipBtn = document.createElement('a');
+        zipBtn.className = 'storage-btn-action storage-btn-zip';
+        zipBtn.href = `/api/transfer/storage/zip?path=${encodeURIComponent(it.path)}`;
+        zipBtn.setAttribute('download', `${it.name}.zip`);
+        zipBtn.title = `Download entire ${it.name} folder as .zip`;
+        zipBtn.innerHTML = `<span>📦 ZIP</span>`;
+        actionsWrap.appendChild(zipBtn);
+      } else {
+        const dlBtn = document.createElement('a');
+        dlBtn.className = 'storage-btn-action storage-btn-download';
+        dlBtn.href = `/api/transfer/storage/file?path=${encodeURIComponent(it.path)}`;
+        dlBtn.setAttribute('download', it.name);
+        dlBtn.title = `Download ${it.name}`;
+        dlBtn.innerHTML = `<span>⬇️ Download</span>`;
+        actionsWrap.appendChild(dlBtn);
+      }
+
+      tdActions.appendChild(actionsWrap);
+      tr.appendChild(tdActions);
+
+      tbody.appendChild(tr);
+    });
   }
 
   // ======================== BOOTSTRAP ========================

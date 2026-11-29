@@ -6,12 +6,17 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const multer = require('multer');
+const { streamZipDirectory } = require('./services/zip-archiver');
 
 function createTransferRouter({
   databaseManager,
   getLocalIP,
   formatBytes,
-  serverPort = 3000
+  serverPort = 3000,
+  requireAdminAccess,
+  assertPathAllowed,
+  getAllowedParent,
+  getAllowedRootsForUi
 }) {
   const router = express.Router();
 
@@ -388,6 +393,205 @@ function createTransferRouter({
     const code = req.params.code;
     const deleted = databaseManager.deleteVaultShare(code);
     res.json({ success: !!deleted });
+  });
+
+  // ==================== DIRECT STORAGE EXPLORER & DOWNLOAD (ADMIN ONLY) ====================
+
+  const adminAuthMiddleware = typeof requireAdminAccess === 'function'
+    ? requireAdminAccess()
+    : (req, res, next) => {
+        if (req.user && req.user.role === 'admin') return next();
+        if (req.user && req.user.role === 'guest') {
+          return res.status(403).json({ success: false, error: 'Access denied: Local server storage and administration are restricted to Admin.' });
+        }
+        if (databaseManager && typeof databaseManager.hasAnyAdmin === 'function' && !databaseManager.hasAnyAdmin()) {
+          return next();
+        }
+        return res.status(401).json({ success: false, error: 'Authentication required: Please log in with admin credentials.' });
+      };
+
+  const safeAssertPath = (targetPath, label = 'Path') => {
+    if (typeof assertPathAllowed === 'function') {
+      return assertPathAllowed(targetPath, label);
+    }
+    if (!targetPath || typeof targetPath !== 'string' || targetPath.includes('\0') || /%00/i.test(targetPath)) {
+      const err = new Error(`${label} is invalid or outside allowed storage roots.`);
+      err.status = 403;
+      throw err;
+    }
+    const resolved = path.resolve(targetPath);
+    const allowedRoots = ['/sdcard', '/storage', os.homedir()];
+    const isInside = allowedRoots.some(r => resolved === r || resolved.startsWith(r + path.sep));
+    if (!isInside) {
+      const err = new Error(`${label} is outside allowed storage roots.`);
+      err.status = 403;
+      throw err;
+    }
+    return resolved;
+  };
+
+  // 1. Browse Storage Directory
+  router.get('/storage/browse', adminAuthMiddleware, (req, res) => {
+    try {
+      const rawPath = (req.query.path || req.query.dir) ? String(req.query.path || req.query.dir).trim() : '';
+      const allowedRoots = typeof getAllowedRootsForUi === 'function'
+        ? getAllowedRootsForUi()
+        : ['/sdcard', '/storage/emulated/0', os.homedir()].filter(d => {
+            try { return fs.existsSync(d); } catch (e) { return false; }
+          });
+      const fallbackDir = ['/sdcard', '/storage/emulated/0', os.homedir()].find(d => {
+        try { return d && fs.existsSync(d); } catch (e) { return false; }
+      }) || allowedRoots[0] || os.homedir();
+
+      let targetDir;
+      if (!rawPath) {
+        targetDir = fallbackDir;
+      } else {
+        try {
+          targetDir = safeAssertPath(rawPath, 'Directory');
+        } catch (pathErr) {
+          return res.status(pathErr.status || 403).json({ success: false, error: pathErr.message });
+        }
+      }
+
+      if (!fs.existsSync(targetDir)) {
+        return res.status(404).json({ success: false, error: 'Directory does not exist' });
+      }
+
+      const dirStat = fs.statSync(targetDir);
+      if (!dirStat.isDirectory()) {
+        return res.status(400).json({ success: false, error: 'Specified path is a file, not a directory' });
+      }
+
+      let entries = [];
+      try {
+        entries = fs.readdirSync(targetDir, { withFileTypes: true });
+      } catch (readErr) {
+        return res.status(403).json({ success: false, error: `Permission denied reading directory: ${readErr.message}` });
+      }
+
+      const items = [];
+      for (const ent of entries) {
+        if (ent.name.startsWith('.')) continue; // ignore hidden files
+        const fullPath = path.join(targetDir, ent.name);
+        try {
+          const itemStat = fs.statSync(fullPath);
+          const isDir = itemStat.isDirectory();
+          items.push({
+            name: ent.name,
+            isDirectory: isDir,
+            path: fullPath,
+            size: isDir ? 0 : itemStat.size,
+            sizeFormatted: isDir ? '--' : (typeof formatBytes === 'function' ? formatBytes(itemStat.size) : `${itemStat.size} B`),
+            mtime: itemStat.mtime.toISOString(),
+            ext: isDir ? '' : path.extname(ent.name).toLowerCase()
+          });
+        } catch (e) {
+          // Skip unreadable files or broken links
+        }
+      }
+
+      items.sort((a, b) => {
+        if (a.isDirectory && !b.isDirectory) return -1;
+        if (!a.isDirectory && b.isDirectory) return 1;
+        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      });
+
+      const parentDir = typeof getAllowedParent === 'function'
+        ? getAllowedParent(targetDir)
+        : (path.dirname(targetDir) !== targetDir ? path.dirname(targetDir) : null);
+
+      res.json({
+        success: true,
+        currentDir: targetDir,
+        parentDir,
+        allowedRoots,
+        items
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: `Failed to browse storage: ${err.message}` });
+    }
+  });
+
+  // 2. Direct 1-Click File Download
+  router.get('/storage/file', adminAuthMiddleware, (req, res) => {
+    try {
+      const rawPath = (req.query.path || req.query.file) ? String(req.query.path || req.query.file).trim() : '';
+      if (!rawPath) {
+        return res.status(400).json({ success: false, error: 'Path query parameter is required' });
+      }
+
+      let filePath;
+      try {
+        filePath = safeAssertPath(rawPath, 'File');
+      } catch (pathErr) {
+        return res.status(pathErr.status || 403).json({ success: false, error: pathErr.message });
+      }
+
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ success: false, error: 'Requested file does not exist' });
+      }
+
+      const stat = fs.statSync(filePath);
+      if (!stat.isFile()) {
+        return res.status(400).json({ success: false, error: 'Target is a directory. Use /api/transfer/storage/zip to download folders.' });
+      }
+
+      const fileName = path.basename(filePath);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Length', stat.size);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+
+      const stream = fs.createReadStream(filePath);
+      stream.on('error', (err) => {
+        if (!res.headersSent) {
+          res.status(500).json({ success: false, error: `Error streaming file: ${err.message}` });
+        }
+      });
+      stream.pipe(res);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, error: `Download error: ${err.message}` });
+      }
+    }
+  });
+
+  // 3. Direct Folder Download as ZIP (Pure Node on-the-fly streaming)
+  router.get('/storage/zip', adminAuthMiddleware, async (req, res) => {
+    try {
+      const rawPath = (req.query.path || req.query.dir) ? String(req.query.path || req.query.dir).trim() : '';
+      if (!rawPath) {
+        return res.status(400).json({ success: false, error: 'Path query parameter is required' });
+      }
+
+      let folderPath;
+      try {
+        folderPath = safeAssertPath(rawPath, 'Folder');
+      } catch (pathErr) {
+        return res.status(pathErr.status || 403).json({ success: false, error: pathErr.message });
+      }
+
+      if (!fs.existsSync(folderPath)) {
+        return res.status(404).json({ success: false, error: 'Requested directory does not exist' });
+      }
+
+      const stat = fs.statSync(folderPath);
+      if (!stat.isDirectory()) {
+        return res.status(400).json({ success: false, error: 'Target is a file. Use /api/transfer/storage/file to download files.' });
+      }
+
+      const folderName = path.basename(folderPath) || 'folder';
+      const zipFileName = `${folderName}.zip`;
+
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(zipFileName)}`);
+
+      await streamZipDirectory(folderPath, res);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, error: `Failed to create ZIP: ${err.message}` });
+      }
+    }
   });
 
   return router;

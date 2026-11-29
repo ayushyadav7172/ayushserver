@@ -57,6 +57,9 @@
         <button class="nav-item" data-tab="clipboard" type="button">
           <span class="step-label">Clipboard</span>
         </button>
+        <button class="nav-item" data-tab="storage" type="button">
+          <span class="step-label">Direct Storage 🔒</span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
@@ -329,6 +332,89 @@
               <div class="clip-stream" id="clipStream">
                 <div class="clip-empty" id="clipEmpty">
                   <p>No messages received yet. Beamed text from other devices will appear here.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= TAB 4: DIRECT STORAGE (ADMIN ONLY) ================= -->
+        <section class="tab-panel" id="tab-storage" style="display: none;">
+          <!-- Non-Admin Lock State -->
+          <div id="storageAuthLock" class="panel-card" style="display: none; text-align: center; padding: 48px 24px;">
+            <div style="font-size: 48px; margin-bottom: 16px;">🔒</div>
+            <h2 style="margin-bottom: 8px;">Admin Restricted Access</h2>
+            <p style="color: var(--text-muted); max-width: 520px; margin: 0 auto 20px auto; font-size: 14px; line-height: 1.6;">
+              Direct server phone storage access and file downloads are strictly protected and available only to authenticated Administrators.
+            </p>
+            <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
+              <a href="/login?redirect=/transfer?tab=storage" class="btn btn-primary">Log in as Admin</a>
+              <button type="button" class="btn btn-secondary" id="storageBackToRadarBtn">Back to P2P Transfer</button>
+            </div>
+          </div>
+
+          <!-- Admin Storage Explorer State -->
+          <div id="storageExplorerPanel" class="storage-explorer-panel" style="display: none;">
+            <div class="panel-card">
+              <div class="storage-toolbar">
+                <div class="storage-path-bar">
+                  <button class="btn btn-secondary btn-sm" id="storageUpBtn" title="Go to parent directory" type="button">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="15 18 9 12 15 6"></polyline>
+                    </svg>
+                    <span>Up</span>
+                  </button>
+                  <div class="storage-breadcrumbs" id="storageBreadcrumbs">
+                    <span class="crumb-root">/sdcard</span>
+                  </div>
+                </div>
+
+                <div class="storage-actions-bar">
+                  <div class="storage-search-box">
+                    <input type="text" id="storageSearchInput" class="form-control form-control-sm" placeholder="Filter files in current folder...">
+                  </div>
+                  <button class="btn btn-secondary btn-sm" id="storageRefreshBtn" title="Refresh directory" type="button">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M23 4v6h-6"></path>
+                      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                    </svg>
+                    <span>Refresh</span>
+                  </button>
+                  <button class="btn btn-primary btn-sm" id="storageDownloadZipBtn" title="Download entire folder as ZIP" type="button">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    </svg>
+                    <span>📦 Download Folder (.ZIP)</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Storage Items Table / Grid -->
+              <div class="storage-table-wrapper">
+                <div class="storage-loading" id="storageLoading" style="display: none;">
+                  <div class="spinner"></div>
+                  <span>Loading storage contents...</span>
+                </div>
+                <div class="storage-error" id="storageError" style="display: none;"></div>
+                <div class="storage-table-scroll">
+                  <table class="storage-table" id="storageTable">
+                    <thead>
+                      <tr>
+                        <th class="col-name">Name</th>
+                        <th class="col-size">Size</th>
+                        <th class="col-mtime">Modified</th>
+                        <th class="col-actions">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="storageTbody">
+                      <!-- Dynamic rows -->
+                    </tbody>
+                  </table>
+                </div>
+                <div class="storage-empty" id="storageEmpty" style="display: none;">
+                  <p>This directory is empty.</p>
                 </div>
               </div>
             </div>
