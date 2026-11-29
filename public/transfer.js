@@ -403,6 +403,13 @@
     channel.onclose = () => {
       console.log(`[P2P] DataChannel closed with ${targetPeerId}`);
       STATE.dataChannels.delete(targetPeerId);
+      if (STATE.activeTransfer) {
+        hideTransferModal();
+        alert('Transfer interrupted: The other device disconnected or refreshed the page.');
+        STATE.activeTransfer = null;
+        incomingChunks = [];
+        incomingMeta = null;
+      }
     };
   }
 
@@ -1123,6 +1130,10 @@
   function switchRoom(newRoom) {
     if (!newRoom || !newRoom.trim()) return;
     const cleanRoom = newRoom.trim().toLowerCase();
+    if (STATE.currentRoom === cleanRoom && STATE.eventSource) {
+      closePairingModal();
+      return;
+    }
     STATE.currentRoom = cleanRoom;
     localStorage.setItem('ffstudio-room', cleanRoom);
 
@@ -1410,5 +1421,26 @@
     await fetchServerNetwork();
     connectSSE();
   });
+
+  // Cleanly close SSE on tab close or page navigation
+  function cleanupOnLeave() {
+    if (STATE.eventSource) {
+      STATE.eventSource.close();
+      STATE.eventSource = null;
+    }
+    for (const [peerId] of STATE.rtcConnections) {
+      cleanupPeerConnection(peerId);
+    }
+  }
+
+  window.addEventListener('beforeunload', (e) => {
+    if (STATE.activeTransfer) {
+      e.preventDefault();
+      e.returnValue = 'A file transfer is in progress. Are you sure you want to refresh or leave?';
+      return e.returnValue;
+    }
+    cleanupOnLeave();
+  });
+  window.addEventListener('pagehide', cleanupOnLeave);
 
 })();
