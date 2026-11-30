@@ -500,6 +500,13 @@
       case 'peer-stream-ready': {
         // File uploaded to local server: trigger Native Browser Download Manager directly!
         if (payload.downloadUrl) {
+          const manualBtn = document.getElementById('manualDownloadLink');
+          if (manualBtn) {
+            manualBtn.href = payload.downloadUrl;
+            manualBtn.download = payload.filename;
+            manualBtn.style.display = 'inline-flex';
+          }
+
           const dlLink = document.createElement('a');
           dlLink.href = payload.downloadUrl;
           dlLink.download = payload.filename;
@@ -915,8 +922,10 @@
     const spd = document.getElementById('transferSpeed');
     const pct = document.getElementById('transferPercent');
     const eta = document.getElementById('transferEta');
+    const manualBtn = document.getElementById('manualDownloadLink');
 
     if (!modal) return;
+    if (manualBtn) manualBtn.style.display = 'none';
 
     icon.textContent = direction === 'send' ? '🚀' : '📥';
     title.textContent = direction === 'send' ? 'Sending File...' : 'Receiving File...';
@@ -933,6 +942,8 @@
 
   function hideTransferModal() {
     const modal = document.getElementById('transferModal');
+    const manualBtn = document.getElementById('manualDownloadLink');
+    if (manualBtn) manualBtn.style.display = 'none';
     if (modal) modal.style.display = 'none';
   }
 
