@@ -41,6 +41,30 @@ function createTransferRouter({
     limits: { fileSize: 2 * 1024 * 1024 * 1024 } // 2GB limit for offline vault
   });
 
+  // Storage setup for high-speed Turbo LAN Peer Stream (Radar direct transfers)
+  const PEER_STREAM_DIR = path.join(__dirname, 'uploads', 'peer-stream');
+  if (!fs.existsSync(PEER_STREAM_DIR)) {
+    fs.mkdirSync(PEER_STREAM_DIR, { recursive: true });
+  }
+
+  const peerStreamStorage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, PEER_STREAM_DIR),
+    filename: (req, file, cb) => {
+      const xferId = (req.query && req.query.transferId) || (req.body && req.body.transferId) || ('xfer_' + crypto.randomBytes(6).toString('hex'));
+      const ext = path.extname(file.originalname);
+      const safeBase = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_\-\.]/g, '_').slice(0, 50);
+      cb(null, `${xferId}-${Date.now()}-${safeBase}${ext}`);
+    }
+  });
+
+  const uploadPeerStream = multer({
+    storage: peerStreamStorage,
+    limits: { fileSize: 10 * 1024 * 1024 * 1024 } // 10 GB limit for peer streaming
+  });
+
+  // Active peer streams in memory: transferId -> { filePath, originalName, fileSize, mimeType, createdAt }
+  const activePeerStreams = new Map();
+
   // Active SSE peers map: peerId -> { id, name, type, room, ip, ua, res, pingTimer }
   const peers = new Map();
 
@@ -101,6 +125,25 @@ function createTransferRouter({
 
   if (cleanupTimer.unref) {
     cleanupTimer.unref();
+  }
+
+  // Periodic cleanup of stale peer-stream files (older than 15 minutes)
+  const peerStreamCleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [id, info] of activePeerStreams.entries()) {
+      if (now - info.createdAt > 15 * 60 * 1000) {
+        try {
+          if (fs.existsSync(info.filePath)) {
+            fs.unlinkSync(info.filePath);
+          }
+        } catch (e) {}
+        activePeerStreams.delete(id);
+      }
+    }
+  }, 5 * 60 * 1000);
+
+  if (peerStreamCleanupTimer.unref) {
+    peerStreamCleanupTimer.unref();
   }
 
   // ======================== SSE DISCOVERY & SIGNALING ========================
@@ -342,25 +385,38 @@ function createTransferRouter({
     });
   });
 
-  // Download file from vault
-  router.post('/vault/:code/download', express.json(), (req, res) => {
+  // Download file from vault (supports POST with JSON body and GET with ?pin= for native browser download)
+  router.all('/vault/:code/download', express.json(), (req, res) => {
     const code = req.params.code;
-    const pin = req.body && req.body.pin ? String(req.body.pin).trim() : null;
+    const pin = (req.body && req.body.pin) || (req.query && req.query.pin) ? String(req.body && req.body.pin ? req.body.pin : req.query.pin).trim() : null;
 
     const share = databaseManager.getVaultShare(code);
     if (!share) {
+      if (req.method === 'GET') {
+        return res.status(404).send('Share not found or expired');
+      }
       return res.status(404).json({ success: false, error: 'Share not found or expired' });
     }
 
     if (share.requiresPin) {
       const pinValid = databaseManager.verifyVaultPin(code, pin);
       if (!pinValid) {
+        if (req.method === 'GET') {
+          return res.status(401).send('Invalid PIN. Please check the PIN provided by the sender.');
+        }
         return res.status(401).json({ success: false, error: 'Invalid PIN. Please check the PIN provided by the sender.' });
       }
     }
 
+    if (req.body && req.body.checkOnly) {
+      return res.json({ success: true, verified: true });
+    }
+
     if (!share.filePath || !fs.existsSync(share.filePath)) {
       databaseManager.deleteVaultShare(share.id);
+      if (req.method === 'GET') {
+        return res.status(404).send('Stored file is missing or already removed');
+      }
       return res.status(404).json({ success: false, error: 'Stored file is missing or already removed' });
     }
 
@@ -386,6 +442,85 @@ function createTransferRouter({
     });
 
     stream.pipe(res);
+  });
+
+  // ======================== TURBO LAN PEER STREAMING ========================
+
+  // High-Speed Turbo Peer Stream Upload
+  router.post('/peer-stream/upload', uploadPeerStream.single('file'), (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ success: false, error: 'No file received' });
+    }
+
+    const transferId = req.query.transferId || (req.body && req.body.transferId);
+    const targetPeerId = req.query.targetPeerId || (req.body && req.body.targetPeerId);
+    const senderName = req.query.senderName || (req.body && req.body.senderName) || 'Peer';
+
+    if (!transferId) {
+      try { fs.unlinkSync(req.file.path); } catch (e) {}
+      return res.status(400).json({ success: false, error: 'Missing transferId parameter' });
+    }
+
+    activePeerStreams.set(transferId, {
+      filePath: req.file.path,
+      originalName: req.file.originalname,
+      fileSize: req.file.size,
+      mimeType: req.file.mimetype || 'application/octet-stream',
+      createdAt: Date.now()
+    });
+
+    // Notify recipient over SSE that file is ready for native browser download
+    if (targetPeerId) {
+      sendToPeer(targetPeerId, 'peer-stream-ready', {
+        transferId,
+        filename: req.file.originalname,
+        fileSize: req.file.size,
+        downloadUrl: `/api/transfer/peer-stream/${encodeURIComponent(transferId)}/download`,
+        senderName
+      });
+    }
+
+    res.json({
+      success: true,
+      transferId,
+      filename: req.file.originalname,
+      fileSize: req.file.size
+    });
+  });
+
+  // High-Speed Turbo Peer Stream Download (triggers Native Browser Download Manager directly)
+  router.get('/peer-stream/:transferId/download', (req, res) => {
+    const transferId = req.params.transferId;
+    const streamInfo = activePeerStreams.get(transferId);
+
+    if (!streamInfo || !streamInfo.filePath || !fs.existsSync(streamInfo.filePath)) {
+      return res.status(404).send('Transfer download link expired or already completed.');
+    }
+
+    res.setHeader('Content-Type', streamInfo.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Length', streamInfo.fileSize);
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(streamInfo.originalName)}"`);
+
+    const fileStream = fs.createReadStream(streamInfo.filePath);
+    fileStream.on('error', (err) => {
+      if (!res.headersSent) {
+        res.status(500).send('Error reading transfer stream');
+      }
+    });
+
+    res.on('finish', () => {
+      // Auto-delete temporary stream file immediately after download completes
+      setTimeout(() => {
+        try {
+          if (fs.existsSync(streamInfo.filePath)) {
+            fs.unlinkSync(streamInfo.filePath);
+          }
+        } catch (e) {}
+        activePeerStreams.delete(transferId);
+      }, 2000);
+    });
+
+    fileStream.pipe(res);
   });
 
   // Delete vault share

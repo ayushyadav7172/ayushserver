@@ -491,9 +491,28 @@
         break;
       }
       case 'transfer-accept': {
-        // Recipient accepted: commence sending files
+        // Recipient accepted: commence sending files via Turbo LAN Peer Stream
         if (STATE.activeTransfer && STATE.activeTransfer.transferId === payload.transferId) {
-          startSendingChunks(from);
+          uploadPeerStream(from);
+        }
+        break;
+      }
+      case 'peer-stream-ready': {
+        // File uploaded to local server: trigger Native Browser Download Manager directly!
+        if (payload.downloadUrl) {
+          const dlLink = document.createElement('a');
+          dlLink.href = payload.downloadUrl;
+          dlLink.download = payload.filename;
+          document.body.appendChild(dlLink);
+          dlLink.click();
+          document.body.removeChild(dlLink);
+
+          if (STATE.activeTransfer && STATE.activeTransfer.transferId === payload.transferId) {
+            throttledTransferProgress(payload.fileSize, payload.fileSize, true);
+            onTransferComplete('receive', payload.filename);
+          } else {
+            playPingChime(1046.50, 0.25);
+          }
         }
         break;
       }
@@ -507,6 +526,9 @@
       case 'transfer-cancel': {
         hideTransferModal();
         hideIncomingModal();
+        if (STATE.activeTransfer && STATE.activeTransfer.xhr) {
+          try { STATE.activeTransfer.xhr.abort(); } catch (e) {}
+        }
         alert(`Transfer cancelled by ${sender.name}.`);
         STATE.activeTransfer = null;
         break;
@@ -519,7 +541,7 @@
     }
   }
 
-  // ======================== P2P SENDING FLOW ========================
+  // ======================== TURBO LAN PEER STREAMING FLOW ========================
   async function initiateTransfer() {
     if (!STATE.selectedPeerId || STATE.selectedFiles.length === 0) return;
 
@@ -529,21 +551,8 @@
       return;
     }
 
-    const pc = getOrCreateRTCPeer(STATE.selectedPeerId);
-
-    // Create DataChannel if not exists
-    if (!STATE.dataChannels.has(STATE.selectedPeerId)) {
-      const dc = pc.createDataChannel('fileTransfer', { ordered: true });
-      setupDataChannel(STATE.selectedPeerId, dc);
-
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await sendSignal(STATE.selectedPeerId, 'offer', offer);
-    }
-
-    // For simplicity, take the first file in queue (or batch them sequentially)
     const file = STATE.selectedFiles[0];
-    const transferId = 'xfer_' + Math.random().toString(36).slice(2, 9);
+    const transferId = 'xfer_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 
     STATE.activeTransfer = {
       transferId,
@@ -566,8 +575,58 @@
       transferId,
       filename: file.name,
       fileSize: file.size,
-      mimeType: file.type || 'application/octet-stream'
+      mimeType: file.type || 'application/octet-stream',
+      senderName: STATE.deviceName
     });
+  }
+
+  function uploadPeerStream(targetPeerId) {
+    const t = STATE.activeTransfer;
+    if (!t || t.cancelled) return;
+
+    const targetPeer = STATE.peers.get(targetPeerId);
+    showTransferModal('send', t.file.name, t.file.size, `Sending directly to ${targetPeer ? targetPeer.name : 'Device'}...`);
+
+    const formData = new FormData();
+    formData.append('file', t.file);
+
+    const xhr = new XMLHttpRequest();
+    t.xhr = xhr;
+
+    xhr.open('POST', `/api/transfer/peer-stream/upload?transferId=${encodeURIComponent(t.transferId)}&targetPeerId=${encodeURIComponent(targetPeerId)}&senderName=${encodeURIComponent(STATE.deviceName)}`);
+
+    xhr.upload.onprogress = (e) => {
+      if (t.cancelled) {
+        xhr.abort();
+        return;
+      }
+      if (e.lengthComputable) {
+        t.transferredBytes = e.loaded;
+        throttledTransferProgress(e.loaded, e.total);
+      }
+    };
+
+    xhr.onload = () => {
+      if (t.cancelled) return;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        throttledTransferProgress(t.totalBytes, t.totalBytes, true);
+        onTransferComplete('send', t.file.name);
+      } else {
+        hideTransferModal();
+        alert('File transfer failed: ' + (xhr.responseText || xhr.statusText));
+        STATE.activeTransfer = null;
+      }
+    };
+
+    xhr.onerror = () => {
+      if (!t.cancelled) {
+        hideTransferModal();
+        alert('Transfer failed: Network connection error');
+        STATE.activeTransfer = null;
+      }
+    };
+
+    xhr.send(formData);
   }
 
   function waitForBufferedAmountLow(channel, threshold, transfer) {
@@ -778,7 +837,7 @@
       incomingChunks = [];
       incomingMeta = null;
 
-      showTransferModal('receive', meta.filename, meta.fileSize, `Receiving from ${senderName}...`);
+      showTransferModal('receive', meta.filename, meta.fileSize, `Waiting for ${senderName} to stream file...`);
       sendSignal(fromPeerId, 'transfer-accept', { transferId: meta.transferId });
     };
 
@@ -948,6 +1007,10 @@
     if (!STATE.activeTransfer) return;
     STATE.activeTransfer.cancelled = true;
 
+    if (STATE.activeTransfer.xhr) {
+      try { STATE.activeTransfer.xhr.abort(); } catch (e) {}
+    }
+
     const targetId = STATE.activeTransfer.targetPeerId || STATE.activeTransfer.senderPeerId;
     if (targetId) {
       sendSignal(targetId, 'transfer-cancel', {});
@@ -1087,35 +1150,35 @@
         return;
       }
 
-      // 2. Download file
+      // 2. Download file directly in the browser's native download manager!
       const pin = pinInput.value.trim();
-      claimBtn.textContent = 'Downloading...';
+      claimBtn.textContent = 'Starting Download...';
 
-      const downloadRes = await fetch(`/api/transfer/vault/${code}/download`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin })
-      });
-
-      if (!downloadRes.ok) {
-        const errJson = await downloadRes.json().catch(() => ({}));
-        alert(errJson.error || 'Download failed. Incorrect PIN or expired share.');
-        claimBtn.disabled = false;
-        claimBtn.textContent = 'Try Again';
-        return;
+      // Check PIN validity first if PIN is required
+      if (info.share.requiresPin) {
+        const checkRes = await fetch(`/api/transfer/vault/${encodeURIComponent(code)}/download`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin, checkOnly: true })
+        });
+        if (checkRes.status === 401) {
+          alert('Incorrect PIN. Please re-check the PIN.');
+          claimBtn.disabled = false;
+          claimBtn.textContent = 'Enter PIN & Download';
+          return;
+        }
       }
 
-      const blob = await downloadRes.blob();
-      const blobUrl = URL.createObjectURL(blob);
+      const downloadUrl = `/api/transfer/vault/${encodeURIComponent(code)}/download?pin=${encodeURIComponent(pin)}`;
       const a = document.createElement('a');
-      a.href = blobUrl;
+      a.href = downloadUrl;
       a.download = info.share.originalName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
 
-      claimBtn.textContent = '✓ Downloaded!';
+      claimBtn.disabled = false;
+      claimBtn.textContent = '✓ Download Started in Browser!';
       playPingChime(880, 0.2);
     } catch (err) {
       alert('Download error: ' + err.message);

@@ -258,4 +258,84 @@ describe('Share & File Transfer Studio Unit Tests', () => {
     const recheckRes = await fetch(`${baseUrl}/api/transfer/vault/${shareCode}`);
     assert.strictEqual(recheckRes.status, 404);
   });
+
+  test('Vault Drop Box: Direct GET download for native browser download manager', async () => {
+    const boundary = '----TestBoundary' + Date.now();
+    const testContent = 'Direct GET test for browser download';
+    const postData = [
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="pin"',
+      '',
+      '5566',
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="file"; filename="get-doc.txt"',
+      'Content-Type: text/plain',
+      '',
+      testContent,
+      `--${boundary}--`,
+      ''
+    ].join('\r\n');
+
+    const uploadRes = await fetch(`${baseUrl}/api/transfer/vault/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+      body: postData
+    });
+
+    const uploadData = await uploadRes.json();
+    assert.strictEqual(uploadData.success, true);
+    const code = uploadData.share.code;
+
+    // Wrong PIN via GET
+    const wrongGet = await fetch(`${baseUrl}/api/transfer/vault/${code}/download?pin=wrong`);
+    assert.strictEqual(wrongGet.status, 401);
+
+    // Correct PIN via GET (Native Browser Download URL)
+    const correctGet = await fetch(`${baseUrl}/api/transfer/vault/${code}/download?pin=5566`);
+    assert.strictEqual(correctGet.status, 200);
+    assert.strictEqual(correctGet.headers.get('content-disposition'), 'attachment; filename="get-doc.txt"');
+    const text = await correctGet.text();
+    assert.strictEqual(text, testContent);
+  });
+
+  test('Turbo LAN Peer Stream: Upload and direct browser download stream', async () => {
+    const boundary = '----PeerBoundary' + Date.now();
+    const testContent = 'P2P Turbo direct stream payload';
+    const transferId = 'test_xfer_' + Date.now();
+    const postData = [
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="file"; filename="p2p-test.mp4"',
+      'Content-Type: video/mp4',
+      '',
+      testContent,
+      `--${boundary}--`,
+      ''
+    ].join('\r\n');
+
+    // 1. Upload peer stream
+    const uploadRes = await fetch(`${baseUrl}/api/transfer/peer-stream/upload?transferId=${transferId}&senderName=AyushPhone`, {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+      body: postData
+    });
+
+    assert.strictEqual(uploadRes.status, 200);
+    const uploadJson = await uploadRes.json();
+    assert.strictEqual(uploadJson.success, true);
+    assert.strictEqual(uploadJson.transferId, transferId);
+    assert.strictEqual(uploadJson.filename, 'p2p-test.mp4');
+
+    // 2. Download peer stream via native GET download link
+    const dlRes = await fetch(`${baseUrl}/api/transfer/peer-stream/${transferId}/download`);
+    assert.strictEqual(dlRes.status, 200);
+    assert.strictEqual(dlRes.headers.get('content-disposition'), 'attachment; filename="p2p-test.mp4"');
+    assert.strictEqual(dlRes.headers.get('content-type'), 'video/mp4');
+    const received = await dlRes.text();
+    assert.strictEqual(received, testContent);
+
+    // 3. Auto-delete check after download finishes
+    await new Promise((r) => setTimeout(r, 2200));
+    const recheckRes = await fetch(`${baseUrl}/api/transfer/peer-stream/${transferId}/download`);
+    assert.strictEqual(recheckRes.status, 404);
+  });
 });
