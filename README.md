@@ -264,8 +264,33 @@ Now you can control AyushServer anytime from **any directory** in Termux:
 
 | Shortcut Command | Action |
 | :--- | :--- |
-| `studio` | 🚀 Starts AyushServer immediately |
+| `studio` | 🚀 Starts AyushServer immediately (auto-cleans port conflicts) |
+| `studio status` | ℹ️ Checks if Studio is running and displays active URLs |
+| `studio restart` | 🔄 Gracefully restarts AyushServer |
+| `studio stop` | 🛑 Stops running AyushServer |
+| `cloudstart` (or `cstart`) | 🌐 Generates live Cloudflare public links for default ports (3000 & 5000) |
+| `cstart <port1> <port2>...` | 🌐 Generates live Cloudflare public links for any custom ports (e.g. `cstart 3000 5000 8080`) |
+| `cloudstop` (or `cstop`) | 🛑 Stops all active Cloudflare tunnels |
+| `cstop <port>` | 🛑 Stops Cloudflare tunnel for a specific port |
 | `update ayushserver` | 🔄 Automatically pulls latest GitHub updates, installs dependencies & runs migrations |
+
+---
+
+### 🌐 Cloudflare Quick Tunnels (Public Internet Sharing)
+
+Aap internet par kisi ke sath bhi apna Studio ya local server bina port-forwarding share kar sakte hain:
+
+```bash
+# 1. Default ports (3000 & 5000) ke liye public link banayein
+cstart
+
+# 2. Future me extra ports add karna ho (e.g. 8080, 8000, 4000)
+cstart 3000 5000 8080
+
+# 3. Sabhi public tunnels band karein
+cstop
+```
+*(Termux me `cloudflared` automatically `setup.sh` dwara install aur configure ho jata hai!)*
 
 ---
 

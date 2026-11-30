@@ -7,9 +7,15 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-echo "🚀 Setting up AyushServer shortcuts..."
+echo "🚀 Setting up AyushServer shortcuts and environment..."
 
-chmod +x start.sh setup.sh update.sh
+chmod +x start.sh setup.sh update.sh scripts/*.sh 2>/dev/null || true
+
+# Check cloudflared dependency
+if ! command -v cloudflared >/dev/null 2>&1; then
+    echo "[-] cloudflared is not installed. Installing cloudflared via pkg..."
+    pkg update -y && pkg install -y cloudflared
+fi
 
 # 1. Install global binaries in Termux $PREFIX/bin (works from any directory)
 if [ -d "$PREFIX/bin" ] && [ -w "$PREFIX/bin" ]; then
@@ -19,6 +25,24 @@ if [ -d "$PREFIX/bin" ] && [ -w "$PREFIX/bin" ]; then
 exec bash "$SCRIPT_DIR/start.sh" "\$@"
 EOF
     chmod +x "$PREFIX/bin/studio"
+
+    # Global 'cloudstart' command
+    cat << EOF > "$PREFIX/bin/cloudstart"
+#!/data/data/com.termux/files/usr/bin/bash
+exec bash "$SCRIPT_DIR/scripts/cloudstart.sh" "\$@"
+EOF
+    chmod +x "$PREFIX/bin/cloudstart"
+
+    # Global 'cloudstop' command
+    cat << EOF > "$PREFIX/bin/cloudstop"
+#!/data/data/com.termux/files/usr/bin/bash
+exec bash "$SCRIPT_DIR/scripts/cloudstop.sh" "\$@"
+EOF
+    chmod +x "$PREFIX/bin/cloudstop"
+
+    # Fast aliases 'cstart' and 'cstop'
+    ln -sf "$PREFIX/bin/cloudstart" "$PREFIX/bin/cstart"
+    ln -sf "$PREFIX/bin/cloudstop" "$PREFIX/bin/cstop"
 
     # Global 'update-ayushserver' command
     cat << EOF > "$PREFIX/bin/update-ayushserver"
@@ -62,6 +86,8 @@ cat << EOF >> "$BASHRC"
 studio() {
     (cd "$SCRIPT_DIR" && bash ./start.sh "\$@")
 }
+alias cstart='cloudstart'
+alias cstop='cloudstop'
 alias update-ayushserver='cd "$SCRIPT_DIR" && ./update.sh'
 
 update() {
@@ -77,5 +103,7 @@ echo ""
 echo "========================================================"
 echo "  ✅ Setup complete!"
 echo "  🚀 App chalu karne ke liye:      'studio'"
+echo "  🌐 Cloudflare Live Link ke liye: 'cloudstart' (ya 'cstart')"
+echo "  🛑 Cloudflare Link band karein:  'cloudstop' (ya 'cstop')"
 echo "  🔄 Latest update lene ke liye:   'update ayushserver'"
 echo "========================================================"
