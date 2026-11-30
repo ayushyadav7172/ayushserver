@@ -7,8 +7,10 @@ processed/*
 !processed/.gitkeep
 temp_thumbs/*
 !temp_thumbs/.gitkeep
+logs/
 *.log
 *.tmp
+tunnel.token
 backup*.tar.gz
 database/*.db*
 !database/.gitkeep

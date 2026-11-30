@@ -5738,6 +5738,12 @@ if (require.main === module) {
       activeServerInstance = app.listen(PORT, '0.0.0.0', () => {
         onListen('0.0.0.0');
       });
+    } else if (err.code === 'EADDRINUSE') {
+      console.error(`\n===================================================`);
+      console.error(`[!] Error: Port ${PORT} is already in use by another process.`);
+      console.error(`[*] Run 'studio restart' or 'studio stop' to resolve port conflicts.`);
+      console.error(`===================================================\n`);
+      process.exit(1);
     } else {
       throw err;
     }

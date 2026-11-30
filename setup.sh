@@ -53,14 +53,15 @@ touch "$BASHRC"
 
 # Clean old entries
 if [ -f "$BASHRC" ]; then
-    grep -v "studio" "$BASHRC" | grep -v "update-ayushserver" | grep -v "update ayushserver" | grep -v "AyushServer Shortcuts" > "${BASHRC}.tmp" || true
-    mv "${BASHRC}.tmp" "$BASHRC"
+    sed -i '/# --- AyushServer Shortcuts ---/,/^[[:space:]]*}[[:space:]]*$/d' "$BASHRC" || true
 fi
 
 cat << EOF >> "$BASHRC"
 
 # --- AyushServer Shortcuts ---
-alias studio='cd "$SCRIPT_DIR" && ./start.sh'
+studio() {
+    (cd "$SCRIPT_DIR" && bash ./start.sh "\$@")
+}
 alias update-ayushserver='cd "$SCRIPT_DIR" && ./update.sh'
 
 update() {
