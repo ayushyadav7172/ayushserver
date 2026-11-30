@@ -620,6 +620,7 @@
         onTransferComplete('send', t.file.name);
       } else {
         hideTransferModal();
+        sendSignal(targetPeerId, 'transfer-cancel', {});
         alert('File transfer failed: ' + (xhr.responseText || xhr.statusText));
         STATE.activeTransfer = null;
       }
@@ -628,6 +629,7 @@
     xhr.onerror = () => {
       if (!t.cancelled) {
         hideTransferModal();
+        sendSignal(targetPeerId, 'transfer-cancel', {});
         alert('Transfer failed: Network connection error');
         STATE.activeTransfer = null;
       }
