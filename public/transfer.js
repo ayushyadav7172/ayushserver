@@ -32,7 +32,9 @@
   };
 
   const CHUNK_SIZE = 64 * 1024; // 64 KB chunk size for WebRTC DataChannel
-  const MAX_BUFFERED_AMOUNT = 8 * 1024 * 1024; // 8 MB backpressure threshold
+  const BLOCK_SIZE = 2 * 1024 * 1024; // 2 MB RAM block read buffer
+  const BUFFER_LOW_THRESHOLD = 512 * 1024; // 512 KB backpressure resume threshold
+  const MAX_BUFFERED_AMOUNT = 2 * 1024 * 1024; // 2 MB backpressure ceiling to prevent memory bloat
 
   // ======================== INITIALIZATION ========================
   function initIdentity() {
@@ -390,6 +392,11 @@
 
   function setupDataChannel(targetPeerId, channel) {
     channel.binaryType = 'arraybuffer';
+    try {
+      channel.bufferedAmountLowThreshold = BUFFER_LOW_THRESHOLD;
+    } catch (e) {
+      console.warn('Could not set bufferedAmountLowThreshold:', e);
+    }
     STATE.dataChannels.set(targetPeerId, channel);
 
     channel.onopen = () => {
@@ -563,6 +570,59 @@
     });
   }
 
+  function waitForBufferedAmountLow(channel, threshold, transfer) {
+    if (!channel || channel.readyState !== 'open') return Promise.resolve();
+    if (channel.bufferedAmount <= threshold) return Promise.resolve();
+    if (transfer && transfer.cancelled) return Promise.resolve();
+
+    return new Promise((resolve) => {
+      let resolved = false;
+      const cleanup = () => {
+        if (resolved) return;
+        resolved = true;
+        if (channel) {
+          try {
+            channel.removeEventListener('bufferedamountlow', onLow);
+            channel.removeEventListener('close', onDone);
+            channel.removeEventListener('error', onDone);
+          } catch (e) {}
+          channel.onbufferedamountlow = null;
+        }
+        resolve();
+      };
+      const onLow = () => cleanup();
+      const onDone = () => cleanup();
+
+      try {
+        channel.addEventListener('bufferedamountlow', onLow);
+        channel.addEventListener('close', onDone);
+        channel.addEventListener('error', onDone);
+      } catch (e) {
+        channel.onbufferedamountlow = onLow;
+      }
+
+      // Failsafe timer: in case event is delayed or bufferedAmount dropped before listener attached
+      const pollTimer = setInterval(() => {
+        if (resolved || (transfer && transfer.cancelled) || !channel || channel.readyState !== 'open' || channel.bufferedAmount <= threshold) {
+          clearInterval(pollTimer);
+          cleanup();
+        }
+      }, 25);
+    });
+  }
+
+  async function readBlobSlice(blob) {
+    if (typeof blob.arrayBuffer === 'function') {
+      return await blob.arrayBuffer();
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error('Failed to read file slice'));
+      reader.readAsArrayBuffer(blob);
+    });
+  }
+
   async function startSendingChunks(targetPeerId) {
     const t = STATE.activeTransfer;
     if (!t || t.cancelled) return;
@@ -574,6 +634,12 @@
         channel.onopen = () => startSendingChunks(targetPeerId);
       }
       return;
+    }
+
+    try {
+      channel.bufferedAmountLowThreshold = BUFFER_LOW_THRESHOLD;
+    } catch (e) {
+      console.warn('Could not set bufferedAmountLowThreshold:', e);
     }
 
     const targetPeer = STATE.peers.get(targetPeerId);
@@ -592,55 +658,87 @@
     });
     channel.send(headerMsg);
 
-    // 2. Read and stream slices with dynamic backpressure
-    let offset = 0;
-    let chunkIndex = 0;
-    const reader = new FileReader();
+    // 2. High-speed pipelined block streaming
+    let fileOffset = 0;
+    const fileSize = t.file.size;
 
-    function readNextSlice() {
-      if (t.cancelled) return;
-      if (offset >= t.file.size) {
-        // Complete!
-        channel.send(JSON.stringify({ type: 'complete', transferId: t.transferId }));
-        onTransferComplete('send', t.file.name);
-        return;
-      }
-
-      const slice = t.file.slice(offset, offset + CHUNK_SIZE);
-      reader.readAsArrayBuffer(slice);
+    if (fileSize === 0) {
+      channel.send(JSON.stringify({ type: 'complete', transferId: t.transferId }));
+      onTransferComplete('send', t.file.name);
+      return;
     }
 
-    reader.onload = (e) => {
-      if (t.cancelled) return;
-      const buffer = e.target.result;
+    let nextBlockPromise = readBlobSlice(t.file.slice(0, Math.min(BLOCK_SIZE, fileSize)));
+    fileOffset = Math.min(BLOCK_SIZE, fileSize);
 
-      // Check backpressure on DataChannel buffer
-      if (channel.bufferedAmount > MAX_BUFFERED_AMOUNT) {
-        channel.onbufferedamountlow = () => {
-          channel.onbufferedamountlow = null;
-          channel.send(buffer);
-          offset += buffer.byteLength;
-          chunkIndex++;
-          t.transferredBytes = offset;
-          updateTransferProgress(offset, t.totalBytes);
-          readNextSlice();
-        };
-      } else {
-        channel.send(buffer);
-        offset += buffer.byteLength;
-        chunkIndex++;
-        t.transferredBytes = offset;
-        updateTransferProgress(offset, t.totalBytes);
-        // Schedule next slice with microtask / setTimeout to yield UI thread
-        if (chunkIndex % 16 === 0) {
-          setTimeout(readNextSlice, 0);
+    try {
+      while (!t.cancelled && channel.readyState === 'open') {
+        const blockBuffer = await nextBlockPromise;
+        if (!blockBuffer || blockBuffer.byteLength === 0) break;
+
+        // Pipeline pre-fetch next block concurrently while streaming current block
+        if (fileOffset < fileSize) {
+          const nextEnd = Math.min(fileOffset + BLOCK_SIZE, fileSize);
+          nextBlockPromise = readBlobSlice(t.file.slice(fileOffset, nextEnd));
+          fileOffset = nextEnd;
         } else {
-          readNextSlice();
+          nextBlockPromise = null;
+        }
+
+        let blockOffset = 0;
+        const blockLen = blockBuffer.byteLength;
+
+        while (blockOffset < blockLen && !t.cancelled && channel.readyState === 'open') {
+          // Check SCTP buffer backpressure
+          if (channel.bufferedAmount >= MAX_BUFFERED_AMOUNT) {
+            await waitForBufferedAmountLow(channel, BUFFER_LOW_THRESHOLD, t);
+            if (t.cancelled || channel.readyState !== 'open') break;
+          }
+
+          const sendLen = Math.min(CHUNK_SIZE, blockLen - blockOffset);
+          const chunk = blockBuffer.slice(blockOffset, blockOffset + sendLen);
+          channel.send(chunk);
+
+          blockOffset += sendLen;
+          t.transferredBytes += sendLen;
+          throttledTransferProgress(t.transferredBytes, t.totalBytes);
+        }
+
+        if (!nextBlockPromise) {
+          break;
         }
       }
-    };
 
-    readNextSlice();
+      if (t.cancelled || channel.readyState !== 'open') return;
+
+      // Drain remaining bufferedAmount to ensure all bytes hit the wire
+      if (channel.bufferedAmount > 0) {
+        await new Promise((res) => {
+          const flushTimer = setInterval(() => {
+            if (channel.bufferedAmount === 0 || channel.readyState !== 'open' || t.cancelled) {
+              clearInterval(flushTimer);
+              res();
+            }
+          }, 20);
+        });
+      }
+
+      if (t.cancelled || channel.readyState !== 'open') return;
+
+      // Force UI to 100%
+      throttledTransferProgress(t.totalBytes, t.totalBytes, true);
+
+      // Send completion packet
+      channel.send(JSON.stringify({ type: 'complete', transferId: t.transferId }));
+      onTransferComplete('send', t.file.name);
+    } catch (err) {
+      console.error('[P2P] Send error:', err);
+      if (!t.cancelled) {
+        hideTransferModal();
+        alert('File transfer failed: ' + (err.message || 'Transmission error'));
+        STATE.activeTransfer = null;
+      }
+    }
   }
 
   // ======================== P2P RECEIVING FLOW ========================
@@ -716,7 +814,7 @@
       incomingChunks.push(data);
       if (STATE.activeTransfer) {
         STATE.activeTransfer.transferredBytes += data.byteLength;
-        updateTransferProgress(STATE.activeTransfer.transferredBytes, STATE.activeTransfer.totalBytes);
+        throttledTransferProgress(STATE.activeTransfer.transferredBytes, STATE.activeTransfer.totalBytes);
       }
     }
   }
@@ -724,13 +822,16 @@
   function assembleReceivedFile() {
     if (!incomingMeta || incomingChunks.length === 0) return;
 
+    throttledTransferProgress(incomingMeta.size, incomingMeta.size, true);
+
+    const fileName = incomingMeta.name;
     const mime = incomingMeta.mime || 'application/octet-stream';
     const blob = new Blob(incomingChunks, { type: mime });
     const blobUrl = URL.createObjectURL(blob);
 
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = incomingMeta.name;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -738,7 +839,7 @@
     // Release blob after brief delay
     setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
 
-    onTransferComplete('receive', incomingMeta.name);
+    onTransferComplete('receive', fileName);
     incomingChunks = [];
     incomingMeta = null;
   }
@@ -776,13 +877,23 @@
     if (modal) modal.style.display = 'none';
   }
 
+  let lastProgressUiUpdate = 0;
+  function throttledTransferProgress(transferred, total, force = false) {
+    const now = Date.now();
+    if (!force && now - lastProgressUiUpdate < 80) {
+      return;
+    }
+    lastProgressUiUpdate = now;
+    updateTransferProgress(transferred, total);
+  }
+
   function updateTransferProgress(transferred, total) {
     const bar = document.getElementById('transferProgressBar');
     const spd = document.getElementById('transferSpeed');
     const pct = document.getElementById('transferPercent');
     const eta = document.getElementById('transferEta');
 
-    const percent = Math.min(100, Math.floor((transferred / total) * 100));
+    const percent = total > 0 ? Math.min(100, Math.floor((transferred / total) * 100)) : 100;
     if (bar) bar.style.width = `${percent}%`;
     if (pct) pct.textContent = `${percent}%`;
 
@@ -792,15 +903,15 @@
     const now = Date.now();
     const timeDelta = (now - t.lastSpeedCheck) / 1000;
 
-    // Update speed every 400ms
-    if (timeDelta >= 0.4) {
+    // Update speed every 350ms
+    if (timeDelta >= 0.35) {
       const bytesDelta = transferred - t.lastBytesCheck;
       const bytesPerSec = bytesDelta / timeDelta;
       const speedMb = (bytesPerSec / (1024 * 1024)).toFixed(1);
 
       if (spd) spd.textContent = `${speedMb} MB/s`;
 
-      const remainingBytes = total - transferred;
+      const remainingBytes = Math.max(0, total - transferred);
       const secondsLeft = bytesPerSec > 0 ? Math.ceil(remainingBytes / bytesPerSec) : 0;
       if (eta) eta.textContent = secondsLeft > 0 ? `~${secondsLeft}s left` : 'Almost done';
 
