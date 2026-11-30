@@ -25,16 +25,6 @@
   white-space: nowrap;
 }
 
-.btn-home-transfer {
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
-}
-
-.btn-home-transfer:hover {
-  background: rgba(16, 185, 129, 0.18);
-}
-
 .btn-home-dash {
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -148,7 +138,6 @@
 .studio-media { --studio-color: #38bdf8; }
 .studio-pdf { --studio-color: #a78bfa; }
 .studio-image { --studio-color: #f472b6; }
-.studio-transfer { --studio-color: #10b981; }
 .studio-dash { --studio-color: #0ea5e9; }
 .studio-simpleserver { --studio-color: #f59e0b; }
 

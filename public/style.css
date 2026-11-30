@@ -1135,7 +1135,7 @@ details[open] > .collapsible-head .collapsible-arrow { transform: rotate(180deg)
     background: var(--surface-3) !important;
   }
   .btn-text-desktop { display: none; }
-  .nav-link-dash, .nav-link-transfer { display: none; }
+  .nav-link-dash { display: none; }
 
   .panel-header { flex-direction: column; gap: 8px; margin-bottom: 14px; }
   .panel-header h1 { font-size: 1.25rem; }
