@@ -313,7 +313,7 @@ cstart 3000 5000 8080
 cstop
 ```
 
-#### B. Named Tunnel (Permanent Custom Domain — `studio.yourdomain.com`)
+#### B. Named Tunnel (Permanent Custom Domain — e.g. `ayushserver.ayushserver.dpdns.org`)
 
 **Commands:**
 ```bash
@@ -331,33 +331,45 @@ nstart setup
 nstop
 ```
 
-**Example — GitHub se Clone karne ke baad agar aapke paas Tunnel Token hai:**
+**GitHub se clone karne ke baad jab aapke paas Tunnel Token ho, toh bas itna dalna hoga:**
 
-**Tarika 1 (Interactive — `nstart` chala kar paste karein):**
-```text
-$ nstart
-🔑 Cloudflare Tunnel Token paste karein: cloudflared tunnel run --token eyJhIjoiEXAMPLE_TOKEN_HERE...
-🌐 Apna Custom Domain likhein (e.g. studio.example.com) [Optional]: studio.yourdomain.com
-```
-*(Aap sirf `eyJhIjoi...` token bhi paste kar sakte hain, ya poori `cloudflared tunnel run --token ...` / `sudo cloudflared service install ...` command bhi — script token khud nikaal leti hai!)*
-
-**Tarika 2 (Direct File Setup — bina prompt ke):**
+**Step 1: GitHub se Setup (1 Command)**
 ```bash
-echo 'YOUR_CLOUDFLARE_TUNNEL_TOKEN' > ~/ayushserver/tunnel.token
+pkg update -y && pkg install -y git && termux-setup-storage && git clone https://github.com/ayushyadav7172/ayushserver.git ~/ayushserver && cd ~/ayushserver && bash setup.sh && source ~/.bashrc
+```
+
+**Step 2: Token & Domain Dalna (2 Aasan Tarike)**
+
+**Tarika 1 — Interactive (`nstart` chalayein):**
+```bash
+nstart
+```
+Script khud 2 cheezein poochegi, wahan yeh dalein:
+1. **`🔑 Cloudflare Tunnel Token paste karein:`**
+   Apna token paste karein (ya poori command `cloudflared tunnel run --token <APNA_TOKEN>` — script token khud nikaal leti hai).
+2. **`🌐 Apna Custom Domain likhein:`**
+   ```text
+   ayushserver.ayushserver.dpdns.org
+   ```
+*(Bas Enter dabate hi `tunnel.token` aur `.env` khud ban jayengi aur server + tunnel live ho jayega!)*
+
+**Tarika 2 — Direct File Setup (Bina Prompt ke):**
+```bash
+echo '<APNA_TUNNEL_TOKEN>' > ~/ayushserver/tunnel.token
 chmod 600 ~/ayushserver/tunnel.token
 
 cat << 'EOF' > ~/ayushserver/.env
-NAMED_TUNNEL_DOMAIN="studio.yourdomain.com"
-ALLOWED_TUNNEL_HOSTS="yourdomain.com,trycloudflare.com"
+NAMED_TUNNEL_DOMAIN="ayushserver.ayushserver.dpdns.org"
+ALLOWED_TUNNEL_HOSTS="ayushserver.dpdns.org,trycloudflare.com"
 EOF
 
 nstart
 ```
 
-> [!TIP]
-> Cloudflare Zero Trust (**Networks → Connectors → Published application routes**) me route URL **`http://127.0.0.1:3000`** rakhein (`localhost:3000` ki jagah `127.0.0.1:3000` Termux/Android par bina error chalta hai).
-
-*(Aapka token `tunnel.token` me aur domain CORS settings `.env` me save hoti hain — dono `.gitignore` me hain aur kabhi GitHub par push nahi hoti! Termux me `cloudflared` automatically `setup.sh` dwara install aur configure ho jata hai.)*
+**Yaad Rakhne Wali Baat:**
+- Cloudflare Dashboard (**Networks → Connectors → Published application routes**) me aapke tunnel ka route URL **`http://127.0.0.1:3000`** pehle se save rehta hai, usse dubara set karne ki zaroorat nahi padegi (`localhost:3000` ki jagah `127.0.0.1:3000` Termux/Android par bina error chalta hai).
+- `tunnel.token` aur `.env` GitHub par push nahi hoti (security ke liye `.gitignore` me hain), isliye aap apna token phone Notes ya `/sdcard/` me save rakh sakte hain.
+- Termux me `cloudflared` automatically `setup.sh` dwara install aur configure ho jata hai.
 
 ---
 
