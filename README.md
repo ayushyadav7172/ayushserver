@@ -313,7 +313,7 @@ cstart 3000 5000 8080
 cstop
 ```
 
-#### B. Named Tunnel (Permanent Custom Domain — e.g. `ayushserver.ayushserver.dpdns.org`)
+#### B. Named Tunnel (Permanent Custom Domain — e.g. `ayushserver.dpdns.org`)
 
 **Commands:**
 ```bash
@@ -349,7 +349,7 @@ Script khud 2 cheezein poochegi, wahan yeh dalein:
    Apna token paste karein (ya poori command `cloudflared tunnel run --token <APNA_TOKEN>` — script token khud nikaal leti hai).
 2. **`🌐 Apna Custom Domain likhein:`**
    ```text
-   ayushserver.ayushserver.dpdns.org
+   ayushserver.dpdns.org
    ```
 *(Bas Enter dabate hi `tunnel.token` aur `.env` khud ban jayengi aur server + tunnel live ho jayega!)*
 
@@ -359,7 +359,7 @@ echo '<APNA_TUNNEL_TOKEN>' > ~/ayushserver/tunnel.token
 chmod 600 ~/ayushserver/tunnel.token
 
 cat << 'EOF' > ~/ayushserver/.env
-NAMED_TUNNEL_DOMAIN="ayushserver.ayushserver.dpdns.org"
+NAMED_TUNNEL_DOMAIN="ayushserver.dpdns.org"
 ALLOWED_TUNNEL_HOSTS="ayushserver.dpdns.org,trycloudflare.com"
 EOF
 

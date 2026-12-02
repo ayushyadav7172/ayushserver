@@ -108,6 +108,112 @@ run_interactive_setup() {
     echo ""
 }
 
+# Parse live ingress routes (hostname|service) dynamically from cloudflared log / config
+get_live_routes() {
+    node -e '
+    const fs = require("fs");
+    const logFile = process.argv[1];
+    const cfConfig = process.argv[2];
+    const fallbackDomain = process.argv[3];
+    const routes = [];
+
+    if (logFile && fs.existsSync(logFile)) {
+      try {
+        const lines = fs.readFileSync(logFile, "utf8").split("\n")
+          .filter(l => l.includes("Updated to new configuration config="));
+        if (lines.length > 0) {
+          const last = lines[lines.length - 1];
+          const m = last.match(/config="((?:[^"\\]|\\.)*)"/);
+          if (m) {
+            const cfg = JSON.parse(JSON.parse("\"" + m[1] + "\""));
+            for (const r of (cfg.ingress || [])) {
+              if (r && r.hostname) {
+                routes.push(`${r.hostname}|${r.service || ""}`);
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (routes.length === 0 && cfConfig && fs.existsSync(cfConfig)) {
+      try {
+        const yml = fs.readFileSync(cfConfig, "utf8");
+        const blocks = yml.split(/^\s*-\s+/m);
+        for (const b of blocks) {
+          const h = b.match(/hostname:\s*([^\s#]+)/);
+          const s = b.match(/service:\s*([^\s#]+)/);
+          if (h && h[1]) routes.push(`${h[1]}|${s ? s[1] : ""}`);
+        }
+      } catch (_) {}
+    }
+
+    if (routes.length === 0 && fallbackDomain) {
+      routes.push(`${fallbackDomain}|`);
+    }
+
+    for (const r of routes) console.log(r);
+    ' "$LOG_FILE" "$CF_CONFIG" "${NAMED_TUNNEL_DOMAIN:-}" 2>/dev/null || true
+}
+
+# Print live routes cleanly
+print_live_routes() {
+    local routes="$1"
+    if [ -n "$routes" ]; then
+        echo -e "${BOLD}🌐 Live Public URLs:${RESET}"
+        while IFS='|' read -r host svc; do
+            [ -z "$host" ] && continue
+            if [ -n "$svc" ]; then
+                echo -e "   👉 ${GREEN}${BOLD}https://${host}${RESET}  →  ${CYAN}${svc}${RESET}"
+            else
+                echo -e "   👉 ${GREEN}${BOLD}https://${host}${RESET}"
+            fi
+        done <<< "$routes"
+    else
+        echo -e "${GREEN}[✓] Tunnel Cloudflare edge se successfully connect ho gaya!${RESET}"
+        echo -e "    Apne Cloudflare Dashboard me set kiya gaya domain open karein."
+    fi
+}
+
+# Sync .env dynamically with live Cloudflare routes so CORS stays updated automatically
+sync_env_with_routes() {
+    local routes="$1"
+    [ -z "$routes" ] && return 0
+
+    local primary_host=""
+    local host_list=()
+    while IFS='|' read -r host svc; do
+        [ -z "$host" ] && continue
+        if [ -z "$primary_host" ]; then
+            primary_host="$host"
+        fi
+        host_list+=("$host")
+    done <<< "$routes"
+
+    [ ${#host_list[@]} -eq 0 ] && return 0
+
+    local prev_allowed="${ALLOWED_TUNNEL_HOSTS:-}"
+    local prev_domain="${NAMED_TUNNEL_DOMAIN:-}"
+
+    # Build deduplicated ALLOWED_TUNNEL_HOSTS (live hosts + trycloudflare.com)
+    local merged
+    merged=$(node -e '
+      const live = process.argv[1].split(",").filter(Boolean);
+      const set = new Set(live.map(s => s.trim().toLowerCase()));
+      set.add("trycloudflare.com");
+      console.log(Array.from(set).join(","));
+    ' "$(IFS=,; echo "${host_list[*]}")")
+
+    if [ "$prev_domain" != "$primary_host" ] || [ "$prev_allowed" != "$merged" ]; then
+        upsert_env "NAMED_TUNNEL_DOMAIN" "$primary_host"
+        upsert_env "ALLOWED_TUNNEL_HOSTS" "$merged"
+        load_env
+        if [ "$prev_allowed" != "$merged" ]; then
+            ROUTE_ENV_UPDATED=true
+        fi
+    fi
+}
+
 show_status() {
     load_env
     local pids
@@ -117,8 +223,17 @@ show_status() {
     echo -e "${CYAN}====================================================${RESET}"
     if [ -n "$pids" ]; then
         echo -e "${GREEN}[✓] Named Tunnel RUNNING (PID: $pids)${RESET}"
-        if [ -n "${NAMED_TUNNEL_DOMAIN:-}" ]; then
-            echo -e "    Custom URL: ${GREEN}https://${NAMED_TUNNEL_DOMAIN}${RESET}"
+        local routes
+        routes="$(get_live_routes)"
+        if [ -n "$routes" ]; then
+            while IFS='|' read -r host svc; do
+                [ -z "$host" ] && continue
+                if [ -n "$svc" ]; then
+                    echo -e "    Live URL: ${GREEN}https://${host}${RESET} → ${CYAN}${svc}${RESET}"
+                else
+                    echo -e "    Live URL: ${GREEN}https://${host}${RESET}"
+                fi
+            done <<< "$routes"
         fi
         if [ -f "$LOG_FILE" ]; then
             local conn_count
@@ -229,17 +344,24 @@ else
 fi
 disown
 
-# 6. Wait for tunnel registration confirmation
+# 6. Wait for tunnel registration confirmation & dynamic route config
 echo -ne "${CYAN}[*] Cloudflare edge se connect ho raha hai${RESET}"
 connected=false
 failed=false
+config_wait=0
 
 for i in {1..20}; do
     sleep 1
     echo -ne "${CYAN}.${RESET}"
     if grep -q "Registered tunnel connection" "$LOG_FILE" 2>/dev/null; then
         connected=true
-        break
+        if grep -q "Updated to new configuration config=" "$LOG_FILE" 2>/dev/null || [ "$USE_CONFIG" = true ]; then
+            break
+        fi
+        config_wait=$((config_wait + 1))
+        if [ "$config_wait" -ge 4 ]; then
+            break
+        fi
     fi
     if grep -qiE "unauthorized|invalid tunnel token|ERR.*failed to" "$LOG_FILE" 2>/dev/null; then
         failed=true
@@ -250,15 +372,24 @@ echo ""
 
 echo -e "\n${CYAN}====================================================${RESET}"
 if [ "$connected" = true ]; then
+    ROUTE_ENV_UPDATED=false
+    LIVE_ROUTES="$(get_live_routes)"
+    sync_env_with_routes "$LIVE_ROUTES"
+
+    # Restart AyushServer only if dynamic route sync changed ALLOWED_TUNNEL_HOSTS
+    if [ "$ROUTE_ENV_UPDATED" = true ]; then
+        old_server_pids=$(pgrep -f "node.*server\.js" || true)
+        if [ -n "$old_server_pids" ]; then
+            kill -15 $old_server_pids 2>/dev/null || true
+            sleep 1
+            (cd "$APP_DIR" && nohup node server.js >> "$LOG_DIR/server.log" 2>&1 &)
+            sleep 1
+        fi
+    fi
+
     echo -e "${GREEN}${BOLD}       CLOUDFLARE NAMED TUNNEL LIVE HAI!            ${RESET}"
     echo -e "${CYAN}====================================================${RESET}"
-    if [ -n "${NAMED_TUNNEL_DOMAIN:-}" ]; then
-        echo -e "${BOLD}🌐 Aapka Permanent URL:${RESET}"
-        echo -e "   👉 ${GREEN}${BOLD}https://${NAMED_TUNNEL_DOMAIN}${RESET}"
-    else
-        echo -e "${GREEN}[✓] Tunnel Cloudflare edge se successfully connect ho gaya!${RESET}"
-        echo -e "    Apne Cloudflare Dashboard me set kiya gaya domain open karein."
-    fi
+    print_live_routes "$LIVE_ROUTES"
 elif [ "$failed" = true ]; then
     echo -e "${RED}[!] Tunnel start karne me error aaya (Invalid token ya network issue).${RESET}"
     echo -e "    Log dekhein: ${YELLOW}cat $LOG_FILE${RESET}"
