@@ -234,7 +234,7 @@
             </div>
           </a>
 
-          <div id="customPortCard" class="studio-card studio-customport" style="border-color: rgba(16, 185, 129, 0.25);">
+          <div id="customPortCard" class="studio-card studio-customport" style="display: none; border-color: rgba(16, 185, 129, 0.25);">
             <span class="studio-glow" aria-hidden="true"></span>
             <div class="studio-card-top">
               <span class="studio-icon" style="color: #10b981; background: rgba(16, 185, 129, 0.1);">
@@ -412,9 +412,19 @@
         });
       }
 
-      // 2. Dynamic Custom Port Launcher Card
+      // 2. Dynamic Custom Port Launcher Card (Admin Only)
       var customCard = document.getElementById('customPortCard');
-      if (customCard) {
+      var customPortInitialized = false;
+
+      function initCustomPortCard(user) {
+        if (!customCard || customPortInitialized) return;
+        if (!user || user.role !== 'admin') {
+          customCard.style.display = 'none';
+          return;
+        }
+        customPortInitialized = true;
+        customCard.style.display = '';
+
         var portInput = document.getElementById('customPortInput');
         var subInput = document.getElementById('customPortSubdomain');
         var checkBtn = document.getElementById('customPortCheckBtn');
@@ -510,6 +520,14 @@
         });
 
         applyCustomPort(true);
+      }
+
+      if (window.currentUser) {
+        initCustomPortCard(window.currentUser);
+      } else {
+        window.addEventListener('ayush:auth-ready', function (ev) {
+          initCustomPortCard(ev && ev.detail);
+        });
       }
     })();
   </script>

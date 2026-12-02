@@ -337,4 +337,27 @@ describe('Security Verification: Authentication, RBAC & Bypass Prevention', () =
     // Should NOT be rejected with 403 Forbidden!
     assert.notEqual(probeRes.status, 403);
   });
+
+  test('16. Custom Port Status RBAC: Allowed for Admin (200), blocked for Guest (403) and Unauthenticated (401)', async () => {
+    const unauthRes = await reqGet('/api/port-status/3000');
+    assert.equal(unauthRes.status, 401);
+
+    const guestRes = await reqPost('/api/auth/guest');
+    const gCookie = `ayush_auth_token=${guestRes.data.token}`;
+    const guestPortRes = await reqGet('/api/port-status/3000', gCookie);
+    assert.equal(guestPortRes.status, 403);
+    assert.equal(guestPortRes.data.success, false);
+
+    const adminSession = databaseManager.createAuthSession({
+      userId: 'test_admin_port',
+      username: 'admin',
+      role: 'admin'
+    });
+    const aCookie = `ayush_auth_token=${adminSession.token}`;
+    const portToProbe = new URL(baseUrl).port;
+    const adminPortRes = await reqGet(`/api/port-status/${portToProbe}`, aCookie);
+    assert.equal(adminPortRes.status, 200);
+    assert.equal(adminPortRes.data.online, true);
+    assert.equal(adminPortRes.data.port, Number(portToProbe));
+  });
 });

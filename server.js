@@ -5272,7 +5272,7 @@ app.get('/api/simpleserver-status', async (req, res) => {
   });
 });
 
-app.get('/api/port-status/:port', async (req, res) => {
+app.get('/api/port-status/:port', requireAdminAccess(), async (req, res) => {
   const rawPort = String(req.params.port || '').trim();
   if (!/^\d+$/.test(rawPort)) {
     return res.status(400).json({ success: false, error: 'Port must be a valid integer between 1 and 65535' });

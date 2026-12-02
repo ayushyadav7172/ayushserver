@@ -248,6 +248,12 @@
       alert('Access Denied: The live diagnostics dashboard is restricted to Admin users.');
       window.location.replace('/?denied=1');
     }
+
+    // 5. Home Page Custom Port Launcher: Hidden for Guests (Admin Only)
+    const customPortCard = document.getElementById('customPortCard');
+    if (customPortCard) {
+      customPortCard.style.display = 'none';
+    }
   }
 
   function escapeHtml(str) {
@@ -299,7 +305,14 @@
       // If user is a Guest, lock all local storage options
       if (data.user.role === 'guest') {
         lockLocalStorageForGuests();
+      } else if (data.user.role === 'admin') {
+        const customPortCard = document.getElementById('customPortCard');
+        if (customPortCard) {
+          customPortCard.style.display = '';
+        }
       }
+
+      window.dispatchEvent(new CustomEvent('ayush:auth-ready', { detail: data.user }));
     } catch (err) {
       console.error('[Auth Guard] Status check error:', err);
     }
