@@ -19,16 +19,16 @@ echo -e "${CYAN}====================================================${RESET}"
 
 if [ $# -gt 0 ]; then
     PORT="$1"
-    if pkill -f "cloudflared tunnel.*http://127.0.0.1:$PORT" > /dev/null 2>&1; then
-        echo -e "${GREEN}[✓] Port $PORT ka Cloudflare Tunnel band ho gaya!${RESET}"
+    if pkill -f "cloudflared tunnel --url http://127.0.0.1:$PORT" > /dev/null 2>&1; then
+        echo -e "${GREEN}[✓] Port $PORT ka Quick Tunnel band ho gaya!${RESET}"
     else
-        echo -e "${YELLOW}[-] Port $PORT ke liye koi active tunnel nahi mila.${RESET}"
+        echo -e "${YELLOW}[-] Port $PORT ke liye koi active Quick Tunnel nahi mila.${RESET}"
     fi
 else
-    if pkill -f "cloudflared tunnel" > /dev/null 2>&1; then
-        echo -e "${GREEN}[✓] Sabhi Cloudflare Tunnels band ho gaye!${RESET}"
+    if pkill -f "cloudflared tunnel --url http://127.0.0.1:" > /dev/null 2>&1; then
+        echo -e "${GREEN}[✓] Sabhi Cloudflare Quick Tunnels band ho gaye!${RESET}"
     else
-        echo -e "${YELLOW}[-] Koi Cloudflare Tunnel active nahi tha.${RESET}"
+        echo -e "${YELLOW}[-] Koi Cloudflare Quick Tunnel active nahi tha.${RESET}"
     fi
 fi
 

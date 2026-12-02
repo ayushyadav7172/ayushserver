@@ -14,6 +14,14 @@ APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 LOG_DIR="$APP_DIR/logs"
 mkdir -p "$LOG_DIR"
 
+# Load .env if present (so server.js inherits ALLOWED_TUNNEL_HOSTS, PORT, etc.)
+if [ -f "$APP_DIR/.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "$APP_DIR/.env"
+    set +a
+fi
+
 GREEN="\033[1;32m"
 CYAN="\033[1;36m"
 YELLOW="\033[1;33m"
@@ -61,8 +69,8 @@ for p in "${PORTS[@]}"; do
     fi
 done
 
-# 4. Stop existing tunnels to avoid conflicts
-pkill -f "cloudflared tunnel" > /dev/null 2>&1 || true
+# 4. Stop existing quick tunnels to avoid conflicts (keeps named tunnels running)
+pkill -f "cloudflared tunnel --url http://127.0.0.1:" > /dev/null 2>&1 || true
 sleep 1
 
 # 5. Start quick tunnels for each port in parallel

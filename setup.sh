@@ -44,6 +44,23 @@ EOF
     ln -sf "$PREFIX/bin/cloudstart" "$PREFIX/bin/cstart"
     ln -sf "$PREFIX/bin/cloudstop" "$PREFIX/bin/cstop"
 
+    # Global 'namestart' & 'namestop' commands (Cloudflare Named Tunnel)
+    cat << EOF > "$PREFIX/bin/namestart"
+#!/data/data/com.termux/files/usr/bin/bash
+exec bash "$SCRIPT_DIR/scripts/namestart.sh" "\$@"
+EOF
+    chmod +x "$PREFIX/bin/namestart"
+
+    cat << EOF > "$PREFIX/bin/namestop"
+#!/data/data/com.termux/files/usr/bin/bash
+exec bash "$SCRIPT_DIR/scripts/namestop.sh" "\$@"
+EOF
+    chmod +x "$PREFIX/bin/namestop"
+
+    # Fast aliases 'nstart' and 'nstop'
+    ln -sf "$PREFIX/bin/namestart" "$PREFIX/bin/nstart"
+    ln -sf "$PREFIX/bin/namestop" "$PREFIX/bin/nstop"
+
     # Global 'update-ayushserver' command
     cat << EOF > "$PREFIX/bin/update-ayushserver"
 #!/data/data/com.termux/files/usr/bin/bash
@@ -77,17 +94,18 @@ touch "$BASHRC"
 
 # Clean old entries
 if [ -f "$BASHRC" ]; then
-    sed -i '/# --- AyushServer Shortcuts ---/,/^[[:space:]]*}[[:space:]]*$/d' "$BASHRC" || true
+    sed -i '/# --- AyushServer Shortcuts ---/,/# --- End AyushServer Shortcuts ---/d' "$BASHRC" || true
 fi
 
 cat << EOF >> "$BASHRC"
-
 # --- AyushServer Shortcuts ---
 studio() {
     (cd "$SCRIPT_DIR" && bash ./start.sh "\$@")
 }
 alias cstart='cloudstart'
 alias cstop='cloudstop'
+alias nstart='namestart'
+alias nstop='namestop'
 alias update-ayushserver='cd "$SCRIPT_DIR" && ./update.sh'
 
 update() {
@@ -97,13 +115,16 @@ update() {
         command pkg update "\$@"
     fi
 }
+# --- End AyushServer Shortcuts ---
 EOF
 
 echo ""
 echo "========================================================"
 echo "  ✅ Setup complete!"
 echo "  🚀 App chalu karne ke liye:      'studio'"
-echo "  🌐 Cloudflare Live Link ke liye: 'cloudstart' (ya 'cstart')"
-echo "  🛑 Cloudflare Link band karein:  'cloudstop' (ya 'cstop')"
+echo "  🌐 Quick Tunnel Link ke liye:    'cloudstart' (ya 'cstart')"
+echo "  🛑 Quick Tunnel band karein:     'cloudstop' (ya 'cstop')"
+echo "  🏠 Custom Domain Named Tunnel:   'namestart' (ya 'nstart')"
+echo "  🛑 Named Tunnel band karein:     'namestop' (ya 'nstop')"
 echo "  🔄 Latest update lene ke liye:   'update ayushserver'"
 echo "========================================================"
