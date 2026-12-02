@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
+const net = require('net');
 const sharp = require('sharp');
 const multer = require('multer');
 const cookieParser = require('cookie-parser');
@@ -5235,6 +5236,40 @@ app.get('/api/health/ready', async (req, res) => {
   } catch (err) {
     res.status(503).json({ ready: false, error: err.message });
   }
+});
+
+/**
+ * Checks whether a local TCP port on loopback is accepting connections.
+ * Used by the home page Simple HTTP Server card so status works behind HTTPS/Cloudflare tunnels.
+ */
+function checkLocalPortOpen(port, timeoutMs = 1000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const socket = net.createConnection({ host: '127.0.0.1', port });
+    const finish = (isOpen) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(isOpen);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+  });
+}
+
+app.get('/api/simpleserver-status', async (req, res) => {
+  const port = 5000;
+  const online = await checkLocalPortOpen(port, 1000);
+  const subdomain = String(process.env.SIMPLE_SERVER_SUBDOMAIN || 'app').trim() || 'app';
+  const publicUrl = process.env.SIMPLE_SERVER_URL ? String(process.env.SIMPLE_SERVER_URL).trim() : null;
+  res.json({
+    online,
+    port,
+    subdomain,
+    publicUrl
+  });
 });
 
 // ==================== ANALYTICS API ====================

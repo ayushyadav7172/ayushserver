@@ -189,4 +189,13 @@ describe('API Integration: Server, Health, Analytics, Queue & Storage', () => {
     const escapeRes = await apiGet('/api/browse?path=/etc');
     assert.equal(escapeRes.status, 403);
   });
+
+  test('GET /api/simpleserver-status returns local port 5000 status and subdomain config', async () => {
+    const res = await apiGet('/api/simpleserver-status');
+    assert.equal(res.status, 200);
+    assert.equal(typeof res.data.online, 'boolean');
+    assert.equal(res.data.port, 5000);
+    assert.equal(typeof res.data.subdomain, 'string');
+    assert.ok(res.data.subdomain.length > 0);
+  });
 });

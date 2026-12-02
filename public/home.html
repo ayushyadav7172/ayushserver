@@ -261,32 +261,91 @@
       var ctaText = document.getElementById('simpleServerCtaText');
       if (!serverCard) return;
 
-      var host = window.location.hostname || 'localhost';
-      var formattedHost = host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host;
-      var targetUrl = 'http://' + formattedHost + ':5000';
-      serverCard.href = targetUrl;
-      if (ctaText) {
-        ctaText.textContent = 'Open ' + formattedHost + ':5000';
+      var host = (window.location.hostname || 'localhost').toLowerCase();
+      var formattedHost = host.indexOf(':') !== -1 && host.charAt(0) !== '[' ? '[' + host + ']' : host;
+
+      function isLocalOrLanHost(h) {
+        if (!h || h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0' || h === '::1') return true;
+        if (/^(\d{1,3}\.){3}\d{1,3}$/.test(h)) return true;
+        if (h.indexOf(':') !== -1) return true;
+        return /\.(local|lan|home|internal)$/i.test(h);
       }
+
+      function isEphemeralTunnel(h) {
+        return /(^|\.)(trycloudflare\.com|loca\.lt|ngrok(-free)?\.(io|app))$/i.test(h);
+      }
+
+      function resolveTarget(subdomain, publicUrl) {
+        if (isLocalOrLanHost(host)) {
+          return {
+            url: 'http://' + formattedHost + ':5000',
+            label: 'Open ' + formattedHost + ':5000'
+          };
+        }
+        if (publicUrl) {
+          return {
+            url: publicUrl,
+            label: 'Open ' + publicUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+          };
+        }
+        if (!isEphemeralTunnel(host)) {
+          var cleanSub = String(subdomain || 'app').replace(/\.+$/, '');
+          var targetHost = host.indexOf(cleanSub.toLowerCase() + '.') === 0 ? host : cleanSub + '.' + host;
+          return {
+            url: 'https://' + targetHost,
+            label: 'Open ' + targetHost
+          };
+        }
+        return {
+          url: 'http://' + formattedHost + ':5000',
+          label: 'Open ' + formattedHost + ':5000'
+        };
+      }
+
+      function applyTarget(target) {
+        serverCard.href = target.url;
+        if (ctaText) {
+          ctaText.textContent = target.label;
+        }
+      }
+
+      function setStatus(isOnline) {
+        if (!statusBadge) return;
+        if (isOnline) {
+          statusBadge.textContent = '🟢 Port 5000 • Online';
+          statusBadge.style.color = '#10b981';
+          statusBadge.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+        } else {
+          statusBadge.textContent = '⚪ Port 5000 • Inactive';
+          statusBadge.style.color = 'var(--text-dim)';
+          statusBadge.style.borderColor = 'var(--border)';
+        }
+      }
+
+      var initialTarget = resolveTarget('app', null);
+      applyTarget(initialTarget);
 
       try {
         var controller = new AbortController();
-        var timer = setTimeout(function () { controller.abort(); }, 1800);
-        fetch(targetUrl, { mode: 'no-cors', signal: controller.signal })
-          .then(function () {
+        var timer = setTimeout(function () { controller.abort(); }, 2500);
+        fetch('/api/simpleserver-status', { signal: controller.signal })
+          .then(function (res) {
+            if (!res.ok) throw new Error('Status check failed');
+            return res.json();
+          })
+          .then(function (data) {
             clearTimeout(timer);
-            if (statusBadge) {
-              statusBadge.textContent = '🟢 Port 5000 • Online';
-              statusBadge.style.color = '#10b981';
-              statusBadge.style.borderColor = 'rgba(16, 185, 129, 0.4)';
-            }
+            applyTarget(resolveTarget(data.subdomain, data.publicUrl));
+            setStatus(Boolean(data && data.online));
           })
           .catch(function () {
             clearTimeout(timer);
-            if (statusBadge) {
-              statusBadge.textContent = '⚪ Port 5000 • Inactive';
-              statusBadge.style.color = 'var(--text-dim)';
-              statusBadge.style.borderColor = 'var(--border)';
+            if (isLocalOrLanHost(host)) {
+              fetch(initialTarget.url, { mode: 'no-cors' })
+                .then(function () { setStatus(true); })
+                .catch(function () { setStatus(false); });
+            } else {
+              setStatus(false);
             }
           });
       } catch (e) {
