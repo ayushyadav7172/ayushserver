@@ -58,6 +58,8 @@ clean_token() {
     raw="$(echo "$raw" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [[ "$raw" == *"--token"* ]]; then
         raw="$(echo "$raw" | sed -E 's/.*--token[[:space:]]+([^[:space:]]+).*/\1/')"
+    elif [[ "$raw" == *"service install"* ]]; then
+        raw="$(echo "$raw" | sed -E 's/.*service[[:space:]]+install[[:space:]]+([^[:space:]]+).*/\1/')"
     fi
     echo "$raw"
 }

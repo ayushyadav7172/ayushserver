@@ -11,10 +11,23 @@ echo "🚀 Setting up AyushServer shortcuts and environment..."
 
 chmod +x start.sh setup.sh update.sh scripts/*.sh 2>/dev/null || true
 
-# Check cloudflared dependency
-if ! command -v cloudflared >/dev/null 2>&1; then
-    echo "[-] cloudflared is not installed. Installing cloudflared via pkg..."
-    pkg update -y && pkg install -y cloudflared
+# Check & install missing Termux dependencies in one pass
+MISSING_PKGS=()
+command -v node >/dev/null 2>&1 || MISSING_PKGS+=(nodejs)
+command -v ffmpeg >/dev/null 2>&1 || MISSING_PKGS+=(ffmpeg)
+command -v qpdf >/dev/null 2>&1 || MISSING_PKGS+=(qpdf)
+command -v pdftoppm >/dev/null 2>&1 || MISSING_PKGS+=(poppler)
+command -v cloudflared >/dev/null 2>&1 || MISSING_PKGS+=(cloudflared)
+
+if [ ${#MISSING_PKGS[@]} -gt 0 ]; then
+    echo "[-] Installing missing Termux packages: ${MISSING_PKGS[*]}..."
+    pkg update -y && pkg install -y "${MISSING_PKGS[@]}"
+fi
+
+# Install Node.js dependencies if missing (fresh clone / recovery)
+if [ ! -d "node_modules" ] && command -v npm >/dev/null 2>&1; then
+    echo "[+] Installing npm dependencies..."
+    npm install --no-audit --no-fund
 fi
 
 # 1. Install global binaries in Termux $PREFIX/bin (works from any directory)

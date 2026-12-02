@@ -228,6 +228,24 @@ ayushserver/
 
 You need an Android device with [Termux](https://termux.dev) installed.
 
+### ⚡ 1-Command Fresh Install / Termux Recovery (Sabse Aasan Tarika)
+
+Agar aap bilkul naye Termux me install kar rahe hain (ya Termux delete/reset ho gaya hai), toh sirf yeh ek command run karein:
+
+```bash
+pkg update -y && pkg install -y git && termux-setup-storage && git clone https://github.com/ayushyadav7172/ayushserver.git ~/ayushserver && cd ~/ayushserver && bash setup.sh && source ~/.bashrc
+```
+
+Yeh command automatically `nodejs`, `ffmpeg`, `qpdf`, `poppler`, `cloudflared`, `npm install`, aur saare global shortcuts (`studio`, `cstart`/`cstop`, `nstart`/`nstop`, `update ayushserver`) set kar degi!
+Uske baad:
+- Local server start karne ke liye: `studio`
+- Temporary public link ke liye: `cstart`
+- Permanent custom domain (Named Tunnel) ke liye: `nstart` *(sirf apna Cloudflare token aur domain paste karein)*
+
+---
+
+### Manual Step-by-Step Installation (Optional)
+
 ### 1. Install System Dependencies
 
 Open Termux and run:
