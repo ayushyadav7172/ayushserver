@@ -314,6 +314,8 @@ cstop
 ```
 
 #### B. Named Tunnel (Permanent Custom Domain — `studio.yourdomain.com`)
+
+**Commands:**
 ```bash
 # 1. Start karein (pehle run par token aur domain automatically poochega)
 nstart
@@ -328,6 +330,33 @@ nstart setup
 # 4. Sirf Named Tunnel band karne ke liye
 nstop
 ```
+
+**Example — GitHub se Clone karne ke baad agar aapke paas Tunnel Token hai:**
+
+**Tarika 1 (Interactive — `nstart` chala kar paste karein):**
+```text
+$ nstart
+🔑 Cloudflare Tunnel Token paste karein: cloudflared tunnel run --token eyJhIjoiEXAMPLE_TOKEN_HERE...
+🌐 Apna Custom Domain likhein (e.g. studio.example.com) [Optional]: studio.yourdomain.com
+```
+*(Aap sirf `eyJhIjoi...` token bhi paste kar sakte hain, ya poori `cloudflared tunnel run --token ...` / `sudo cloudflared service install ...` command bhi — script token khud nikaal leti hai!)*
+
+**Tarika 2 (Direct File Setup — bina prompt ke):**
+```bash
+echo 'YOUR_CLOUDFLARE_TUNNEL_TOKEN' > ~/ayushserver/tunnel.token
+chmod 600 ~/ayushserver/tunnel.token
+
+cat << 'EOF' > ~/ayushserver/.env
+NAMED_TUNNEL_DOMAIN="studio.yourdomain.com"
+ALLOWED_TUNNEL_HOSTS="yourdomain.com,trycloudflare.com"
+EOF
+
+nstart
+```
+
+> [!TIP]
+> Cloudflare Zero Trust (**Networks → Connectors → Published application routes**) me route URL **`http://127.0.0.1:3000`** rakhein (`localhost:3000` ki jagah `127.0.0.1:3000` Termux/Android par bina error chalta hai).
+
 *(Aapka token `tunnel.token` me aur domain CORS settings `.env` me save hoti hain — dono `.gitignore` me hain aur kabhi GitHub par push nahi hoti! Termux me `cloudflared` automatically `setup.sh` dwara install aur configure ho jata hai.)*
 
 ---
