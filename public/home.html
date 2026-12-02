@@ -233,6 +233,41 @@
               </svg>
             </div>
           </a>
+
+          <div id="customPortCard" class="studio-card studio-customport" style="border-color: rgba(16, 185, 129, 0.25);">
+            <span class="studio-glow" aria-hidden="true"></span>
+            <div class="studio-card-top">
+              <span class="studio-icon" style="color: #10b981; background: rgba(16, 185, 129, 0.1);">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="4 17 10 11 4 5"></polyline>
+                  <line x1="12" y1="19" x2="20" y2="19"></line>
+                </svg>
+              </span>
+              <span id="customPortStatus" class="studio-badge" style="color: #10b981; border-color: rgba(16, 185, 129, 0.3);">Port 8080 • Checking...</span>
+            </div>
+            <h2>Custom Port Launcher</h2>
+            <p>Enter any local server port you want (plus optional Cloudflare subdomain) to check status and open it directly.</p>
+            <div class="port-presets" aria-label="Quick port presets">
+              <button type="button" class="port-chip" data-port="5000">:5000</button>
+              <button type="button" class="port-chip" data-port="8080">:8080</button>
+              <button type="button" class="port-chip" data-port="4000">:4000</button>
+              <button type="button" class="port-chip" data-port="5173">:5173</button>
+              <button type="button" class="port-chip" data-port="8000">:8000</button>
+            </div>
+            <div class="custom-port-controls">
+              <input id="customPortInput" class="custom-port-input" type="number" min="1" max="65535" inputmode="numeric" placeholder="Port (8080)" aria-label="Custom port number">
+              <input id="customPortSubdomain" class="custom-port-input" type="text" placeholder="CF subdomain (optional)" aria-label="Cloudflare subdomain">
+              <button id="customPortCheckBtn" class="port-set-btn" type="button">Set</button>
+            </div>
+            <a id="customPortOpenLink" class="studio-cta custom-port-cta" href="http://localhost:8080" target="_blank" rel="noopener noreferrer">
+              <span id="customPortCtaText">Open localhost:8080</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <line x1="10" y1="14" x2="21" y2="3"></line>
+              </svg>
+            </a>
+          </div>
         </div>
 
         <div class="home-foot">
@@ -256,11 +291,6 @@
     })();
 
     (function () {
-      var serverCard = document.getElementById('simpleServerCard');
-      var statusBadge = document.getElementById('simpleServerStatus');
-      var ctaText = document.getElementById('simpleServerCtaText');
-      if (!serverCard) return;
-
       var host = (window.location.hostname || 'localhost').toLowerCase();
       var formattedHost = host.indexOf(':') !== -1 && host.charAt(0) !== '[' ? '[' + host + ']' : host;
 
@@ -275,83 +305,211 @@
         return /(^|\.)(trycloudflare\.com|loca\.lt|ngrok(-free)?\.(io|app))$/i.test(h);
       }
 
-      function resolveTarget(subdomain, publicUrl) {
+      function resolvePortTarget(port, subdomain, publicUrl) {
         if (isLocalOrLanHost(host)) {
           return {
-            url: 'http://' + formattedHost + ':5000',
-            label: 'Open ' + formattedHost + ':5000'
+            url: 'http://' + formattedHost + ':' + port,
+            label: 'Open ' + formattedHost + ':' + port,
+            needsSubdomain: false
           };
         }
         if (publicUrl) {
           return {
             url: publicUrl,
-            label: 'Open ' + publicUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+            label: 'Open ' + publicUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+            needsSubdomain: false
           };
         }
         if (!isEphemeralTunnel(host)) {
-          var cleanSub = String(subdomain || 'app').replace(/\.+$/, '');
-          var targetHost = host.indexOf(cleanSub.toLowerCase() + '.') === 0 ? host : cleanSub + '.' + host;
+          var cleanSub = String(subdomain || '').trim().replace(/\.+$/, '');
+          if (!cleanSub) {
+            return {
+              url: '#',
+              label: 'Enter CF subdomain for :' + port,
+              needsSubdomain: true
+            };
+          }
+          if (/^https?:\/\//i.test(cleanSub)) {
+            return {
+              url: cleanSub,
+              label: 'Open ' + cleanSub.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+              needsSubdomain: false
+            };
+          }
+          var targetHost = cleanSub.indexOf('.') !== -1
+            ? cleanSub
+            : (host.indexOf(cleanSub.toLowerCase() + '.') === 0 ? host : cleanSub + '.' + host);
           return {
             url: 'https://' + targetHost,
-            label: 'Open ' + targetHost
+            label: 'Open ' + targetHost,
+            needsSubdomain: false
           };
         }
         return {
-          url: 'http://' + formattedHost + ':5000',
-          label: 'Open ' + formattedHost + ':5000'
+          url: 'http://' + formattedHost + ':' + port,
+          label: 'Open ' + formattedHost + ':' + port,
+          needsSubdomain: false
         };
       }
 
-      function applyTarget(target) {
-        serverCard.href = target.url;
-        if (ctaText) {
-          ctaText.textContent = target.label;
-        }
-      }
-
-      function setStatus(isOnline) {
-        if (!statusBadge) return;
+      function setPortBadge(badgeEl, port, isOnline) {
+        if (!badgeEl) return;
         if (isOnline) {
-          statusBadge.textContent = '🟢 Port 5000 • Online';
-          statusBadge.style.color = '#10b981';
-          statusBadge.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+          badgeEl.textContent = '🟢 Port ' + port + ' • Online';
+          badgeEl.style.color = '#10b981';
+          badgeEl.style.borderColor = 'rgba(16, 185, 129, 0.4)';
         } else {
-          statusBadge.textContent = '⚪ Port 5000 • Inactive';
-          statusBadge.style.color = 'var(--text-dim)';
-          statusBadge.style.borderColor = 'var(--border)';
+          badgeEl.textContent = '⚪ Port ' + port + ' • Inactive';
+          badgeEl.style.color = 'var(--text-dim)';
+          badgeEl.style.borderColor = 'var(--border)';
         }
       }
 
-      var initialTarget = resolveTarget('app', null);
-      applyTarget(initialTarget);
-
-      try {
-        var controller = new AbortController();
-        var timer = setTimeout(function () { controller.abort(); }, 2500);
-        fetch('/api/simpleserver-status', { signal: controller.signal })
-          .then(function (res) {
-            if (!res.ok) throw new Error('Status check failed');
-            return res.json();
-          })
-          .then(function (data) {
-            clearTimeout(timer);
-            applyTarget(resolveTarget(data.subdomain, data.publicUrl));
-            setStatus(Boolean(data && data.online));
-          })
-          .catch(function () {
-            clearTimeout(timer);
-            if (isLocalOrLanHost(host)) {
-              fetch(initialTarget.url, { mode: 'no-cors' })
-                .then(function () { setStatus(true); })
-                .catch(function () { setStatus(false); });
-            } else {
-              setStatus(false);
-            }
-          });
-      } catch (e) {
-        if (statusBadge) {
-          statusBadge.textContent = 'Port 5000 • App Link';
+      function probePortStatus(apiPath, fallbackLocalUrl, badgeEl, port, onResult) {
+        try {
+          var controller = new AbortController();
+          var timer = setTimeout(function () { controller.abort(); }, 2500);
+          fetch(apiPath, { signal: controller.signal })
+            .then(function (res) {
+              if (!res.ok) throw new Error('Status check failed');
+              return res.json();
+            })
+            .then(function (data) {
+              clearTimeout(timer);
+              if (onResult) onResult(data);
+              setPortBadge(badgeEl, port, Boolean(data && data.online));
+            })
+            .catch(function () {
+              clearTimeout(timer);
+              if (isLocalOrLanHost(host) && fallbackLocalUrl) {
+                fetch(fallbackLocalUrl, { mode: 'no-cors' })
+                  .then(function () { setPortBadge(badgeEl, port, true); })
+                  .catch(function () { setPortBadge(badgeEl, port, false); });
+              } else {
+                setPortBadge(badgeEl, port, false);
+              }
+            });
+        } catch (e) {
+          if (badgeEl) {
+            badgeEl.textContent = 'Port ' + port + ' • App Link';
+          }
         }
+      }
+
+      // 1. Fixed Simple HTTP Server (:5000) Card
+      var serverCard = document.getElementById('simpleServerCard');
+      var statusBadge = document.getElementById('simpleServerStatus');
+      var ctaText = document.getElementById('simpleServerCtaText');
+      if (serverCard) {
+        var applySimpleTarget = function (target) {
+          serverCard.href = target.url;
+          if (ctaText) ctaText.textContent = target.label;
+        };
+        var initialSimpleTarget = resolvePortTarget(5000, 'app', null);
+        applySimpleTarget(initialSimpleTarget);
+        probePortStatus('/api/simpleserver-status', initialSimpleTarget.url, statusBadge, 5000, function (data) {
+          applySimpleTarget(resolvePortTarget(5000, data.subdomain || 'app', data.publicUrl));
+        });
+      }
+
+      // 2. Dynamic Custom Port Launcher Card
+      var customCard = document.getElementById('customPortCard');
+      if (customCard) {
+        var portInput = document.getElementById('customPortInput');
+        var subInput = document.getElementById('customPortSubdomain');
+        var checkBtn = document.getElementById('customPortCheckBtn');
+        var openLink = document.getElementById('customPortOpenLink');
+        var customBadge = document.getElementById('customPortStatus');
+        var customCta = document.getElementById('customPortCtaText');
+        var presetBtns = customCard.querySelectorAll('.port-chip');
+        var STORAGE_KEY = 'ayushserver_custom_port_cfg';
+
+        var savedCfg = { port: 8080, subdomain: '' };
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.port >= 1 && parsed.port <= 65535) {
+              savedCfg.port = parseInt(parsed.port, 10);
+            }
+            if (parsed && typeof parsed.subdomain === 'string') {
+              savedCfg.subdomain = parsed.subdomain;
+            }
+          }
+        } catch (e) {}
+
+        portInput.value = savedCfg.port;
+        subInput.value = savedCfg.subdomain;
+
+        if (isLocalOrLanHost(host)) {
+          subInput.placeholder = 'CF subdomain (optional)';
+        } else {
+          subInput.placeholder = 'CF subdomain (e.g. dev)';
+        }
+
+        var highlightPreset = function (activePort) {
+          for (var i = 0; i < presetBtns.length; i++) {
+            var p = parseInt(presetBtns[i].getAttribute('data-port'), 10);
+            presetBtns[i].classList.toggle('active', p === activePort);
+          }
+        };
+
+        var applyCustomPort = function (shouldProbe) {
+          var port = parseInt(portInput.value, 10);
+          if (isNaN(port) || port < 1 || port > 65535) {
+            if (customBadge) {
+              customBadge.textContent = 'Invalid port (1-65535)';
+              customBadge.style.color = '#ef4444';
+              customBadge.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+            }
+            return;
+          }
+          var subdomain = subInput.value.trim();
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ port: port, subdomain: subdomain }));
+          } catch (e) {}
+
+          highlightPreset(port);
+          var target = resolvePortTarget(port, subdomain, null);
+          openLink.href = target.url;
+          openLink.classList.toggle('disabled-cta', target.needsSubdomain);
+          if (customCta) customCta.textContent = target.label;
+
+          if (shouldProbe) {
+            if (customBadge) {
+              customBadge.textContent = 'Port ' + port + ' • Checking...';
+              customBadge.style.color = '#10b981';
+              customBadge.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+            }
+            var fallbackLocal = isLocalOrLanHost(host) ? target.url : null;
+            probePortStatus('/api/port-status/' + port, fallbackLocal, customBadge, port);
+          }
+        };
+
+        for (var i = 0; i < presetBtns.length; i++) {
+          presetBtns[i].addEventListener('click', function () {
+            portInput.value = this.getAttribute('data-port');
+            applyCustomPort(true);
+          });
+        }
+
+        checkBtn.addEventListener('click', function () { applyCustomPort(true); });
+        portInput.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); applyCustomPort(true); }
+        });
+        subInput.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); applyCustomPort(true); }
+        });
+        subInput.addEventListener('input', function () { applyCustomPort(false); });
+
+        openLink.addEventListener('click', function (e) {
+          if (openLink.classList.contains('disabled-cta')) {
+            e.preventDefault();
+            subInput.focus();
+          }
+        });
+
+        applyCustomPort(true);
       }
     })();
   </script>

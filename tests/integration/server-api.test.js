@@ -198,4 +198,17 @@ describe('API Integration: Server, Health, Analytics, Queue & Storage', () => {
     assert.equal(typeof res.data.subdomain, 'string');
     assert.ok(res.data.subdomain.length > 0);
   });
+
+  test('GET /api/port-status/:port validates port range and returns local TCP status', async () => {
+    const validRes = await apiGet(`/api/port-status/${testPort}`);
+    assert.equal(validRes.status, 200);
+    assert.equal(validRes.data.port, testPort);
+    assert.equal(validRes.data.online, true);
+
+    const outOfRange = await apiGet('/api/port-status/99999');
+    assert.equal(outOfRange.status, 400);
+
+    const invalidStr = await apiGet('/api/port-status/3000abc');
+    assert.equal(invalidStr.status, 400);
+  });
 });

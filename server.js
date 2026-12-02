@@ -5272,6 +5272,19 @@ app.get('/api/simpleserver-status', async (req, res) => {
   });
 });
 
+app.get('/api/port-status/:port', async (req, res) => {
+  const rawPort = String(req.params.port || '').trim();
+  if (!/^\d+$/.test(rawPort)) {
+    return res.status(400).json({ success: false, error: 'Port must be a valid integer between 1 and 65535' });
+  }
+  const port = parseInt(rawPort, 10);
+  if (port < 1 || port > 65535) {
+    return res.status(400).json({ success: false, error: 'Port must be between 1 and 65535' });
+  }
+  const online = await checkLocalPortOpen(port, 1000);
+  res.json({ online, port });
+});
+
 // ==================== ANALYTICS API ====================
 app.get('/api/analytics/stats', async (req, res) => {
   try {

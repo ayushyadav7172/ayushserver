@@ -140,6 +140,85 @@
 .studio-image { --studio-color: #f472b6; }
 .studio-dash { --studio-color: #0ea5e9; }
 .studio-simpleserver { --studio-color: #f59e0b; }
+.studio-customport { --studio-color: #10b981; }
+
+.port-presets {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.port-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 0.71rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.port-chip:hover,
+.port-chip.active {
+  border-color: color-mix(in srgb, var(--studio-color) 55%, var(--border));
+  background: color-mix(in srgb, var(--studio-color) 16%, transparent);
+  color: var(--studio-color);
+}
+
+.custom-port-controls {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(76px, 0.8fr) minmax(0, 1.3fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.custom-port-input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.custom-port-input:focus {
+  border-color: var(--studio-color);
+}
+
+.port-set-btn {
+  padding: 8px 13px;
+  border: 1px solid color-mix(in srgb, var(--studio-color) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--studio-color) 18%, transparent);
+  color: var(--studio-color);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.port-set-btn:hover {
+  background: color-mix(in srgb, var(--studio-color) 28%, transparent);
+}
+
+.custom-port-cta {
+  text-decoration: none;
+}
+
+.custom-port-cta.disabled-cta {
+  opacity: 0.72;
+}
 
 .studio-glow {
   position: absolute;
@@ -343,6 +422,13 @@
     margin-top: 12px;
     padding-top: 12px;
     font-size: 0.8rem;
+  }
+  .custom-port-controls {
+    grid-template-columns: 1fr auto;
+  }
+  #customPortSubdomain {
+    grid-column: 1 / -1;
+    order: 3;
   }
 }
 
