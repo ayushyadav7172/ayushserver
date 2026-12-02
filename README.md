@@ -1,445 +1,350 @@
-# AyushServer: Termux Media & Document Processing Studio
+# AyushServer — Termux Media, Image & PDF Processing Studio
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%20Termux-blue?logo=android&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/Node.js-v20%2B-green?logo=node.js&logoColor=white" alt="Node.js">
   <img src="https://img.shields.io/badge/FFmpeg-Ready-red?logo=ffmpeg&logoColor=white" alt="FFmpeg">
   <img src="https://img.shields.io/badge/Database-SQLite%20WAL-lightgrey?logo=sqlite&logoColor=white" alt="SQLite">
-  <img src="https://img.shields.io/badge/Tests-103%20Passed-brightgreen?logo=checkmarx&logoColor=white" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-95%20Passed-brightgreen?logo=checkmarx&logoColor=white" alt="Tests">
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License">
 </p>
 
-A high-performance, self-hosted, offline-first 3-in-1 media, document, and image processing studio built natively for **Android via Termux**. 
+**AyushServer** turns any Android phone (using **Termux**) into a fast, private, self-hosted web studio for **Video/Audio editing, Image processing, and PDF tools** — with zero cloud dependency and full offline support.
 
-AyushServer turns your Android smartphone into a personal media workstation and local cloud hub. It provides a modern, responsive web dashboard with direct access to internal phone storage (`/sdcard`), real-time Server-Sent Events (SSE) progress streaming, an intelligent background queue, zero-RAM-buffering pipelines capable of processing 3GB+ files without memory pressure, and a production-grade **Authentication & Role-Based Access Control (RBAC)** system.
-
----
-
-## 🌟 Key Engineering Highlights
-
-* **Role-Based Access Control (RBAC):** Multi-tier access management separating Master Admin privileges (phone storage browsing, direct-path jobs, diagnostics) from Guest users (restricted strictly to temporary upload sandboxes).
-* **Direct Storage Mode (Zero Disk Duplication):** Browse `/sdcard`, `Download`, `DCIM`, `Movies`, and `Music` directly through the server-side file explorer. Output files are written in-place with zero intermediary cache waste.
-* **Stream-Based Processing:** Files are piped directly through streams and child processes, preventing Node.js buffer exhaustion and Out-Of-Memory (OOM) crashes on Android.
-* **Intelligent Concurrency Queue:** Background worker queue manages concurrent FFmpeg operations with real-time speed calculation, ETA estimation, and graceful cancellation.
-* **SQLite Persistence (WAL Mode):** Complete job history, user accounts, auth sessions, system analytics, and runtime configurations persist safely across server restarts using a high-concurrency SQLite storage engine.
-* **1-Hour Auto-Logout & Session Security:** Sessions expire after 1 hour (3600 seconds) of inactivity or max age. Passwords are cryptographically salted and hashed using `crypto.scryptSync`.
-* **Terminal Admin Recovery Tool:** Zero insecure web backdoors. Forgotten credentials can be reset directly from the Termux terminal using `npm run reset-admin`.
-* **Android Wake-Lock Integration:** Automatically requests Termux CPU wake-lock during heavy FFmpeg or PDF operations and releases it immediately upon completion to conserve battery.
-* **Multi-Network Connectivity:** Native support for Localhost, local Wi-Fi / LAN, Android Hotspot (`ap0`), and Cellular Mobile Carrier networks (`ccmni` CGNAT IPv4/IPv6).
-* **Zero External Dependencies / 100% Offline:** Fully self-contained UI with bundled vanilla CSS/JS. No external CDNs or internet access required.
+Think of it like having your own personal server running right inside your phone: open a browser on your phone, laptop, or tablet, and convert videos, compress PDFs, edit images, or monitor system health in real time.
 
 ---
 
-## 📱 Studios & Capabilities
+## 📑 Table of Contents
 
-### 1. 🎬 Media Studio (`/media`)
-Powered by native FFmpeg with frame-level control:
-* **Format Conversion & Remuxing:** Convert between MP4, WebM, MKV, AVI, and GIF. Includes ultra-fast lossless stream copy (`-c:v copy`) for instant container swaps.
-* **Audio Track Manipulation:** Replace or convert audio streams (AAC, MP3, AC3, Opus, FLAC) while preserving 100% untouched video quality.
-* **Audio Extraction:** Strip video tracks and export audio directly to MP3, AAC, FLAC, WAV (lossless), or OGG.
-* **Video Compression:** Adjustable Constant Rate Factor (CRF 18–35), encoder speed presets (`ultrafast` to `slow`), and audio bitrate settings.
-* **Trimming & Cutting:** Frame-accurate cut points with milliseconds precision or lightning-fast stream copy mode.
-* **Scaling & Aspect Ratio:** Presets for 1080p, 720p, 480p, 360p, or custom dimensions with locked proportions.
-* **Rotation & Mirroring:** 90° CW, 90° CCW, 180°, horizontal mirror, and vertical flip.
-* **High-Quality GIF Creation:** Two-pass `palettegen` and `paletteuse` algorithm for crisp, artifact-free animated GIFs.
-* **Raw FFmpeg Terminal Mode:** Direct tokenized execution (`{input}`, `{output_dir}`) with strict path allowlist security.
-* **Live SSE Progress:** Real-time percentage, elapsed time, current frame, FPS, and encoding speed multiplier (e.g., `3.4x`).
-
-### 2. 🖼️ Image Studio (`/image`)
-High-throughput image processing powered by **Sharp**:
-* **Format Conversion:** Seamlessly convert between WebP, AVIF, PNG, JPEG, and TIFF.
-* **Smart Compression:** Configurable quality controls and lossy/lossless optimization.
-* **Transformations:** Dimension scaling, cropping, rotation, and orientation flipping.
-* **Visual Filters:** Grayscale, blur, sharpen, negate, and brightness adjustment.
-* **Metadata Inspector:** Full EXIF, dimensions, color space, and channel analysis.
-
-### 3. 📄 PDF Studio (`/pdf`)
-Comprehensive document utilities powered by `qpdf`, `ghostscript`, and `poppler`:
-* **Merge & Combine:** Combine multiple PDF documents into a single document in custom order.
-* **Split & Extract:** Extract page ranges or split entire documents into single pages.
-* **Multi-Stage Compression:** Optimize file size using Ghostscript presets (`screen`, `ebook`, `printer`).
-* **Security & Encryption:** Add password protection and permission restrictions.
-* **Page Transformations:** Rotate individual or all pages (90°, 180°, 270°).
-* **Text & Image Extraction:** Extract text content and embedded images directly.
-
-### 4. 📊 Dashboard & System Monitor (`/dashboard`)
-* **Real-time Metrics:** Process and system RSS memory, heap allocations, and disk space usage.
-* **Queue Controller:** Live view of active and pending jobs, with runtime worker concurrency configuration (1–4 concurrent processes).
-* **Job History & Logs:** Searchable history of completed, failed, and cancelled tasks with terminal log inspect modal.
-* **System Health & Warnings:** Live warning collector with one-click error clearing.
-* **Auto-Refresh Engine:** Configurable live countdown controller (5s, 10s, 30s, 60s) with active spin indicator and mobile tab resume listeners.
-* **Storage Maintenance:** One-click and automated sweep engine for purging expired temporary uploads and outputs.
+1. [What This Project Does (Studios & Features)](#-1-what-this-project-does-studios--features)
+2. [How Login & Security Work (Admin vs Guest)](#-2-how-login--security-work-admin-vs-guest)
+3. [Quick Setup in Termux (1-Command Install)](#-3-quick-setup-in-termux-1-command-install)
+4. [Daily Commands & Shortcuts](#-4-daily-commands--shortcuts)
+5. [How to Open & Share Online (Local, Wi-Fi & Cloudflare)](#-5-how-to-open--share-online-local-wi-fi--cloudflare)
+6. [How to Add More Port Cards to the Home Page in the Future](#-6-how-to-add-more-port-cards-to-the-home-page-in-the-future)
+7. [Updating & Running Manually](#-7-updating--running-manually)
+8. [Project Architecture & File Structure](#-8-project-architecture--file-structure)
+9. [API Reference & Testing](#-9-api-reference--testing)
+10. [Security, Battery & Real-World Limits](#-10-security-battery--real-world-limits)
+11. [License & Credits](#-11-license--credits)
 
 ---
 
-## 🔐 Authentication, Roles & Security Access Control
+## 🎯 1. What This Project Does (Studios & Features)
 
-AyushServer includes an authentication system designed to protect personal phone storage while allowing guests on the local network to process media.
+Once you sign in, the **Home Launchpad** (`/`) gives you quick access to 4 built-in studios plus an optional local app link:
 
-### 1. First-Time Admin Setup (Initialization)
-* When AyushServer is started for the first time with an uninitialized database, visiting `/login` automatically presents the **"Create Admin Account (Initial Setup)"** form.
-* Once the master administrator registers, the setup form is **permanently disabled and hidden**.
-* Any subsequent attempts to call `/api/auth/register-admin` are strictly rejected with **HTTP 403 Forbidden**.
+### 🎬 Media Studio (`/media`)
+Powered by **FFmpeg** for fast video & audio processing:
+- **Format Conversion:** Convert MP4, WebM, MKV, AVI, MOV, and GIF (supports ultra-fast lossless stream copy `-c:v copy`).
+- **Audio Tools:** Extract audio to MP3, AAC, FLAC, WAV, or OGG, or replace audio tracks without re-encoding video.
+- **Video Compression:** Reduce file size using CRF (18–35) and speed presets (`ultrafast` to `slow`).
+- **Trim, Scale, Rotate & Mirror:** Cut exact timestamps, resize to 1080p/720p/480p/360p, rotate 90°/180°, or flip.
+- **High-Quality GIF Maker:** Two-pass `palettegen` + `paletteuse` pipeline.
+- **Live Progress (SSE):** Real-time percentage, FPS, speed (`3.4x`), and ETA updates.
 
-### 2. Admin vs. Guest Roles
+### 🖼️ Image Studio (`/image`)
+Powered by **Sharp** (`libvips`):
+- **Convert Formats:** WebP, AVIF, PNG, JPEG, TIFF.
+- **Optimize & Resize:** Compress images with quality sliders, crop, resize, rotate, and flip.
+- **Filters & Metadata:** Grayscale, blur, sharpen, negate, brightness, and EXIF/dimension inspection.
 
-| Capability / Resource | 🛡️ Admin User | 👤 Guest User |
+### 📄 PDF Studio (`/pdf`)
+Powered by **qpdf**, **Poppler**, and **Ghostscript**:
+- **Merge & Split:** Combine multiple PDFs or extract specific page ranges.
+- **Compress PDFs:** Reduce PDF file size (`screen`, `ebook`, `printer` quality presets).
+- **Security & Layout:** Lock/encrypt PDFs with passwords, rotate pages (90°, 180°, 270°), and extract text/images.
+
+### 📊 Live Dashboard (`/dashboard`) — *Admin Only*
+- Monitor RAM, CPU/process health, disk space, active FFmpeg queue, and full job logs.
+- Adjust worker concurrency (1–10), run manual cleanup, or create/restore SQLite database backups.
+
+### 🌐 Simple HTTP Server Card (`Port 5000`)
+On the Home Page, the **Simple HTTP Server** card connects to Android's `com.phlox.simpleserver` app on port `5000` with live status checking (`🟢 Port 5000 • Online` / `⚪ Port 5000 • Inactive`):
+- **On Localhost / Wi-Fi / Hotspot:** Automatically opens `http://<your-ip>:5000`.
+- **On a Custom Cloudflare Domain (e.g., `https://ayushserver.dpdns.org`):** Automatically switches to **`https://app.<your-domain>`** (`https://app.ayushserver.dpdns.org`) and checks port `5000` safely through `/api/simpleserver-status`.
+
+---
+
+## 🔐 2. How Login & Security Work (Admin vs Guest)
+
+AyushServer protects your personal phone storage (`/sdcard`) while still letting friends or guests use the conversion tools safely.
+
+### First-Time Admin Setup
+- When you open `/login` for the very first time, it asks you to **Create Admin Account**.
+- After creating the Admin account once, the registration page is **permanently locked** (`HTTP 403`).
+
+### Admin vs Guest Permissions
+
+| Feature | 🛡️ Admin User | 👤 Guest User |
 | :--- | :---: | :---: |
-| **Browse Phone Storage (`/sdcard`)** | ✅ Full Access | ❌ **Locked (403 Forbidden)** |
-| **Direct Path Jobs (`/api/process-direct`)** | ✅ Any allowed path | ❌ **Locked (Uploads Only)** |
-| **Stream / Preview Phone Files** | ✅ Full Access | ❌ **Locked (403 Forbidden)** |
-| **Remote Upload Processing** | ✅ Yes | ✅ Yes (Isolated Sandbox) |
-| **Media, Image & PDF Tools** | ✅ Full Access | ✅ Allowed via Uploads |
-| **Diagnostics Dashboard (`/dashboard`)** | ✅ Full Access | ❌ **Access Denied (403)** |
-| **Backups & Cleanup Controls** | ✅ Full Access | ❌ **Locked (403 Forbidden)** |
-| **Session Lifetime** | ⏱️ 1 Hour (Auto-logout) | ⏱️ 1 Hour |
+| **Browse Phone Storage (`/sdcard`, `DCIM`, `Download`)** | ✅ Full Access | ❌ Locked (`403`) |
+| **Direct-Path Processing (No duplicate upload copy)** | ✅ Yes | ❌ Upload Sandbox Only |
+| **Upload & Convert Media / Images / PDFs** | ✅ Yes | ✅ Yes |
+| **Live System Dashboard (`/dashboard`)** | ✅ Full Access | ❌ Locked (`403`) |
+| **Database Backup & Manual Cleanup** | ✅ Full Access | ❌ Locked (`403`) |
+| **Auto-Logout Timer** | ⏱️ 1 Hour idle | ⏱️ 1 Hour idle |
 
-> [!IMPORTANT]
-> **Zero Frontend-Only Security:** Guest restrictions are enforced on the backend. Even if a guest attempts to manipulate DOM buttons or send direct `curl` requests to `/api/browse`, `/api/process-direct`, or `/api/stream-file`, the server rejects the request with HTTP 403 Forbidden.
-
-### 3. 1-Hour Auto-Logout
-* Sessions expire automatically after **1 hour (3600 seconds)** of inactivity.
-* When the session expires, the browser client displays a notification and redirects to `/login?expired=1`.
-* Expired sessions are purged from the database automatically.
-
----
-
-## 🔑 Admin Password Recovery (Terminal CLI)
-
-To prevent web-based brute-force attacks and credential harvesting, AyushServer **does not expose a web "Forgot Password" button**. Instead, recovery is performed exclusively through the local Termux terminal, ensuring that only the physical owner of the device can reset credentials.
-
-### Interactive Recovery Menu
-
-Run the recovery script in Termux:
-
+### Forgot Admin Password? (Terminal Reset Only)
+For security, there is **no web "Forgot Password" link**. Reset it directly in Termux:
 ```bash
 npm run reset-admin
 ```
-*(or `node scripts/reset-admin.js`)*
-
-This displays an interactive terminal menu:
-
-```text
-======================================================
-       🛡️  AyushServer - Admin Account Recovery       
-======================================================
-
-Current Admin Account(s):
- [1] Username: "admin" (Created: 26/11/2026)
-
-Select an action:
- [1] Set a new password for an existing admin
- [2] Change admin username & password
- [3] Complete Reset (Delete admin to show initial setup on web again)
- [4] Exit
-
-Enter choice (1-4):
-```
-
-### Direct CLI Commands (Quick Flags)
-
-* **Update password for existing admin:**
-  ```bash
-  node scripts/reset-admin.js --password <newPassword>
-  ```
-* **Change both username and password:**
-  ```bash
-  node scripts/reset-admin.js --username <newUsername> --password <newPassword>
-  ```
-* **Complete Reset (Re-opens initial web setup):**
-  ```bash
-  node scripts/reset-admin.js --reset
-  ```
-* **Check admin status:**
-  ```bash
-  node scripts/reset-admin.js --status
-  ```
-
----
-
-## 📱 Mobile Web & Terminal Experience
-
-AyushServer runs as an offline-first, high-performance web service with full mobile browser support:
-
-### 1. Progressive Web App (PWA)
-* Includes `manifest.json` and `sw.js` (Service Worker).
-* Can be installed directly from Chrome / Firefox ("Install App" / "Add to Home screen") to run as a full-screen, frameless native web application on any smartphone, tablet, or PC.
-
-### 2. 🚀 1-Click Terminal Project Updater (`update ayushserver`)
-Any user or friend running an older version can update to the latest code, dependencies, and database migrations with a single shortcut command from anywhere in Termux:
+Quick CLI flags:
 ```bash
-update ayushserver
-# or from project folder:
-./update.sh
+node scripts/reset-admin.js --password <newPassword>
+node scripts/reset-admin.js --username <newUsername> --password <newPassword>
+node scripts/reset-admin.js --reset    # Re-opens initial web setup
+node scripts/reset-admin.js --status   # Check current admin status
 ```
 
 ---
 
-## 🏗️ Architecture & Technology Stack
-
-```text
-ayushserver/
-├── server.js               # Express app, RBAC auth middleware, SSE streaming, file explorer
-├── pdf-routes.js           # PDF processing router (qpdf, poppler, ghostscript)
-├── nodemon.json            # Development auto-reload configuration
-├── package.json            # Project manifest, dependencies & scripts
-├── setup.sh                # Automated alias and environment setup script
-├── start.sh                # Production launcher script
-├── database/
-│   ├── database.js         # SQLite manager (WAL mode, auth queries, prepared statements)
-│   └── migrations/
-│       ├── 001_initial_schema.js  # Jobs, logs, analytics, backups schema
-│       └── 002_auth_schema.js    # Users and auth_sessions schema
-├── scripts/
-│   └── reset-admin.js      # Terminal CLI tool for admin password reset & recovery
-├── services/
-│   ├── analytics-service.js# Metrics aggregation service
-│   ├── backup-manager.js   # Automated SQLite database backups
-│   ├── cleanup-manager.js  # Scheduled storage cleanup & retention policies
-│   ├── health-monitor.js   # System diagnostic monitor
-│   ├── job-manager.js      # SQLite job lifecycle coordinator
-│   ├── network-monitor.js  # Multi-interface detection (wlan0, ap0, ccmni)
-│   ├── path-safety.js      # Canonical path traversal & allowlist guards
-│   ├── queue-manager.js    # Centralized FFmpeg concurrency queue
-│   └── wake-lock.js        # Termux battery & CPU wake-lock manager
-├── public/                 # Vanilla JS / CSS dark-themed frontend studios
-│   ├── login.html          # Dynamic Admin Setup & Login / Guest portal
-│   ├── login.js            # Authentication UI handler & session initializer
-│   ├── auth.js             # Shared client guard (auto-logout, guest storage lock)
-│   ├── home.html           # Main studio navigation launchpad
-│   ├── media.html          # Video & audio processing interface
-│   ├── image.html          # Sharp-powered image manipulation studio
-│   ├── pdf.html            # Document manipulation studio
-│   ├── dashboard.html      # System health, analytics & queue monitor
-│   └── *.css, *.js         # Studio logic, stylesheets, and real-time SSE handlers
-├── docs/
-│   ├── openapi.yaml        # Complete OpenAPI 3.1 REST API specification
-│   └── SECURITY_REPORT.md  # Comprehensive security audit report
-└── tests/
-    ├── unit/               # Unit test suites (auth-security, network, queue, db, etc.)
-    └── integration/        # End-to-end API, server, and multi-GB media lifecycle tests
-```
-
----
-
-## 🚀 Getting Started
+## 🚀 3. Quick Setup in Termux (1-Command Install)
 
 ### Prerequisites
+Install **[Termux](https://termux.dev)** on your Android phone (F-Droid / GitHub release recommended).
 
-You need an Android device with [Termux](https://termux.dev) installed.
-
-### ⚡ 1-Command Fresh Install / Termux Recovery (Sabse Aasan Tarika)
-
-Agar aap bilkul naye Termux me install kar rahe hain (ya Termux delete/reset ho gaya hai), toh sirf yeh ek command run karein:
+### ⚡ 1-Command Automatic Setup (Recommended)
+Open Termux and paste this single line — it works for both **fresh installs** and **recovering after Termux reset**:
 
 ```bash
 pkg update -y && pkg install -y git && termux-setup-storage && git clone https://github.com/ayushyadav7172/ayushserver.git ~/ayushserver && cd ~/ayushserver && bash setup.sh && source ~/.bashrc
 ```
 
-Yeh command automatically `nodejs`, `ffmpeg`, `qpdf`, `poppler`, `cloudflared`, `npm install`, aur saare global shortcuts (`studio`, `cstart`/`cstop`, `update ayushserver`) set kar degi!
-Uske baad:
-- Local server start karne ke liye: `studio`
-- Temporary public link ke liye: `cstart`
+> [!IMPORTANT]
+> When Android asks for storage permission (`termux-setup-storage`), tap **Allow** so AyushServer can read and save files in `/sdcard`.
 
----
+**What `setup.sh` does automatically:**
+1. Installs any missing Termux packages (`nodejs`, `ffmpeg`, `qpdf`, `poppler`, `cloudflared`).
+2. Runs `npm install` to set up all Node.js libraries.
+3. Registers global shortcut commands (`studio`, `cstart`, `cstop`, `update ayushserver`) so you can run them from **any directory** in Termux.
 
-### Manual Step-by-Step Installation (Optional)
-
-### 1. Install System Dependencies
-
-Open Termux and run:
-
+### Manual Step-by-Step Setup (Optional)
 ```bash
 pkg update && pkg upgrade -y
-pkg install nodejs git ffmpeg qpdf ghostscript poppler -y
+pkg install nodejs git ffmpeg qpdf ghostscript poppler cloudflared -y
 termux-setup-storage
-```
 
-> [!IMPORTANT]
-> When prompted for storage permission (`termux-setup-storage`), tap **Allow** so the server can read and write to your phone storage (`/sdcard`).
-
-### 2. Clone and Install
-
-```bash
-cd ~
-git clone https://github.com/ayushyadav7172/ayushserver.git
+git clone https://github.com/ayushyadav7172/ayushserver.git ~/ayushserver
 cd ~/ayushserver
 npm install
-```
-
-### 3. Setup Quick Commands & Shortcuts (Recommended)
-
-Run the automated setup script to register the `studio` (start) and `update ayushserver` (update) shortcuts:
-
-```bash
-chmod +x setup.sh start.sh update.sh
+chmod +x setup.sh start.sh update.sh scripts/*.sh
 ./setup.sh
 source ~/.bashrc
 ```
 
-Now you can control AyushServer anytime from **any directory** in Termux:
+---
 
-| Shortcut Command | Action |
+## 🎮 4. Daily Commands & Shortcuts
+
+After running `setup.sh`, you can use these commands from anywhere in Termux:
+
+| Command | What It Does |
 | :--- | :--- |
-| `studio` | 🚀 Starts AyushServer immediately (auto-cleans port conflicts) |
-| `studio status` | ℹ️ Checks if Studio is running and displays active URLs |
-| `studio restart` | 🔄 Gracefully restarts AyushServer |
-| `studio stop` | 🛑 Stops running AyushServer |
-| `cloudstart` (or `cstart`) | 🌐 Generates live Cloudflare Quick Tunnel links for default ports (3000 & 5000) |
-| `cstart <port1> <port2>...` | 🌐 Generates live Cloudflare Quick Tunnel links for any custom ports (e.g. `cstart 3000 5000 8080`) |
-| `cloudstop` (or `cstop`) | 🛑 Stops all active Cloudflare Quick Tunnels |
-| `cstop <port>` | 🛑 Stops Cloudflare Quick Tunnel for a specific port |
-| `update ayushserver` | 🔄 Automatically pulls latest GitHub updates, installs dependencies & runs migrations |
+| `studio` | 🚀 Starts AyushServer on port `3000` (auto-cleans old port conflicts!) |
+| `studio status` | ℹ️ Checks if AyushServer is running and shows local URLs |
+| `studio restart` | 🔄 Cleanly stops and restarts AyushServer |
+| `studio stop` | 🛑 Stops AyushServer gracefully |
+| `cloudstart` *(or `cstart`)* | 🌐 Starts temporary Cloudflare Quick Tunnels for ports `3000` & `5000` |
+| `cstart 3000 5000 8080` | 🌐 Starts temporary Quick Tunnels for any custom list of ports |
+| `cloudstop` *(or `cstop`)* | 🛑 Stops all active Cloudflare Quick Tunnels |
+| `cstop 5000` | 🛑 Stops Quick Tunnel only for port `5000` |
+| `update ayushserver` | 🔄 Pulls latest updates from GitHub, updates packages & refreshes shortcuts |
 
 ---
 
-### 🌐 Cloudflare Quick Tunnels (Public Internet Sharing)
+## 🌐 5. How to Open & Share Online (Local, Wi-Fi & Cloudflare)
 
-Aap internet par kisi ke sath bhi apna Studio ya local server bina port-forwarding share kar sakte hain:
+### A. On Your Phone & Local Wi-Fi / Hotspot
+Start the server with `studio`, then open:
+
+| Page | URL (Same Phone) | URL (Other Device on Same Wi-Fi / Hotspot) |
+| :--- | :--- | :--- |
+| **Home Launchpad** | `http://localhost:3000/` | `http://<PHONE-IP>:3000/` |
+| **Media Studio** | `http://localhost:3000/media` | `http://<PHONE-IP>:3000/media` |
+| **Image Studio** | `http://localhost:3000/image` | `http://<PHONE-IP>:3000/image` |
+| **PDF Studio** | `http://localhost:3000/pdf` | `http://<PHONE-IP>:3000/pdf` |
+| **Admin Dashboard** | `http://localhost:3000/dashboard` | `http://<PHONE-IP>:3000/dashboard` |
+
+*(Your phone's exact Wi-Fi / Hotspot / Mobile IP is printed automatically in Termux when `studio` starts.)*
+
+---
+
+### B. Temporary Public Links (`cstart` / `cstop`)
+Want to share your server over the internet for quick testing without any account or domain?
 
 ```bash
-# 1. Default ports (3000 & 5000) ke liye public link banayein
+# Start temporary links for default ports (3000 & 5000)
 cstart
 
-# 2. Future me extra ports add karna ho (e.g. 8080, 8000, 4000)
+# Or specify custom ports anytime
 cstart 3000 5000 8080
 
-# 3. Sabhi quick tunnels band karein
+# Stop all temporary tunnels
 cstop
 ```
-*(Termux me `cloudflared` automatically `setup.sh` dwara install aur configure ho jata hai!)*
+- Generates temporary `https://*.trycloudflare.com` links.
+- Valid as long as Termux stays open and connected (new link generated on each restart).
 
 ---
 
-### 🔄 How to Update AyushServer (Latest Version Kaise Lein)
+### C. Permanent Custom Domain with Multiple Ports (`cloudflared-android` APK)
+If you own a domain on Cloudflare and want a **permanent URL** (for example `https://yourdomain.com`) that runs reliably in the background via the Android **`cloudflared-android`** app:
 
-Jab bhi GitHub par naya update push kiya jaye, aap ya aapka koi bhi dost apne Termux me kisi bhi folder se sirf ye ek command chala kar latest version le sakta hai:
+#### Step 1: Create Tunnel & Routes in Cloudflare Zero Trust
+1. Open [Cloudflare Zero Trust](https://one.dash.cloudflare.com/) → **Networks** → **Connectors** → **Cloudflare Tunnel** → **Create a tunnel** (`Cloudflared`).
+2. Copy the **Tunnel Token** (`eyJhIjoi...`) and paste it into the **`cloudflared-android`** app on your phone, then tap **Connect**.
+3. Under **Published application routes**, add your localhost ports (one route per port):
 
+| Route | Subdomain | Domain | Service Type | Service URL | Result |
+| :--- | :---: | :--- | :---: | :--- | :--- |
+| **Port 3000 (AyushServer)** | *(blank)* | `yourdomain.com` | `HTTP` | `http://127.0.0.1:3000` | `https://yourdomain.com` |
+| **Port 5000 (Simple Server)** | `app` | `yourdomain.com` | `HTTP` | `http://127.0.0.1:5000` | `https://app.yourdomain.com` |
+
+> [!TIP]
+> **Two Important Rules for Android/Termux:**
+> 1. Always use **`http://127.0.0.1:<port>`** (not `localhost:<port>`) as the Service URL in Cloudflare Dashboard.
+> 2. Keep subdomains **1 level deep** (e.g., `app.yourdomain.com`). Double subdomains like `a.b.yourdomain.com` are not covered by Cloudflare's Free SSL certificate.
+
+#### Step 2: Allow Your Custom Domain for CORS (`.env`)
+Create `~/ayushserver/.env` (this file is gitignored and never pushed to GitHub) so login, uploads, and API calls work on your custom domain:
+
+```bash
+cat << 'EOF' > ~/ayushserver/.env
+ALLOWED_TUNNEL_HOSTS="yourdomain.com,trycloudflare.com"
+# Optional overrides for the Home Page Port 5000 card:
+# SIMPLE_SERVER_SUBDOMAIN="app"
+# SIMPLE_SERVER_URL="https://app.yourdomain.com"
+EOF
+
+studio restart
+```
+
+#### Step 3: Install as a Mobile App (PWA)
+Open your server URL in Chrome on Android and tap **"Install App"** / **"Add to Home Screen"** — AyushServer includes `manifest.json` and `sw.js` to behave like a native full-screen app!
+
+---
+
+## 🧩 6. How to Add More Port Cards to the Home Page in the Future
+
+Want to add another local app/port (e.g. port `8080` or `4000`) as a new card on the Home Page (`public/home.html`) with live status checking and automatic Cloudflare subdomain switching?
+
+Simply copy and fill out this 4-line request template:
+
+```text
+Home page par ek naya card add karo:
+- Naam: [App ka naam, jaise: Notes App / File Manager]
+- Port: [Local port, jaise: 8080]
+- Subdomain: [Cloudflare subdomain, jaise: notes (notes.yourdomain.com)]
+- Access: [Guest aur Admin dono ko dikhe / Sirf Admin ko]
+```
+
+And remember to add the matching route (`notes.yourdomain.com` → `http://127.0.0.1:8080`) in your Cloudflare Tunnel's **Published application routes**!
+
+---
+
+## 🔄 7. Updating & Running Manually
+
+### 1-Click Update from GitHub
 ```bash
 update ayushserver
 ```
+*(Or inside `~/ayushserver`: `./update.sh`)* — pulls `origin/main`, updates `npm` dependencies, checks SQLite DB integrity, and refreshes shortcuts without deleting your admin account or backups.
 
-*Ya manually project folder me jakar:*
+### Manual Run Modes
 ```bash
-cd ~/ayushserver
-./update.sh
+npm start      # Production mode (node server.js)
+npm run dev    # Development mode with nodemon hot-reload
 ```
 
-**Yeh command automatically kya karta hai:**
-1. 📥 GitHub (`main` branch) se latest code fetch aur pull karta hai.
-2. 📦 Zaruri npm packages aur dependencies ko install/update karta hai.
-3. 🛡️ SQLite database migrations verify karta hai (purana admin login ya data delete nahi hota).
-4. ⚙️ Execution permissions aur global shortcuts refresh kar deta hai.
-
 ---
 
-## 💻 Running the Server
+## 🏗️ 8. Project Architecture & File Structure
 
-### Normal Production Mode
-```bash
-npm start
-```
-*Or using the launcher script:*
-```bash
-./start.sh
-```
-
-### Development Mode (Hot Reload)
-Automatically reloads the server when code files are modified:
-```bash
-npm run dev
-```
-
-### Accessing the Web Studio
-Once started, open your web browser (Chrome, Firefox, Kiwi) on your phone or any device connected to the same Wi-Fi network:
-
-| Destination | Local URL | Access Level | Description |
-| :--- | :--- | :---: | :--- |
-| **Login / Setup** | `http://localhost:3000/login` | Public | Initial admin creation or sign-in / Guest choice |
-| **Home Portal** | `http://localhost:3000/` | Auth Required | Central launchpad with studio navigation |
-| **Media Studio** | `http://localhost:3000/media` | Auth Required | Video/Audio converters, extractors, and trimmers |
-| **Image Studio** | `http://localhost:3000/image` | Auth Required | Sharp-powered format conversion & optimization |
-| **PDF Studio** | `http://localhost:3000/pdf` | Auth Required | PDF merging, splitting, and compression |
-| **Dashboard** | `http://localhost:3000/dashboard` | 🛡️ **Admin Only** | Live CPU/RAM charts, queue control, and logs |
-
-> [!TIP]
-> To access the server from a computer or tablet on the same Wi-Fi, replace `localhost` with your phone's Wi-Fi IP address (displayed in the Termux console upon server start, e.g. `http://192.168.1.15:3000`).
-
----
-
-## 🧪 Testing & Quality Assurance
-
-AyushServer includes a comprehensive test suite written with the native Node.js test runner (`node:test`):
-
-```bash
-# Run all unit, security, and integration tests (103 tests)
-npm test
-
-# Run all test suites including heavy integration
-npm run test:all
-
-# Run 3GB large-file streaming pipeline verification
-npm run test:3gb
+```text
+ayushserver/
+├── server.js                    # Express server, RBAC auth, Media/Image APIs, SSE progress
+├── pdf-routes.js                # PDF processing router (qpdf, poppler, ghostscript, pdf-lib)
+├── wake-lock.js                 # On-demand Termux CPU wake-lock manager
+├── package.json                 # Dependencies and npm scripts
+├── setup.sh                     # Automated Termux package installer & global shortcut setup
+├── start.sh                     # Server launcher (auto-loads .env, resolves EADDRINUSE conflicts)
+├── update.sh                    # 1-click GitHub updater
+├── database/
+│   ├── database.js              # SQLite manager (WAL mode, auth sessions, prepared statements)
+│   └── migrations/
+│       ├── 001_initial_schema.js# Jobs, logs, analytics, backups schema
+│       └── 002_auth_schema.js   # Users and auth_sessions schema
+├── services/
+│   ├── analytics-service.js     # Live dashboard metrics & system warnings
+│   ├── backup-manager.js        # Atomic SQLite backups with SHA-256 verification
+│   ├── cleanup-manager.js       # Auto-cleanup of expired uploads/processed files (30m default)
+│   ├── health-monitor.js        # Memory, disk, FFmpeg & DB readiness probes
+│   ├── job-manager.js           # Job history, ETA & interruption recovery
+│   └── queue-manager.js         # FFmpeg concurrency queue (default: 1 active, 50 max queued)
+├── scripts/
+│   ├── cloudstart.sh            # Multi-port Cloudflare Quick Tunnel launcher (cstart)
+│   ├── cloudstop.sh             # Cloudflare Quick Tunnel stopper (cstop)
+│   └── reset-admin.js           # Terminal CLI tool for admin password recovery
+├── public/                      # Self-contained dark/light frontend (zero external CDNs)
+│   ├── home.html                # Studio launchpad + dynamic Simple HTTP Server (:5000) card
+│   ├── login.html / login.js    # Initial admin setup, sign-in & guest portal
+│   ├── auth.js                  # Client-side session & guest UI guard
+│   ├── media.html / app.js      # Media Studio UI & SSE client
+│   ├── image.html / image.js    # Image Studio UI
+│   ├── pdf.html / pdf.js        # PDF Studio UI
+│   ├── dashboard.html / .js     # Admin monitoring dashboard
+│   └── manifest.json / sw.js    # PWA manifest & network-first service worker
+├── docs/
+│   ├── openapi.yaml             # OpenAPI 3.1 REST API specification
+│   ├── API.md                   # Endpoint documentation
+│   ├── BACKUP_RESTORE.md        # Backup & recovery notes
+│   └── SECURITY_REPORT.md       # Security audit report
+└── tests/
+    ├── unit/                    # Unit tests (auth, CORS, queue, DB, PDF, security)
+    └── integration/             # End-to-end API, job lifecycle & 3GB upload streaming tests
 ```
 
-All 103 tests run and pass without external mock frameworks:
-* ✅ Direct WebRTC P2P signaling, room discovery & SSE relay
-* ✅ Offline Vault upload, PIN verification, download streaming & auto-destruct
-* ✅ Authentication, Scrypt hashing, and session expiration
-* ✅ Guest bypass attacks (phone storage, custom commands, streaming) blocked (403)
-* ✅ Initial admin setup closure & privilege escalation blocked
-* ✅ Server & Health API probes
-* ✅ Concurrency queue limits & priority scheduling
-* ✅ Path traversal and double-encoding security checks
-* ✅ SQLite migrations and WAL persistence
-* ✅ Cellular (ccmni) CGNAT and Hotspot (ap0) CORS compatibility
-* ✅ Centralized cleanup manager and storage audits
+---
+
+## 🧪 9. API Reference & Testing
+
+### Key API Endpoints
+Full REST specification is in [`docs/openapi.yaml`](docs/openapi.yaml) and [`docs/API.md`](docs/API.md).
+- **Auth:** `GET /api/auth/status`, `POST /api/auth/register-admin`, `POST /api/auth/login`, `POST /api/auth/guest`, `POST /api/auth/logout`
+- **Health & Status:** `GET /api/health`, `GET /api/health/live`, `GET /api/health/ready`, `GET /api/simpleserver-status`
+- **Queue & Analytics:** `GET /api/queue/status`, `POST /api/queue/concurrency`, `GET /api/analytics/stats`
+- **Storage & Jobs:** `GET /api/browse`, `POST /api/process-direct`, `POST /api/cancel-job`
+
+### Running Tests
+Built with Node's native test runner (`node:test`):
+```bash
+npm test           # Run all 95 unit & integration tests (15 suites)
+npm run test:all   # Run all unit + integration suites
+npm run test:3gb   # Verify 3GB large-file streaming pipeline
+```
 
 ---
 
-## 🔒 Security & Privacy
+## 🔒 10. Security, Battery & Real-World Limits
 
-* **Zero Plaintext Credentials:** Passwords are salted with 16 cryptographically random bytes and hashed using `crypto.scryptSync`.
-* **Database Isolation:** Database files (`database/*.db*`) are excluded in `.gitignore` and never committed or pushed to Git repositories.
-* **Storage Allowlist & Confinement:** File operations are strictly bound to `/sdcard`, `/storage`, and the Termux home directory. System root `/` access is completely blocked.
-* **Multi-Iteration Path Guard:** Traversal attempts (`../`, `%252e%252e`, null bytes, symlink loops) are strictly canonicalized and rejected with HTTP 403.
-* **Full Security Verification:** See [tests/unit/auth-security.test.js](tests/unit/auth-security.test.js) for automated bypass test cases.
-
----
-
-## 📖 API Documentation
-
-Complete REST API documentation is available via OpenAPI 3.1:
-* **OpenAPI File:** [`docs/openapi.yaml`](docs/openapi.yaml)
-* **Authentication Endpoints:**
-  * `GET /api/auth/status` — Current session status, role, and expiration timestamp.
-  * `POST /api/auth/register-admin` — Initial admin registration (locked once configured).
-  * `POST /api/auth/login` — Administrator credential authentication.
-  * `POST /api/auth/guest` — Start temporary guest session (local storage locked).
-  * `POST /api/auth/logout` — Terminate session and invalidate token.
-* **Core Endpoints:**
-  * `GET /api/health` — Full system status (Memory, FFmpeg, SQLite, Queue, Storage).
-  * `GET /api/analytics/stats` — Real-time performance metrics.
-  * `GET /api/queue/status` — Active and waiting job queue status.
-  * `POST /api/queue/concurrency` — Adjust maximum concurrent FFmpeg workers (Admin only).
-  * `GET /api/browse?dir=/sdcard` — Safe phone storage directory explorer (Admin only).
-  * `POST /api/process-direct` — Submit video/audio processing jobs.
-  * `POST /api/cancel-job` — Gracefully stop active or queued tasks.
+- **Zero Secrets in Git:** `.env`, `tunnel.token`, `database/*.db*`, `backups/*.db*`, and `logs/` are excluded in `.gitignore`.
+- **Password & Path Protection:** Passwords use `crypto.scryptSync` with 16-byte random salts. File browsing is strictly confined to `/sdcard`, `/storage`, and Termux `$HOME` (system paths like `/etc` are rejected with `403`).
+- **Cloudflare Free Plan Limits:**
+  - **Bandwidth & Requests:** Unmetered for normal web/personal use on Named Tunnels (Quick Tunnels allow up to 200 concurrent requests).
+  - **Single File Upload Limit:** Cloudflare Free Plan caps single HTTP uploads at **100 MB** (`413 Payload Too Large`). For files larger than 100 MB, use your local Wi-Fi / Hotspot URL (`http://<PHONE-IP>:3000`).
+  - **India Routing Note:** Some Indian ISPs (Jio/Airtel) may route Cloudflare Free traffic through Singapore (`SIN`) or Mumbai/Chennai (`BOM`/`MAA`) automatically via Anycast.
+- **Phone Battery & Background Stability:**
+  - `WakeLockManager` (`wake-lock.js`) acquires CPU wake-lock **only while heavy FFmpeg/Image/PDF tasks are running** and releases it immediately afterward.
+  - Adding extra routes in Cloudflare Dashboard uses **zero extra battery** — only keep unused local server apps (like Port 5000) turned off when not needed.
+  - Set Termux battery optimization to **Unrestricted** in Android settings to prevent background kills.
 
 ---
 
-## 📄 License
+## 📄 11. License & Credits
 
-This project is open-source software licensed under the [MIT License](LICENSE).
+Licensed under the **[MIT License](LICENSE)**.
 
----
-
-## 🙏 Acknowledgements & Credits
-
-This project is built upon and makes use of the following open-source tools and libraries:
-
-* **[FFmpeg](https://ffmpeg.org/)** — Industry standard multimedia framework for video and audio transcoding, filtering, and stream extraction.
-* **[Sharp](https://sharp.pixelplumbing.com/)** — High-performance Node.js image processing library powered by libvips.
-* **[PDF-lib](https://pdf-lib.js.org/)** — JavaScript library for PDF document generation and modification.
-* **[QPDF](https://qpdf.sourceforge.io/) & [Poppler](https://poppler.freedesktop.org/)** — Robust CLI utilities for PDF manipulation and rendering.
-* **[Termux](https://termux.dev/)** — Powerful Android terminal emulation and Linux environment.
+Built with open-source tools: **[FFmpeg](https://ffmpeg.org/)** • **[Sharp](https://sharp.pixelplumbing.com/)** • **[PDF-lib](https://pdf-lib.js.org/)** • **[QPDF](https://qpdf.sourceforge.io/)** • **[Poppler](https://poppler.freedesktop.org/)** • **[Cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)** • **[Termux](https://termux.dev/)**
