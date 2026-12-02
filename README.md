@@ -236,11 +236,10 @@ Agar aap bilkul naye Termux me install kar rahe hain (ya Termux delete/reset ho 
 pkg update -y && pkg install -y git && termux-setup-storage && git clone https://github.com/ayushyadav7172/ayushserver.git ~/ayushserver && cd ~/ayushserver && bash setup.sh && source ~/.bashrc
 ```
 
-Yeh command automatically `nodejs`, `ffmpeg`, `qpdf`, `poppler`, `cloudflared`, `npm install`, aur saare global shortcuts (`studio`, `cstart`/`cstop`, `nstart`/`nstop`, `update ayushserver`) set kar degi!
+Yeh command automatically `nodejs`, `ffmpeg`, `qpdf`, `poppler`, `cloudflared`, `npm install`, aur saare global shortcuts (`studio`, `cstart`/`cstop`, `update ayushserver`) set kar degi!
 Uske baad:
 - Local server start karne ke liye: `studio`
 - Temporary public link ke liye: `cstart`
-- Permanent custom domain (Named Tunnel) ke liye: `nstart` *(sirf apna Cloudflare token aur domain paste karein)*
 
 ---
 
@@ -290,18 +289,14 @@ Now you can control AyushServer anytime from **any directory** in Termux:
 | `cstart <port1> <port2>...` | 🌐 Generates live Cloudflare Quick Tunnel links for any custom ports (e.g. `cstart 3000 5000 8080`) |
 | `cloudstop` (or `cstop`) | 🛑 Stops all active Cloudflare Quick Tunnels |
 | `cstop <port>` | 🛑 Stops Cloudflare Quick Tunnel for a specific port |
-| `namestart` (or `nstart`) | 🏠 Starts Cloudflare Named Tunnel on your custom domain (with first-time setup wizard) |
-| `nstart setup \| status \| logs` | ⚙️ Reconfigure token/domain, check connection status, or view logs |
-| `namestop` (or `nstop`) | 🛑 Stops active Cloudflare Named Tunnel (keeps Quick Tunnels untouched) |
 | `update ayushserver` | 🔄 Automatically pulls latest GitHub updates, installs dependencies & runs migrations |
 
 ---
 
-### 🌐 Cloudflare Tunnels (Quick Links & Permanent Custom Domain)
+### 🌐 Cloudflare Quick Tunnels (Public Internet Sharing)
 
-Aap internet par kisi ke sath bhi apna Studio ya local server bina port-forwarding share kar sakte hain. Quick Tunnel aur Named Tunnel dono **ek sath alag-alag** chal sakte hain:
+Aap internet par kisi ke sath bhi apna Studio ya local server bina port-forwarding share kar sakte hain:
 
-#### A. Quick Tunnels (Temporary `*.trycloudflare.com` Links)
 ```bash
 # 1. Default ports (3000 & 5000) ke liye public link banayein
 cstart
@@ -312,64 +307,7 @@ cstart 3000 5000 8080
 # 3. Sabhi quick tunnels band karein
 cstop
 ```
-
-#### B. Named Tunnel (Permanent Custom Domain — e.g. `ayushserver.dpdns.org`)
-
-**Commands:**
-```bash
-# 1. Start karein (pehle run par token aur domain automatically poochega)
-nstart
-
-# 2. Status ya logs check karein
-nstart status
-nstart logs
-
-# 3. Token ya domain dubara set karne ke liye
-nstart setup
-
-# 4. Sirf Named Tunnel band karne ke liye
-nstop
-```
-
-**GitHub se clone karne ke baad jab aapke paas Tunnel Token ho, toh bas itna dalna hoga:**
-
-**Step 1: GitHub se Setup (1 Command)**
-```bash
-pkg update -y && pkg install -y git && termux-setup-storage && git clone https://github.com/ayushyadav7172/ayushserver.git ~/ayushserver && cd ~/ayushserver && bash setup.sh && source ~/.bashrc
-```
-
-**Step 2: Token & Domain Dalna (2 Aasan Tarike)**
-
-**Tarika 1 — Interactive (`nstart` chalayein):**
-```bash
-nstart
-```
-Script khud 2 cheezein poochegi, wahan yeh dalein:
-1. **`🔑 Cloudflare Tunnel Token paste karein:`**
-   Apna token paste karein (ya poori command `cloudflared tunnel run --token <APNA_TOKEN>` — script token khud nikaal leti hai).
-2. **`🌐 Apna Custom Domain likhein:`**
-   ```text
-   ayushserver.dpdns.org
-   ```
-*(Bas Enter dabate hi `tunnel.token` aur `.env` khud ban jayengi aur server + tunnel live ho jayega!)*
-
-**Tarika 2 — Direct File Setup (Bina Prompt ke):**
-```bash
-echo '<APNA_TUNNEL_TOKEN>' > ~/ayushserver/tunnel.token
-chmod 600 ~/ayushserver/tunnel.token
-
-cat << 'EOF' > ~/ayushserver/.env
-NAMED_TUNNEL_DOMAIN="ayushserver.dpdns.org"
-ALLOWED_TUNNEL_HOSTS="ayushserver.dpdns.org,trycloudflare.com"
-EOF
-
-nstart
-```
-
-**Yaad Rakhne Wali Baat:**
-- Cloudflare Dashboard (**Networks → Connectors → Published application routes**) me aapke tunnel ka route URL **`http://127.0.0.1:3000`** pehle se save rehta hai, usse dubara set karne ki zaroorat nahi padegi (`localhost:3000` ki jagah `127.0.0.1:3000` Termux/Android par bina error chalta hai).
-- `tunnel.token` aur `.env` GitHub par push nahi hoti (security ke liye `.gitignore` me hain), isliye aap apna token phone Notes ya `/sdcard/` me save rakh sakte hain.
-- Termux me `cloudflared` automatically `setup.sh` dwara install aur configure ho jata hai.
+*(Termux me `cloudflared` automatically `setup.sh` dwara install aur configure ho jata hai!)*
 
 ---
 

@@ -69,7 +69,7 @@ for p in "${PORTS[@]}"; do
     fi
 done
 
-# 4. Stop existing quick tunnels to avoid conflicts (keeps named tunnels running)
+# 4. Stop existing quick tunnels to avoid conflicts
 pkill -f "cloudflared tunnel --url http://127.0.0.1:" > /dev/null 2>&1 || true
 sleep 1
 
