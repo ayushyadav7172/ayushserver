@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'ayushserver-v2';
+const CACHE_NAME = 'ayushserver-v3';
 const STATIC_ASSETS = [
   '/style.css',
   '/manifest.json',
@@ -48,20 +48,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate ONLY for static assets (icons, css, manifest)
+  // Network-first for static assets (css, js, icons, manifest) so updates apply immediately
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
-        }
-        return networkResponse;
-      }).catch(() => cachedResponse);
-
-      return cachedResponse || fetchPromise;
-    })
+    fetch(event.request).then((networkResponse) => {
+      if (networkResponse && networkResponse.status === 200) {
+        const responseToCache = networkResponse.clone();
+        caches.open(CACHE_NAME).then((cache) => {
+          cache.put(event.request, responseToCache);
+        });
+      }
+      return networkResponse;
+    }).catch(() => caches.match(event.request))
   );
 });
