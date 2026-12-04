@@ -251,4 +251,34 @@ describe('API Integration: Server, Health, Analytics, Queue & Storage', () => {
     const pdfCss = await pdfCssRes.text();
     assert.ok(pdfCss.includes('.pdf-explorer-foot-actions'));
   });
+
+  test('GET /api/auth/status disables caching and restores session cookie via X-Auth-Token fallback', async () => {
+    const guestRes = await apiPost('/api/auth/guest');
+    assert.equal(guestRes.status, 200);
+    assert.ok(guestRes.data.token);
+
+    try {
+      // Simulate browser reopen where cookie was cleared but localStorage X-Auth-Token survived
+      const statusRes = await fetch(`${baseUrl}/api/auth/status`, {
+        headers: {
+          'X-Auth-Token': guestRes.data.token,
+          'Connection': 'close'
+        }
+      });
+      assert.equal(statusRes.status, 200);
+      assert.ok(String(statusRes.headers.get('cache-control')).includes('no-store'));
+      assert.equal(statusRes.headers.get('cloudflare-cdn-cache-control'), 'no-store');
+      const setCookie = statusRes.headers.get('set-cookie') || '';
+      assert.ok(setCookie.includes(`ayush_auth_token=${guestRes.data.token}`));
+
+      const statusData = await statusRes.json();
+      assert.equal(statusData.authenticated, true);
+      assert.equal(statusData.user.role, 'guest');
+    } finally {
+      await fetch(`${baseUrl}/api/auth/logout`, {
+        method: 'POST',
+        headers: { 'X-Auth-Token': guestRes.data.token, 'Connection': 'close' }
+      });
+    }
+  });
 });

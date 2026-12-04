@@ -92,6 +92,21 @@
   document.head.appendChild(style);
 
   let logoutTimer = null;
+  const TOKEN_STORAGE_KEY = 'ayush_session_token';
+
+  function getStoredAuthToken() {
+    try {
+      return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function clearStoredAuthToken() {
+    try {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch (e) {}
+  }
 
   function scheduleAutoLogout(expiresAt) {
     if (logoutTimer) clearTimeout(logoutTimer);
@@ -100,17 +115,58 @@
     const remainingMs = Math.max(0, expiresAt - Date.now());
     console.log(`[Auth] Session expires in ${Math.round(remainingMs / 1000)}s`);
 
-    logoutTimer = setTimeout(() => {
+    logoutTimer = setTimeout(async () => {
+      // Re-check backend before logging out (handles sliding sessions and mobile sleep/resume)
+      try {
+        const headers = {};
+        const storedToken = getStoredAuthToken();
+        if (storedToken) headers['X-Auth-Token'] = storedToken;
+        const checkRes = await originalFetch(`/api/auth/status?t=${Date.now()}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers
+        });
+        const checkData = await checkRes.json().catch(() => ({}));
+        if (checkData.authenticated && checkData.expiresAt) {
+          window.authExpiresAt = checkData.expiresAt;
+          scheduleAutoLogout(checkData.expiresAt);
+          return;
+        }
+      } catch (e) {}
+
+      clearStoredAuthToken();
       alert('Your session has expired after 1 hour of inactivity. Please log in again.');
       window.location.href = '/login?expired=1';
     }, remainingMs);
   }
 
-  // Intercept global fetch for 401 Unauthorized responses
+  // Intercept global fetch for fallback session header & 401 Unauthorized responses
   const originalFetch = window.fetch;
   window.fetch = async function (...args) {
+    let [resource, init] = args;
+    const urlStr = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
+    const isSameOrigin = !urlStr || urlStr.startsWith('/') || urlStr.startsWith(window.location.origin);
+    const storedToken = getStoredAuthToken();
+
+    if (storedToken && isSameOrigin) {
+      init = init ? { ...init } : {};
+      if (!init.credentials) init.credentials = 'same-origin';
+      if (init.headers instanceof Headers) {
+        if (!init.headers.has('X-Auth-Token') && !init.headers.has('Authorization')) {
+          init.headers.set('X-Auth-Token', storedToken);
+        }
+      } else {
+        init.headers = { ...(init.headers || {}) };
+        if (!init.headers['X-Auth-Token'] && !init.headers['x-auth-token'] && !init.headers['Authorization']) {
+          init.headers['X-Auth-Token'] = storedToken;
+        }
+      }
+      args = [resource, init];
+    }
+
     const response = await originalFetch.apply(this, args);
     if (response.status === 401 && !window.location.pathname.startsWith('/login')) {
+      clearStoredAuthToken();
       console.warn('[Auth] Received 401 Unauthorized from backend. Redirecting to login.');
       window.location.href = '/login?expired=1';
     }
@@ -118,9 +174,13 @@
   };
 
   async function performLogout() {
+    const storedToken = getStoredAuthToken();
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      const headers = {};
+      if (storedToken) headers['X-Auth-Token'] = storedToken;
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers });
     } catch (e) {}
+    clearStoredAuthToken();
     window.location.href = '/login?logout=1';
   }
 
@@ -273,11 +333,20 @@
     }
 
     try {
-      const res = await fetch('/api/auth/status', { credentials: 'same-origin' });
+      const headers = {};
+      const storedToken = getStoredAuthToken();
+      if (storedToken) headers['X-Auth-Token'] = storedToken;
+
+      const res = await fetch(`/api/auth/status?t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers
+      });
       const data = await res.json().catch(() => ({}));
 
       // If server has no admin yet, redirect to login page for first-time registration
       if (!data.hasAdmin) {
+        clearStoredAuthToken();
         sessionStorage.setItem('redirectAfterLogin', window.location.pathname + window.location.search);
         window.location.replace('/login');
         return;
@@ -285,6 +354,7 @@
 
       // If not authenticated (neither admin nor guest)
       if (!data.authenticated) {
+        clearStoredAuthToken();
         sessionStorage.setItem('redirectAfterLogin', window.location.pathname + window.location.search);
         window.location.replace('/login');
         return;
@@ -324,6 +394,33 @@
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     });
   }
+
+  // Re-sync session when returning to a closed/backgrounded tab on mobile
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && !window.location.pathname.startsWith('/login')) {
+      initAuthGuard();
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !window.location.pathname.startsWith('/login')) {
+      const storedToken = getStoredAuthToken();
+      const headers = storedToken ? { 'X-Auth-Token': storedToken } : {};
+      originalFetch(`/api/auth/status?t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers
+      })
+        .then(r => r.json().catch(() => null))
+        .then(data => {
+          if (data && data.authenticated && data.expiresAt) {
+            window.authExpiresAt = data.expiresAt;
+            scheduleAutoLogout(data.expiresAt);
+          }
+        })
+        .catch(() => {});
+    }
+  });
 
   // Run on DOM ready
   if (document.readyState === 'loading') {

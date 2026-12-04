@@ -348,6 +348,16 @@ function extractAuthToken(req) {
   return null;
 }
 
+function setAuthCookie(res, token) {
+  if (!res || typeof res.cookie !== 'function' || !token) return;
+  res.cookie(AUTH_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    maxAge: AUTH_SESSION_MAX_AGE_MS,
+    path: '/'
+  });
+}
+
 function authMiddleware(req, res, next) {
   const token = extractAuthToken(req);
   if (token) {
@@ -359,8 +369,11 @@ function authMiddleware(req, res, next) {
         username: session.username,
         role: session.role
       };
-      // Touch session to slide 1-hour inactivity expiration window
+      // Touch session to slide 1-hour inactivity expiration window in SQLite and browser cookie
       databaseManager.touchAuthSession(token, AUTH_SESSION_MAX_AGE_MS);
+      if (req.path === '/api/auth/status' || !req.cookies || !req.cookies[AUTH_COOKIE_NAME]) {
+        setAuthCookie(res, token);
+      }
     }
   }
   next();
@@ -3640,6 +3653,10 @@ app.use('/api/image', imageRouter);
 // GET /api/auth/status
 app.get('/api/auth/status', (req, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
     const hasAdmin = databaseManager.hasAnyAdmin();
     const authenticated = Boolean(req.user);
     res.json({
@@ -3696,12 +3713,7 @@ app.post('/api/auth/register-admin', (req, res) => {
       maxAgeMs: AUTH_SESSION_MAX_AGE_MS
     });
 
-    res.cookie(AUTH_COOKIE_NAME, session.token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      maxAge: AUTH_SESSION_MAX_AGE_MS,
-      path: '/'
-    });
+    setAuthCookie(res, session.token);
 
     res.status(201).json({
       success: true,
@@ -3750,12 +3762,7 @@ app.post('/api/auth/login', (req, res) => {
       maxAgeMs: AUTH_SESSION_MAX_AGE_MS
     });
 
-    res.cookie(AUTH_COOKIE_NAME, session.token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      maxAge: AUTH_SESSION_MAX_AGE_MS,
-      path: '/'
-    });
+    setAuthCookie(res, session.token);
 
     res.json({
       success: true,
@@ -3780,12 +3787,7 @@ app.post('/api/auth/guest', (req, res) => {
       maxAgeMs: AUTH_SESSION_MAX_AGE_MS
     });
 
-    res.cookie(AUTH_COOKIE_NAME, session.token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      maxAge: AUTH_SESSION_MAX_AGE_MS,
-      path: '/'
-    });
+    setAuthCookie(res, session.token);
 
     res.json({
       success: true,

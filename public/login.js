@@ -61,8 +61,18 @@
   async function checkAuthStatus() {
     try {
       handleUrlParams();
-      const res = await fetch('/api/auth/status', { credentials: 'same-origin' });
+      let storedToken = '';
+      try { storedToken = localStorage.getItem('ayush_session_token') || ''; } catch (e) {}
+      const headers = storedToken ? { 'X-Auth-Token': storedToken } : {};
+      const res = await fetch(`/api/auth/status?t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers
+      });
       const data = await res.json().catch(() => ({}));
+      if (!data.authenticated) {
+        try { localStorage.removeItem('ayush_session_token'); } catch (e) {}
+      }
 
       loadingSection.style.display = 'none';
 
@@ -137,6 +147,9 @@
           throw new Error(data.error || 'Failed to create admin account.');
         }
 
+        if (data.token) {
+          try { localStorage.setItem('ayush_session_token', data.token); } catch (e) {}
+        }
         showAlert('Admin account created! Logging you in…', 'success');
         setTimeout(() => {
           window.location.replace(getRedirectUrl());
@@ -179,6 +192,9 @@
           throw new Error(data.error || 'Invalid credentials.');
         }
 
+        if (data.token) {
+          try { localStorage.setItem('ayush_session_token', data.token); } catch (e) {}
+        }
         showAlert('Login successful! Redirecting…', 'success');
         setTimeout(() => {
           window.location.replace(getRedirectUrl());
@@ -210,6 +226,9 @@
         throw new Error(data.error || 'Failed to start guest session.');
       }
 
+      if (data.token) {
+        try { localStorage.setItem('ayush_session_token', data.token); } catch (e) {}
+      }
       showAlert('Guest session started. Redirecting…', 'info');
       setTimeout(() => {
         window.location.replace(getRedirectUrl());

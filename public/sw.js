@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'ayushserver-v4';
+const CACHE_NAME = 'ayushserver-v5';
 const STATIC_ASSETS = [
   '/style.css',
   '/manifest.json',
