@@ -6,6 +6,7 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const { app, databaseManager, cleanupManager, backupManager, queueManager } = require('../../server');
+const { trackGuestFile, registerGuestAbortHandler, clearTrackedGuestFiles } = require('../../utils/guestLimits');
 
 describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
   let server;
@@ -267,6 +268,131 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
       queueManager.setConcurrency(prevQueueConc);
       databaseManager.setSetting('allow_guest', null);
       databaseManager.setSetting('guest_max_concurrent_jobs', null);
+    }
+  });
+
+  test('force-logout-guests revokes all guests, stops guest jobs, and auto-cleans guest files while preserving admin data', async () => {
+    const prevQueueConc = queueManager.getConcurrency();
+    const adminUploadFile = path.join(__dirname, '..', '..', 'uploads', `admin_keep_${Date.now()}.txt`);
+    const guestProcessedFile = path.join(__dirname, '..', '..', 'processed', `guest_out_${Date.now()}.txt`);
+    const adminJobId = `admin_keep_job_${Date.now()}`;
+    const guestJobId = `guest_stop_job_${Date.now()}`;
+
+    try {
+      queueManager.setConcurrency(2);
+      fs.writeFileSync(adminUploadFile, Buffer.from('admin-important-file'));
+      fs.writeFileSync(guestProcessedFile, Buffer.from('guest-processed-output'));
+
+      // Ensure guest login is enabled
+      databaseManager.setSetting('allow_guest', true);
+      databaseManager.setSetting('guest_max_upload_mb', null);
+
+      // Log in two guests
+      const g1Res = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
+      const g2Res = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
+      assert.equal(g1Res.status, 200);
+      assert.equal(g2Res.status, 200);
+      const g1 = await g1Res.json();
+      const g2 = await g2Res.json();
+      const g1Cookie = `ayush_auth_token=${g1.token}`;
+      const g2Cookie = `ayush_auth_token=${g2.token}`;
+
+      // Non-admin guest cannot call force-logout-guests
+      const denied = await fetch(`${baseUrl}/api/analytics/force-logout-guests`, {
+        method: 'POST',
+        headers: { 'Cookie': g1Cookie, 'Connection': 'close' }
+      });
+      assert.equal(denied.status, 403);
+
+      // Guest 1 uploads a file into uploads/
+      const fd = new FormData();
+      fd.append('file', new Blob([Buffer.from('guest-uploaded-payload-data')], { type: 'text/plain' }), 'guest_secret.txt');
+      const upRes = await fetch(`${baseUrl}/api/upload`, {
+        method: 'POST',
+        headers: { 'Cookie': g1Cookie, 'Connection': 'close' },
+        body: fd
+      });
+      assert.equal(upRes.status, 200);
+      const upData = await upRes.json();
+      const guestUploadPath = upData.file.path;
+      assert.ok(fs.existsSync(guestUploadPath));
+
+      // Simulate already-completed guest output, an active guest FFmpeg job, an active admin FFmpeg job, and a guest PDF/Image abort hook
+      const guest1Key = `token:${g1.token}`;
+      trackGuestFile(guest1Key, guestProcessedFile);
+      let guestAbortCalled = false;
+      const unregisterAbort = registerGuestAbortHandler(guest1Key, () => {
+        guestAbortCalled = true;
+      });
+
+      const dummyFfmpegArgs = ['-re', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '15', '-f', 'null', '-'];
+      const guestJob = queueManager.enqueue({
+        id: guestJobId,
+        name: 'Guest Media Job',
+        status: 'queued',
+        executable: 'ffmpeg',
+        execArgs: dummyFfmpegArgs,
+        filePath: guestUploadPath,
+        _guestKey: guest1Key
+      });
+      const adminJob = queueManager.enqueue({
+        id: adminJobId,
+        name: 'Admin Protected Job',
+        status: 'queued',
+        executable: 'ffmpeg',
+        execArgs: dummyFfmpegArgs,
+        filePath: adminUploadFile
+      });
+
+      // Trigger Force Guest Logout as Admin
+      const forceRes = await fetch(`${baseUrl}/api/analytics/force-logout-guests`, {
+        method: 'POST',
+        headers: getAdminHeaders(false)
+      });
+      assert.equal(forceRes.status, 200);
+      const forceData = await forceRes.json();
+      assert.equal(forceData.success, true);
+      assert.ok(forceData.revokedSessions >= 2);
+      assert.ok(forceData.stoppedJobs >= 2);
+      assert.ok(forceData.cleanedFiles >= 2);
+
+      unregisterAbort();
+
+      // Both guests immediately logged out; admin still authenticated
+      assert.equal(guestAbortCalled, true);
+      assert.equal(databaseManager.getAuthSession(g1.token), null);
+      assert.equal(databaseManager.getAuthSession(g2.token), null);
+
+      const g1Status = await (await fetch(`${baseUrl}/api/auth/status`, {
+        headers: { 'Cookie': g1Cookie, 'Connection': 'close' }
+      })).json();
+      assert.equal(g1Status.authenticated, false);
+
+      const adminStatus = await (await fetch(`${baseUrl}/api/auth/status`, {
+        headers: getAdminHeaders(false)
+      })).json();
+      assert.equal(adminStatus.authenticated, true);
+      assert.equal(adminStatus.user.role, 'admin');
+
+      // Guest job stopped; Admin job preserved (still queued or processing)
+      assert.equal(guestJob.status, 'cancelled');
+      assert.ok(adminJob.status === 'queued' || adminJob.status === 'processing');
+
+      // Guest files deleted via 30m auto-cleanup; Admin file untouched
+      assert.equal(fs.existsSync(guestUploadPath), false);
+      assert.equal(fs.existsSync(guestProcessedFile), false);
+      assert.equal(fs.existsSync(adminUploadFile), true);
+    } finally {
+      clearTrackedGuestFiles();
+      try { queueManager.cancelJob(adminJobId); } catch (e) {}
+      try { queueManager.cancelJob(guestJobId); } catch (e) {}
+      queueManager.setConcurrency(prevQueueConc);
+      if (fs.existsSync(adminUploadFile)) {
+        try { fs.unlinkSync(adminUploadFile); } catch (e) {}
+      }
+      if (fs.existsSync(guestProcessedFile)) {
+        try { fs.unlinkSync(guestProcessedFile); } catch (e) {}
+      }
     }
   });
 });

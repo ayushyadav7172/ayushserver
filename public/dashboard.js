@@ -23,6 +23,7 @@
   const btnSaveGuestConcurrency = document.getElementById('btnSaveGuestConcurrency');
   const btnEnableGuest = document.getElementById('btnEnableGuest');
   const btnDisableGuest = document.getElementById('btnDisableGuest');
+  const btnForceLogoutGuests = document.getElementById('btnForceLogoutGuests');
   const guestLimitFeedback = document.getElementById('guestLimitFeedback');
   const guestPresetButtons = document.querySelectorAll('.btn-guest-preset');
 
@@ -236,6 +237,55 @@
   if (btnDisableGuest) {
     btnDisableGuest.addEventListener('click', () => {
       saveGuestSettings({ allowGuest: false }, btnDisableGuest);
+    });
+  }
+
+  if (btnForceLogoutGuests) {
+    btnForceLogoutGuests.addEventListener('click', async () => {
+      const ok = window.confirm(
+        'Force logout ALL active guests right now?\n\n' +
+        '• Logs out every active guest immediately\n' +
+        '• Stops all active and queued guest jobs (Media, Image, PDF)\n' +
+        '• Immediately auto-cleans all guest files via the 30m Auto-Cleanup system\n' +
+        '(Admin sessions, jobs, and files will NOT be affected.)'
+      );
+      if (!ok) return;
+
+      if (guestLimitFeedback) {
+        guestLimitFeedback.style.color = 'var(--dash-muted)';
+        guestLimitFeedback.textContent = 'Forcing guest logout, cancelling guest jobs, and cleaning guest files...';
+      }
+      btnForceLogoutGuests.disabled = true;
+      try {
+        const res = await fetch('/api/analytics/force-logout-guests', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store'
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          if (guestLimitFeedback) {
+            guestLimitFeedback.style.color = 'var(--dash-danger)';
+            guestLimitFeedback.textContent = data.error || `Force guest logout failed (HTTP ${res.status})`;
+          }
+          return;
+        }
+        if (guestLimitFeedback) {
+          guestLimitFeedback.style.color = 'var(--dash-success)';
+          guestLimitFeedback.textContent = data.message || 'All guest sessions, jobs, and files cleared.';
+        }
+        if (data.guestLimits) {
+          renderGuestLimits(data.guestLimits);
+        }
+        await triggerRefresh(false);
+      } catch (err) {
+        if (guestLimitFeedback) {
+          guestLimitFeedback.style.color = 'var(--dash-danger)';
+          guestLimitFeedback.textContent = 'Force guest logout error: ' + err.message;
+        }
+      } finally {
+        btnForceLogoutGuests.disabled = false;
+      }
     });
   }
 

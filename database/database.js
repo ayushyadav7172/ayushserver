@@ -673,6 +673,16 @@ class DatabaseManager {
     return res.changes || 0;
   }
 
+  revokeAllGuestSessions() {
+    if (!this.db) this.init();
+    const sessions = this.db.prepare("SELECT token, username, created_at, last_active FROM auth_sessions WHERE role = 'guest'").all();
+    const res = this.db.prepare("DELETE FROM auth_sessions WHERE role = 'guest'").run();
+    return {
+      count: res.changes || 0,
+      sessions
+    };
+  }
+
   getAllAdmins() {
     if (!this.db) this.init();
     return this.db.prepare("SELECT id, username, created_at, last_login FROM users WHERE role = 'admin'").all();

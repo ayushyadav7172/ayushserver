@@ -6,7 +6,13 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { PDFDocument, degrees } = require('pdf-lib');
-const { acquireGuestJobSlot, assertGuestFileSizeAllowed } = require('./utils/guestLimits');
+const {
+  acquireGuestJobSlot,
+  assertGuestFileSizeAllowed,
+  trackGuestFile,
+  registerGuestAbortHandler,
+  isGuestAborted
+} = require('./utils/guestLimits');
 
 const PDF_EXTS = new Set(['.pdf']);
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png']);
@@ -153,9 +159,17 @@ function createPdfRouter(deps) {
       req._pdfLockAcquired = false;
       const pdfStartTime = Date.now();
       try {
+        if (isGuestAborted(req)) {
+          return next(createHttpError(401, 'Guest session forcefully ended by administrator.'));
+        }
         releaseGuestSlot = acquireGuestJobSlot(req, deps.queueManager, deps.jobs);
       } catch (guestErr) {
         return next(guestErr);
+      }
+      if (req.user && req.user.role === 'guest') {
+        for (const f of allRequestUploads(req)) {
+          if (f && f.tempFilePath) trackGuestFile(req, f.tempFilePath);
+        }
       }
       if (concurrencyLock) {
         try {
@@ -390,7 +404,8 @@ function createPdfRouter(deps) {
     return `/api/pdf/download?path=${encodeURIComponent(filePath)}${download ? '&download=1' : ''}`;
   }
 
-  function describeOutput(filePath) {
+  function describeOutput(filePath, req = null) {
+    if (req) trackGuestFile(req, filePath);
     const stats = fileInfo(filePath);
     return {
       outputPath: filePath,
@@ -402,9 +417,12 @@ function createPdfRouter(deps) {
     };
   }
 
-  async function materializeUpload(file, ext) {
+  async function materializeUpload(file, ext, req = null) {
     if (!file) throw createHttpError(400, 'Uploaded file is missing.');
-    if (file.tempFilePath) return file.tempFilePath;
+    if (file.tempFilePath) {
+      if (req) trackGuestFile(req, file.tempFilePath);
+      return file.tempFilePath;
+    }
     if (!file.data) throw createHttpError(400, 'Uploaded file has no data.');
     const tempPath = path.join(
       EFFECTIVE_TEMP_DIR,
@@ -418,6 +436,7 @@ function createPdfRouter(deps) {
       }
       throw writeErr;
     }
+    if (req) trackGuestFile(req, tempPath);
     file._createdTempPath = tempPath;
     file.data = null; // GC hint: free uploaded in-memory buffer after persisting to disk
     return tempPath;
@@ -425,6 +444,9 @@ function createPdfRouter(deps) {
 
   function runCommand(command, args, label, timeoutMs = 180000, req = null) {
     return new Promise((resolve, reject) => {
+      if (isGuestAborted(req)) {
+        return reject(createHttpError(401, 'Guest session forcefully ended by administrator.'));
+      }
       try {
         const child = spawn(command, args, {
           windowsHide: true
@@ -433,6 +455,7 @@ function createPdfRouter(deps) {
         let stdout = '';
         let stderr = '';
         let isDone = false;
+        let wasForceAborted = false;
 
         if (child.stdout) {
           child.stdout.on('data', (d) => { stdout += d; });
@@ -453,6 +476,12 @@ function createPdfRouter(deps) {
             try { child.kill('SIGKILL'); } catch (e) {}
           }
         };
+        const unregisterGuestAbort = registerGuestAbortHandler(req, () => {
+          wasForceAborted = true;
+          try {
+            if (!isDone && child && !child.killed) child.kill('SIGKILL');
+          } catch (e) {}
+        });
 
         if (res) {
           res.once('close', abortHandler);
@@ -463,6 +492,7 @@ function createPdfRouter(deps) {
           isDone = true;
           clearTimeout(timeout);
           if (res) res.off('close', abortHandler);
+          unregisterGuestAbort();
 
           if (err.code === 'ENOENT') {
             const packageName = PACKAGE_BY_COMMAND[command] || command;
@@ -476,6 +506,11 @@ function createPdfRouter(deps) {
           isDone = true;
           clearTimeout(timeout);
           if (res) res.off('close', abortHandler);
+          unregisterGuestAbort();
+
+          if (wasForceAborted || isGuestAborted(req)) {
+            return reject(createHttpError(401, 'Guest operation stopped: session closed by administrator.'));
+          }
 
           if (code === 0 || (command === 'qpdf' && code === 3)) {
             return resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
@@ -605,10 +640,11 @@ function createPdfRouter(deps) {
     }
   }
 
-  async function readSource(source) {
+  async function readSource(source, req = null) {
     const filePath = (source.kind === 'direct' || (source.path && !source.file))
       ? source.path
-      : await materializeUpload(source.file, source.ext);
+      : await materializeUpload(source.file, source.ext, req);
+    if (req) trackGuestFile(req, filePath);
 
     return new Promise((resolve, reject) => {
       const chunks = [];
@@ -688,6 +724,7 @@ function createPdfRouter(deps) {
     if (req.user && req.user.role === 'guest') {
       for (const s of sources) {
         assertGuestFileSizeAllowed(req, sourceSizeBytes(s), sourceLabel(s));
+        if (s.kind === 'direct' && s.path) trackGuestFile(req, s.path);
       }
     }
 
@@ -724,6 +761,7 @@ function createPdfRouter(deps) {
     if (req.user && req.user.role === 'guest') {
       for (const s of sources) {
         assertGuestFileSizeAllowed(req, sourceSizeBytes(s), sourceLabel(s));
+        if (s.kind === 'direct' && s.path) trackGuestFile(req, s.path);
       }
     }
 
@@ -800,6 +838,7 @@ function createPdfRouter(deps) {
       const resolved = resolveInputFile(directPath, PDF_EXTS, 'PDF file');
       if (req.user && req.user.role === 'guest') {
         assertGuestFileSizeAllowed(req, fs.statSync(resolved).size, path.basename(resolved));
+        trackGuestFile(req, resolved);
       }
       return { path: resolved, name: path.basename(resolved), isDirect: true };
     }
@@ -813,7 +852,7 @@ function createPdfRouter(deps) {
     if (req.user && req.user.role === 'guest') {
       assertGuestFileSizeAllowed(req, sourceSizeBytes({ kind: 'upload', file: uploadFile }), uploadFile.name);
     }
-    const tempPath = await materializeUpload(uploadFile, '.pdf');
+    const tempPath = await materializeUpload(uploadFile, '.pdf', req);
     if (req.user && req.user.role === 'guest') {
       assertGuestFileSizeAllowed(req, fs.statSync(tempPath).size, uploadFile.name);
     }
@@ -976,10 +1015,11 @@ function createPdfRouter(deps) {
       if (req.user && req.user.role === 'guest') {
         assertGuestFileSizeAllowed(req, sourceSizeBytes({ kind: 'upload', file: uploadFile }), uploadFile.name);
       }
-      sourcePath = await materializeUpload(uploadFile, '.pdf');
+      sourcePath = await materializeUpload(uploadFile, '.pdf', req);
       sourceName = uploadFile.name;
     }
     if (req.user && req.user.role === 'guest') {
+      trackGuestFile(req, sourcePath);
       assertGuestFileSizeAllowed(req, fs.statSync(sourcePath).size, sourceName);
     }
 
@@ -1020,7 +1060,7 @@ function createPdfRouter(deps) {
       success: true,
       tool: 'unlock',
       message: 'PDF password removed successfully.',
-      ...describeOutput(outputPath)
+      ...describeOutput(outputPath, req)
     });
   }));
 
@@ -1054,7 +1094,10 @@ function createPdfRouter(deps) {
         }
       }
       for (const source of sources) {
-        let bytes = await readSource(source);
+        if (isGuestAborted(req)) {
+          throw createHttpError(401, 'Guest session forcefully ended by administrator.');
+        }
+        let bytes = await readSource(source, req);
         let pdf = null;
         let pages = null;
         try {
@@ -1110,7 +1153,7 @@ function createPdfRouter(deps) {
       message: `Merged ${sources.length} PDFs into one document.`,
       sourceCount: sources.length,
       pageCount: finalPageCount,
-      ...describeOutput(outputPath)
+      ...describeOutput(outputPath, req)
     });
   }));
 
@@ -1177,8 +1220,9 @@ function createPdfRouter(deps) {
             candidates.push({ engine: 'qpdf', path: qpdfOutput, size });
           }
         } catch (err) {
-          failures.push({ engine: 'qpdf', status: err.status || 500, message: err.message });
           removeFileQuietly(qpdfOutput);
+          if (err && err.status === 401) throw err;
+          failures.push({ engine: 'qpdf', status: err.status || 500, message: err.message });
         }
       }
 
@@ -1213,8 +1257,9 @@ function createPdfRouter(deps) {
             candidates.push({ engine: 'ghostscript', path: gsOutput, size });
           }
         } catch (err) {
-          failures.push({ engine: 'ghostscript', status: err.status || 500, message: err.message });
           removeFileQuietly(gsOutput);
+          if (err && err.status === 401) throw err;
+          failures.push({ engine: 'ghostscript', status: err.status || 500, message: err.message });
         }
       }
 
@@ -1274,7 +1319,7 @@ function createPdfRouter(deps) {
         savedPercent,
         didShrink,
         note: notes.join(' '),
-        ...describeOutput(outputPath)
+        ...describeOutput(outputPath, req)
       });
     } catch (err) {
       removeFileQuietly(outputPath);
@@ -1347,7 +1392,7 @@ function createPdfRouter(deps) {
       pageRange: rangeText,
       sourcePageCount,
       pageCount: selectedPageCount,
-      ...describeOutput(outputPath)
+      ...describeOutput(outputPath, req)
     });
   }));
 
@@ -1405,7 +1450,7 @@ function createPdfRouter(deps) {
       message: `Rotated all ${pageCount} page${pageCount === 1 ? '' : 's'} by ${angle}°.`,
       angle,
       pageCount,
-      ...describeOutput(outputPath)
+      ...describeOutput(outputPath, req)
     });
   }));
 
@@ -1438,7 +1483,10 @@ function createPdfRouter(deps) {
         }
       }
       for (const source of sources) {
-        let bytes = await readSource(source);
+        if (isGuestAborted(req)) {
+          throw createHttpError(401, 'Guest session forcefully ended by administrator.');
+        }
+        let bytes = await readSource(source, req);
         let image = null;
         try {
           const dimensions = readImageDimensions(bytes, source.ext);
@@ -1496,7 +1544,7 @@ function createPdfRouter(deps) {
       message: `Converted ${sources.length} image${sources.length === 1 ? '' : 's'} into a PDF.`,
       sourceCount: sources.length,
       pageCount: finalPageCount,
-      ...describeOutput(outputPath)
+      ...describeOutput(outputPath, req)
     });
   }));
 
@@ -1515,10 +1563,11 @@ function createPdfRouter(deps) {
       if (req.user && req.user.role === 'guest') {
         assertGuestFileSizeAllowed(req, sourceSizeBytes({ kind: 'upload', file: uploadFile }), uploadFile.name);
       }
-      sourcePath = await materializeUpload(uploadFile, '.pdf');
+      sourcePath = await materializeUpload(uploadFile, '.pdf', req);
       sourceName = uploadFile.name;
     }
     if (req.user && req.user.role === 'guest') {
+      trackGuestFile(req, sourcePath);
       assertGuestFileSizeAllowed(req, fs.statSync(sourcePath).size, sourceName);
     }
 
@@ -1573,17 +1622,29 @@ function createPdfRouter(deps) {
         });
 
         let isDone = false;
+        let wasForceAborted = false;
         const abortHandler = () => {
           if (!isDone && !res.writableEnded && !proc.killed) {
             try { proc.kill('SIGKILL'); } catch (e) {}
           }
         };
+        const unregisterGuestAbort = registerGuestAbortHandler(req, () => {
+          wasForceAborted = true;
+          try {
+            if (!isDone && !proc.killed) proc.kill('SIGKILL');
+          } catch (e) {}
+        });
         res.once('close', abortHandler);
 
         proc.on('close', (code) => {
           isDone = true;
           clearTimeout(timeout);
           res.off('close', abortHandler);
+          unregisterGuestAbort();
+
+          if (wasForceAborted || isGuestAborted(req)) {
+            return reject(createHttpError(401, 'Guest operation stopped: session closed by administrator.'));
+          }
 
           // Check if images were written even if poppler exited with non-zero due to benign syntax/font warnings
           const generated = fs.existsSync(outputDir)
@@ -1618,6 +1679,7 @@ function createPdfRouter(deps) {
       .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
       .map((name) => {
         const filePath = path.join(outputDir, name);
+        trackGuestFile(req, filePath);
         const stats = fileInfo(filePath);
         return {
           name,

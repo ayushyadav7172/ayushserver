@@ -145,6 +145,9 @@ class CleanupManager {
     }
 
     for (const entry of entries) {
+      if (entry.name === '.gitkeep') {
+        continue;
+      }
       const fullPath = path.join(dirPath, entry.name);
       stats.scanned++;
 

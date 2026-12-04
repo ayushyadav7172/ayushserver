@@ -105,7 +105,8 @@ class JobManager extends EventEmitter {
       stderr: '',
       executable: jobData.executable || 'ffmpeg',
       execArgs: jobData.execArgs || jobData.ffmpegArgs || [],
-      workingDir: jobData.workingDir || process.cwd()
+      workingDir: jobData.workingDir || process.cwd(),
+      _guestKey: jobData._guestKey || null
     };
 
     this.memoryJobs.set(id, job);

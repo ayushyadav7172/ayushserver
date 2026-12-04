@@ -279,6 +279,124 @@ function acquireGuestJobSlot(req, queueManager, jobsMap) {
   };
 }
 
+const path = require('path');
+
+function resolveGuestKey(reqOrKey) {
+  if (!reqOrKey) return null;
+  if (typeof reqOrKey === 'string') return reqOrKey;
+  return getGuestIdentityKey(reqOrKey);
+}
+
+const trackedGuestFiles = new Map(); // guestKey -> Set<resolvedPath>
+const activeGuestAbortHandlers = new Map(); // guestKey -> Set<Function>
+const abortedGuestKeys = new Map(); // guestKey -> expiresAtMs
+
+function pruneExpiredAborts() {
+  const now = Date.now();
+  for (const [k, exp] of abortedGuestKeys.entries()) {
+    if (exp <= now) abortedGuestKeys.delete(k);
+  }
+}
+
+function trackGuestFile(reqOrKey, filePath) {
+  const key = resolveGuestKey(reqOrKey);
+  if (!key || !filePath || typeof filePath !== 'string') return;
+  try {
+    const resolved = path.resolve(filePath);
+    let set = trackedGuestFiles.get(key);
+    if (!set) {
+      set = new Set();
+      trackedGuestFiles.set(key, set);
+    }
+    set.add(resolved);
+  } catch (e) {}
+}
+
+function getTrackedGuestFiles(keys = null) {
+  const files = new Set();
+  const matchedKeys = new Set();
+  const filterSet = Array.isArray(keys) ? new Set(keys) : (keys instanceof Set ? keys : null);
+
+  for (const [k, set] of trackedGuestFiles.entries()) {
+    if (filterSet && !filterSet.has(k)) continue;
+    matchedKeys.add(k);
+    for (const f of set) {
+      files.add(f);
+    }
+  }
+  return { keys: Array.from(matchedKeys), files: Array.from(files) };
+}
+
+function clearTrackedGuestFiles(keys = null) {
+  if (!keys) {
+    trackedGuestFiles.clear();
+    return;
+  }
+  const list = Array.isArray(keys) ? keys : Array.from(keys);
+  for (const k of list) {
+    trackedGuestFiles.delete(k);
+  }
+}
+
+function registerGuestAbortHandler(reqOrKey, abortFn) {
+  const key = resolveGuestKey(reqOrKey);
+  if (!key || typeof abortFn !== 'function') return () => {};
+  let set = activeGuestAbortHandlers.get(key);
+  if (!set) {
+    set = new Set();
+    activeGuestAbortHandlers.set(key, set);
+  }
+  set.add(abortFn);
+  return () => {
+    const cur = activeGuestAbortHandlers.get(key);
+    if (!cur) return;
+    cur.delete(abortFn);
+    if (cur.size === 0) activeGuestAbortHandlers.delete(key);
+  };
+}
+
+function isGuestAborted(reqOrKey) {
+  const key = resolveGuestKey(reqOrKey);
+  if (!key) return false;
+  pruneExpiredAborts();
+  const exp = abortedGuestKeys.get(key);
+  return Boolean(exp && exp > Date.now());
+}
+
+function abortGuestOperations(keys = []) {
+  pruneExpiredAborts();
+  const targetKeys = new Set(Array.isArray(keys) ? keys.filter(Boolean) : []);
+  for (const k of activeGuestAbortHandlers.keys()) targetKeys.add(k);
+  for (const k of activeGuestDirectJobs.keys()) targetKeys.add(k);
+  for (const k of trackedGuestFiles.keys()) targetKeys.add(k);
+
+  const expireAt = Date.now() + 60 * 1000;
+  let abortedCount = 0;
+
+  for (const k of targetKeys) {
+    abortedGuestKeys.set(k, expireAt);
+    const handlers = activeGuestAbortHandlers.get(k);
+    if (handlers) {
+      for (const fn of Array.from(handlers)) {
+        try {
+          fn();
+          abortedCount++;
+        } catch (e) {}
+      }
+      activeGuestAbortHandlers.delete(k);
+    }
+    if (activeGuestDirectJobs.has(k)) {
+      abortedCount += activeGuestDirectJobs.get(k) || 0;
+      activeGuestDirectJobs.delete(k);
+    }
+  }
+
+  return {
+    abortedKeys: Array.from(targetKeys),
+    abortedCount
+  };
+}
+
 function assertGuestFileSizeAllowed(req, bytes, label = 'File') {
   if (!req || !req.user || req.user.role !== 'guest') return;
   const cfg = getGuestUploadLimitConfig();
@@ -308,5 +426,11 @@ module.exports = {
   getGuestTotalActiveJobs,
   assertGuestConcurrentJobLimit,
   acquireGuestJobSlot,
-  assertGuestFileSizeAllowed
+  assertGuestFileSizeAllowed,
+  trackGuestFile,
+  getTrackedGuestFiles,
+  clearTrackedGuestFiles,
+  registerGuestAbortHandler,
+  isGuestAborted,
+  abortGuestOperations
 };

@@ -29,7 +29,12 @@ const {
   getGuestLimitsSnapshot,
   assertGuestConcurrentJobLimit,
   acquireGuestJobSlot,
-  assertGuestFileSizeAllowed
+  assertGuestFileSizeAllowed,
+  trackGuestFile,
+  getTrackedGuestFiles,
+  clearTrackedGuestFiles,
+  isGuestAborted,
+  abortGuestOperations
 } = require('./utils/guestLimits');
 
 const app = express();
@@ -3627,17 +3632,27 @@ imageRouter.post('/process', imageAsyncRoute(async (req, res) => {
 
     const results = [];
     for (const rawPath of rawPaths) {
+      if (isGuestAborted(req)) {
+        throw createHttpError(401, 'Guest session forcefully ended by administrator.');
+      }
       const label = path.basename(String(rawPath || '')) || 'Image';
       try {
         const resolved = assertPathAllowed(rawPath, 'Image file');
         if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
           throw createHttpError(404, 'Image was not found.');
         }
+        if (req.user && req.user.role === 'guest') {
+          trackGuestFile(req, resolved);
+        }
         assertGuestFileSizeAllowed(req, fs.statSync(resolved).size, path.basename(resolved));
         if (!IMAGE_STUDIO_EXTS.has(path.extname(resolved).toLowerCase())) {
           throw createHttpError(400, 'Unsupported image format.');
         }
-        results.push(await processImageFile(resolved, normalized));
+        const imgResult = await processImageFile(resolved, normalized);
+        if (req.user && req.user.role === 'guest' && imgResult && imgResult.outputPath) {
+          trackGuestFile(req, imgResult.outputPath);
+        }
+        results.push(imgResult);
       } catch (err) {
         cleanupTempUploadsOnError(rawPath);
         results.push({
@@ -3997,6 +4012,9 @@ app.post('/api/upload', (req, res) => {
     const now = Date.now();
     const files = uploadedFiles.map(f => {
       const fullPath = path.resolve(f.path);
+      if (isGuest) {
+        trackGuestFile(req, fullPath);
+      }
       return {
         filename: f.filename,
         originalname: f.originalname,
@@ -4648,6 +4666,10 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
 
     const canonicalJob = queueManager.enqueue(jobPayload);
     jobs.set(jobId, canonicalJob);
+    if (guestKey) {
+      trackGuestFile(guestKey, resolvedPath);
+      trackGuestFile(guestKey, outputPath);
+    }
 
     res.json({
       success: true,
@@ -4687,6 +4709,7 @@ app.post('/api/run-custom', async (req, res) => {
 
     let totalDurationSec = 0;
     let meta = null;
+    let guestKey = null;
 
     if (filePath) {
       resolvedPath = assertPathAllowed(filePath, 'Media file');
@@ -4702,6 +4725,9 @@ app.post('/api/run-custom', async (req, res) => {
       if (!fs.existsSync(resolvedPath)) {
         return res.status(404).json({ error: `File not found on storage: ${filePath}` });
       }
+      if (req.user && req.user.role === 'guest') {
+        assertGuestFileSizeAllowed(req, fs.statSync(resolvedPath).size, path.basename(resolvedPath));
+      }
       try {
         totalDurationSec = await getVideoDuration(resolvedPath);
       } catch (e) {}
@@ -4711,6 +4737,10 @@ app.post('/api/run-custom', async (req, res) => {
       if ((!totalDurationSec || totalDurationSec <= 0) && meta && meta.duration) {
         totalDurationSec = meta.duration;
       }
+    }
+
+    if (req.user && req.user.role === 'guest') {
+      guestKey = assertGuestConcurrentJobLimit(req, queueManager, jobs);
     }
 
     const prepared = prepareCustomCommand(command.trim(), resolvedPath);
@@ -4742,11 +4772,16 @@ app.post('/api/run-custom', async (req, res) => {
       inputPaths: resolvedPath ? [resolvedPath] : [],
       outputPath: detectedOutput || '',
       ffmpegArgs: execArgs,
-      commandString: displayCommand
+      commandString: displayCommand,
+      _guestKey: guestKey || undefined
     };
 
     const canonicalJob = queueManager.enqueue(jobPayload);
     jobs.set(jobId, canonicalJob);
+    if (guestKey) {
+      if (resolvedPath) trackGuestFile(guestKey, resolvedPath);
+      if (detectedOutput) trackGuestFile(guestKey, detectedOutput);
+    }
 
     res.json({
       success: true,
@@ -5464,6 +5499,134 @@ app.post('/api/analytics/guest-limits', requireAdminAccess(), (req, res) => {
     });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/analytics/force-logout-guests', requireAdminAccess(), async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+
+    // 1. Revoke every active guest login session immediately
+    const revokedResult = databaseManager.revokeAllGuestSessions();
+    const guestKeys = new Set(
+      (revokedResult.sessions || [])
+        .map((s) => (s && s.token ? `token:${s.token}` : null))
+        .filter(Boolean)
+    );
+
+    // 2. Collect all active/queued guest jobs from queueManager & jobs store
+    const candidateJobs = new Map();
+    const inspectJob = (job) => {
+      if (job && job.id && job._guestKey) {
+        candidateJobs.set(job.id, job);
+        guestKeys.add(job._guestKey);
+      }
+    };
+    for (const job of jobs.values()) inspectJob(job);
+    if (jobManager && jobManager.memoryJobs) {
+      for (const job of jobManager.memoryJobs.values()) inspectJob(job);
+    }
+    if (queueManager && queueManager.activeJobs) {
+      for (const ctx of queueManager.activeJobs.values()) {
+        if (ctx && ctx.job) inspectJob(ctx.job);
+      }
+    }
+    if (queueManager && Array.isArray(queueManager.queue)) {
+      for (const qItem of queueManager.queue) {
+        if (qItem && typeof qItem === 'object') inspectJob(qItem);
+        const qId = typeof qItem === 'string' ? qItem : (qItem && qItem.id);
+        if (qId && jobs.has(qId)) inspectJob(jobs.get(qId));
+      }
+    }
+
+    // 3. Collect all guest file paths BEFORE stopping jobs
+    const trackedSnapshot = getTrackedGuestFiles();
+    const candidateFiles = new Set(trackedSnapshot.files || []);
+    for (const job of candidateJobs.values()) {
+      if (job.filePath) candidateFiles.add(path.resolve(job.filePath));
+      if (job.outputPath) candidateFiles.add(path.resolve(job.outputPath));
+      if (Array.isArray(job.inputPaths)) {
+        for (const p of job.inputPaths) {
+          if (p) candidateFiles.add(path.resolve(p));
+        }
+      }
+    }
+
+    // 4. Stop all active Image / PDF guest processes & batch loops immediately
+    const abortSummary = abortGuestOperations(Array.from(guestKeys));
+
+    // 5. Cancel all queued and active guest Media / Custom FFmpeg jobs (leave Admin jobs untouched)
+    let stoppedMediaJobs = 0;
+    for (const [jobId, job] of candidateJobs.entries()) {
+      const wasActiveOrQueued = job.status === 'queued' || job.status === 'processing';
+      if (wasActiveOrQueued) {
+        const cancelRes = queueManager.cancelJob(jobId);
+        if (cancelRes && cancelRes.success) {
+          stoppedMediaJobs++;
+        }
+      }
+      if (activeJob && activeJob.jobId === jobId) {
+        activeJob.status = 'cancelled';
+        activeJob.filePath = '';
+        activeJob.outputPath = '';
+      }
+    }
+
+    // Clear aborted guest files from concurrencyLock activeFiles sets so cleanup can remove them
+    for (const fPath of candidateFiles) {
+      try { concurrencyLock.pdfJob?.activeFiles?.delete(fPath); } catch (e) {}
+      try { concurrencyLock.imageJob?.activeFiles?.delete(fPath); } catch (e) {}
+    }
+
+    const totalStoppedJobs = stoppedMediaJobs + (abortSummary.abortedCount || 0);
+    if (totalStoppedJobs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+
+    // 6. Immediately move all guest files into the 30-min Auto-Cleanup window and trigger cleanup
+    const retentionMs = Math.max(cleanupManager.retentionMs || 30 * 60 * 1000, 30 * 60 * 1000);
+    const expiredAt = new Date(Date.now() - retentionMs - 60 * 1000);
+    let expiredFileCount = 0;
+
+    for (const targetPath of candidateFiles) {
+      try {
+        const resolved = path.resolve(targetPath);
+        if (path.basename(resolved) === '.gitkeep') continue;
+        const insideWorkspaceStorage =
+          isPathInside(resolved, UPLOADS_DIR) ||
+          isPathInside(resolved, PROCESSED_DIR) ||
+          isPathInside(resolved, THUMBS_DIR);
+        if (!insideWorkspaceStorage) continue;
+        if (!fs.existsSync(resolved)) continue;
+        const stat = fs.lstatSync(resolved);
+        if (stat.isDirectory()) continue;
+        if (isFileInActiveProcessing(resolved)) continue;
+
+        fs.utimesSync(resolved, expiredAt, expiredAt);
+        expiredFileCount++;
+      } catch (e) {}
+    }
+
+    clearTrackedGuestFiles();
+    const cleanupResult = await cleanupManager.runCleanup({ removeEmptyDirs: true });
+
+    res.json({
+      success: true,
+      revokedSessions: revokedResult.count || 0,
+      stoppedJobs: totalStoppedJobs,
+      expiredGuestFiles: expiredFileCount,
+      cleanedFiles: cleanupResult.totalDeleted || 0,
+      bytesFreed: cleanupResult.totalBytesFreed || 0,
+      bytesFreedFormatted: formatBytes(cleanupResult.totalBytesFreed || 0),
+      message: `Forced logout for ${revokedResult.count || 0} guest session(s), stopped ${totalStoppedJobs} active/queued job(s), and auto-cleaned ${cleanupResult.totalDeleted || 0} expired file(s) (${formatBytes(cleanupResult.totalBytesFreed || 0)}).`,
+      guestLimits: getGuestLimitsSnapshot()
+    });
+  } catch (err) {
+    console.error('[Force Guest Logout] Error:', err);
+    res.status(500).json({ success: false, error: err.message || 'Failed to force logout guests.' });
   }
 });
 
