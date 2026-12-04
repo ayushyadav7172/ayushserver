@@ -383,29 +383,40 @@ app.use(express.static(PUBLIC_DIR, {
   index: false,
   setHeaders: (res, filePath) => {
     if (/\.(html|js|css)$/i.test(filePath)) {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('CDN-Cache-Control', 'no-store');
+      res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
     }
   }
 }));
 
+function sendNoCacheHtml(res, fileName) {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('CDN-Cache-Control', 'no-store');
+  res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+  res.sendFile(path.join(PUBLIC_DIR, fileName));
+}
+
 app.get('/', (req, res) => {
-  res.sendFile(path.join(PUBLIC_DIR, 'home.html'));
+  sendNoCacheHtml(res, 'home.html');
 });
 
 app.get(['/login', '/login/', '/login.html'], (req, res) => {
-  res.sendFile(path.join(PUBLIC_DIR, 'login.html'));
+  sendNoCacheHtml(res, 'login.html');
 });
 
 app.get(['/media', '/media/', '/media.html'], (req, res) => {
-  res.sendFile(path.join(PUBLIC_DIR, 'media.html'));
+  sendNoCacheHtml(res, 'media.html');
 });
 
 app.get(['/pdf', '/pdf/', '/pdf.html'], (req, res) => {
-  res.sendFile(path.join(PUBLIC_DIR, 'pdf.html'));
+  sendNoCacheHtml(res, 'pdf.html');
 });
 
 app.get(['/image', '/image/', '/image.html'], (req, res) => {
-  res.sendFile(path.join(PUBLIC_DIR, 'image.html'));
+  sendNoCacheHtml(res, 'image.html');
 });
 
 app.get('/index.html', (req, res) => {
@@ -416,7 +427,7 @@ app.get(['/dashboard', '/dashboard/', '/dashboard.html'], (req, res) => {
   if (databaseManager.hasAnyAdmin() && req.user && req.user.role === 'guest') {
     return res.status(403).send('Access denied: Dashboard requires Admin access.');
   }
-  res.sendFile(path.join(PUBLIC_DIR, 'dashboard.html'));
+  sendNoCacheHtml(res, 'dashboard.html');
 });
 
 app.get('/docs/openapi.yaml', (req, res) => {

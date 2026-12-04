@@ -24,15 +24,23 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=3">
   <style>
+    html, body {
+      height: auto !important;
+      min-height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch;
+    }
     .auth-page {
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 24px 16px;
+      padding: 24px 16px 40px;
       box-sizing: border-box;
       background: radial-gradient(circle at 50% 15%, rgba(59, 130, 246, 0.08) 0%, transparent 60%);
     }

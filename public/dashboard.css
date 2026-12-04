@@ -24,6 +24,20 @@
   --dash-danger: #dc2626;
 }
 
+html,
+body {
+  height: auto !important;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.desktop-site-enabled,
+html.desktop-site-enabled body {
+  overflow: auto !important;
+}
+
 body {
   background: var(--dash-bg);
   color: var(--dash-text);
@@ -33,10 +47,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+}
+
 .dashboard-container {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 24px 20px 60px 20px;
+  padding: 24px 20px 64px 20px;
 }
 
 .dashboard-header {
@@ -300,7 +320,7 @@ body {
 @media (max-width: 768px) {
   html { font-size: 13.5px; }
   .dashboard-container {
-    padding: 12px 10px 48px;
+    padding: 12px 10px 72px;
   }
   .dashboard-header {
     margin-bottom: 14px;
@@ -363,8 +383,11 @@ body {
   .panel-card {
     padding: 12px;
     border-radius: 8px;
+    min-width: 0;
   }
   .panel-header {
+    flex-wrap: wrap;
+    gap: 8px;
     margin-bottom: 10px;
     padding-bottom: 8px;
   }
@@ -373,6 +396,12 @@ body {
   }
   .metric-item {
     font-size: 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .metric-value {
+    min-width: 0;
+    word-break: break-word;
   }
   .metrics-list {
     gap: 8px;
@@ -386,7 +415,7 @@ body {
 @media (max-width: 480px) {
   html { font-size: 12.5px; }
   .dashboard-container {
-    padding: 10px 8px 40px;
+    padding: 10px 8px 72px;
   }
   .dashboard-title h1 {
     font-size: 17px;

@@ -211,4 +211,44 @@ describe('API Integration: Server, Health, Analytics, Queue & Storage', () => {
     const invalidStr = await apiGet('/api/port-status/3000abc');
     assert.equal(invalidStr.status, 400);
   });
+
+  test('Mobile views serve scrollable CSS overrides and Cloudflare no-store headers', async () => {
+    const [dashHtmlRes, dashCssRes, styleCssRes, loginHtmlRes, imageCssRes, pdfCssRes] = await Promise.all([
+      fetch(`${baseUrl}/dashboard`, { headers: { 'Connection': 'close' } }),
+      fetch(`${baseUrl}/dashboard.css`, { headers: { 'Connection': 'close' } }),
+      fetch(`${baseUrl}/style.css`, { headers: { 'Connection': 'close' } }),
+      fetch(`${baseUrl}/login`, { headers: { 'Connection': 'close' } }),
+      fetch(`${baseUrl}/image.css`, { headers: { 'Connection': 'close' } }),
+      fetch(`${baseUrl}/pdf.css`, { headers: { 'Connection': 'close' } })
+    ]);
+
+    assert.equal(dashHtmlRes.status, 200);
+    assert.equal(dashHtmlRes.headers.get('cloudflare-cdn-cache-control'), 'no-store');
+    assert.ok(String(dashHtmlRes.headers.get('cache-control')).includes('no-store'));
+    const dashHtml = await dashHtmlRes.text();
+    assert.ok(dashHtml.includes('/dashboard.css?v=3'));
+
+    assert.equal(dashCssRes.status, 200);
+    assert.equal(dashCssRes.headers.get('cloudflare-cdn-cache-control'), 'no-store');
+    const dashCss = await dashCssRes.text();
+    assert.ok(dashCss.includes('overflow-y: auto !important;'));
+    assert.ok(dashCss.includes('height: auto !important;'));
+
+    assert.equal(styleCssRes.status, 200);
+    const styleCss = await styleCssRes.text();
+    assert.ok(styleCss.includes('min-height: 0;'));
+    assert.ok(styleCss.includes('overflow: visible !important;'));
+
+    assert.equal(loginHtmlRes.status, 200);
+    const loginHtml = await loginHtmlRes.text();
+    assert.ok(loginHtml.includes('overflow-y: auto !important;'));
+
+    assert.equal(imageCssRes.status, 200);
+    const imageCss = await imageCssRes.text();
+    assert.ok(imageCss.includes('-webkit-overflow-scrolling: touch;'));
+
+    assert.equal(pdfCssRes.status, 200);
+    const pdfCss = await pdfCssRes.text();
+    assert.ok(pdfCss.includes('.pdf-explorer-foot-actions'));
+  });
 });

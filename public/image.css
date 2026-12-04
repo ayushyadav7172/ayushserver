@@ -460,7 +460,8 @@
   }
 
   .image-stack {
-    max-height: 240px;
+    max-height: 260px;
+    -webkit-overflow-scrolling: touch;
   }
 
   .image-preview-frame {
@@ -507,6 +508,8 @@
 
   .image-result-row {
     align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .image-result-actions {

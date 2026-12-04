@@ -488,4 +488,9 @@
     align-items: flex-start;
     flex-direction: column;
   }
+
+  .pdf-explorer-foot-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }
