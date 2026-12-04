@@ -666,6 +666,13 @@ class DatabaseManager {
     return res.changes || 0;
   }
 
+  revokeInactiveGuestSessions(inactivityMs = 40 * 60 * 1000) {
+    if (!this.db) this.init();
+    const cutoff = Date.now() - Math.max(0, Number(inactivityMs) || 0);
+    const res = this.db.prepare("DELETE FROM auth_sessions WHERE role = 'guest' AND COALESCE(last_active, created_at, 0) < ?").run(cutoff);
+    return res.changes || 0;
+  }
+
   getAllAdmins() {
     if (!this.db) this.init();
     return this.db.prepare("SELECT id, username, created_at, last_login FROM users WHERE role = 'admin'").all();

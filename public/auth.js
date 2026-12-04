@@ -316,6 +316,28 @@
     }
   }
 
+  function lockGuestUploadsIfBlocked(guestLimits) {
+    if (!guestLimits || !guestLimits.isUploadBlocked) return;
+    document.querySelectorAll('.upload-dropzone').forEach((zone) => {
+      zone.style.opacity = '0.55';
+      zone.style.cursor = 'not-allowed';
+      zone.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+      const titleEl = zone.querySelector('.dropzone-title');
+      const noteEl = zone.querySelector('.dropzone-note');
+      if (titleEl) titleEl.textContent = 'Uploads Disabled by Admin (No Upload Mode)';
+      if (noteEl) noteEl.textContent = 'Guest file uploads are currently blocked.';
+      const fileInput = zone.querySelector('input[type="file"]');
+      if (fileInput) {
+        fileInput.disabled = true;
+      }
+      zone.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        alert('Guest file uploads are currently disabled by the server administrator (No Upload mode).');
+      }, true);
+    });
+  }
+
   function escapeHtml(str) {
     if (!str) return '';
     return String(str)
@@ -363,6 +385,9 @@
       // Authenticated! Store globally
       window.currentUser = data.user;
       window.authExpiresAt = data.expiresAt;
+      if (data.guestLimits) {
+        window.guestLimits = data.guestLimits;
+      }
 
       // Inject topbar user badge & logout
       injectTopbarUser(data.user);
@@ -372,9 +397,10 @@
         scheduleAutoLogout(data.expiresAt);
       }
 
-      // If user is a Guest, lock all local storage options
+      // If user is a Guest, lock all local storage options (and lock uploads if No Upload mode is active)
       if (data.user.role === 'guest') {
         lockLocalStorageForGuests();
+        lockGuestUploadsIfBlocked(data.guestLimits);
       } else if (data.user.role === 'admin') {
         const customPortCard = document.getElementById('customPortCard');
         if (customPortCard) {

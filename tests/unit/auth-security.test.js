@@ -18,6 +18,7 @@ describe('Security Verification: Authentication, RBAC & Bypass Prevention', () =
   let guestToken = '';
   let savedUsers = [];
   let savedSessions = [];
+  const savedGuestSettings = {};
 
   const testUploadFile = path.join(__dirname, '../../uploads/guest_test_sample.mp4');
 
@@ -32,6 +33,10 @@ describe('Security Verification: Authentication, RBAC & Bypass Prevention', () =
     try {
       savedUsers = databaseManager.db.prepare('SELECT * FROM users').all();
       savedSessions = databaseManager.db.prepare('SELECT * FROM auth_sessions').all();
+      for (const k of ['allow_guest', 'guest_max_upload_mb', 'guest_max_concurrent_jobs']) {
+        savedGuestSettings[k] = databaseManager.getSetting(k, null);
+        databaseManager.setSetting(k, null);
+      }
     } catch (e) {}
 
     // Start ephemeral test server
@@ -69,6 +74,9 @@ describe('Security Verification: Authentication, RBAC & Bypass Prevention', () =
         for (const s of savedSessions) {
           insertSession.run(s.token, s.user_id, s.username, s.role, s.created_at, s.expires_at);
         }
+      }
+      for (const [k, v] of Object.entries(savedGuestSettings)) {
+        databaseManager.setSetting(k, v);
       }
     } catch (e) {}
     if (fs.existsSync(testUploadFile)) {

@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { PDFDocument, degrees } = require('pdf-lib');
+const { acquireGuestJobSlot, assertGuestFileSizeAllowed } = require('./utils/guestLimits');
 
 const PDF_EXTS = new Set(['.pdf']);
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png']);
@@ -148,13 +149,20 @@ function createPdfRouter(deps) {
   function pdfConcurrencyMiddleware(toolName) {
     return (req, res, next) => {
       let directWakeLock = null;
+      let releaseGuestSlot = () => {};
       req._pdfLockAcquired = false;
       const pdfStartTime = Date.now();
+      try {
+        releaseGuestSlot = acquireGuestJobSlot(req, deps.queueManager, deps.jobs);
+      } catch (guestErr) {
+        return next(guestErr);
+      }
       if (concurrencyLock) {
         try {
           concurrencyLock.acquirePdfLock(toolName);
           req._pdfLockAcquired = true;
         } catch (err) {
+          try { releaseGuestSlot(); } catch (e) {}
           return next(err);
         }
       } else if (wakeLockManager) {
@@ -164,6 +172,7 @@ function createPdfRouter(deps) {
       const release = (status) => {
         if (!released) {
           released = true;
+          try { releaseGuestSlot(); } catch (e) {}
           const durationMs = Date.now() - pdfStartTime;
           if (deps.recordAnalyticsEvent && typeof deps.recordAnalyticsEvent === 'function') {
             try {
@@ -676,6 +685,12 @@ function createPdfRouter(deps) {
       throw createHttpError(400, `Select at least ${minCount} PDF file${minCount === 1 ? '' : 's'}.`);
     }
 
+    if (req.user && req.user.role === 'guest') {
+      for (const s of sources) {
+        assertGuestFileSizeAllowed(req, sourceSizeBytes(s), sourceLabel(s));
+      }
+    }
+
     return sources;
   }
 
@@ -704,6 +719,12 @@ function createPdfRouter(deps) {
 
     if (sources.length < minCount) {
       throw createHttpError(400, `Select at least ${minCount} image${minCount === 1 ? '' : 's'} (JPG or PNG).`);
+    }
+
+    if (req.user && req.user.role === 'guest') {
+      for (const s of sources) {
+        assertGuestFileSizeAllowed(req, sourceSizeBytes(s), sourceLabel(s));
+      }
     }
 
     return sources;
@@ -777,6 +798,9 @@ function createPdfRouter(deps) {
     const directPath = getBodyValue(body, 'inputPath') || getBodyValue(body, 'filePath');
     if (directPath) {
       const resolved = resolveInputFile(directPath, PDF_EXTS, 'PDF file');
+      if (req.user && req.user.role === 'guest') {
+        assertGuestFileSizeAllowed(req, fs.statSync(resolved).size, path.basename(resolved));
+      }
       return { path: resolved, name: path.basename(resolved), isDirect: true };
     }
 
@@ -786,7 +810,13 @@ function createPdfRouter(deps) {
     }
 
     validateExtension(uploadFile.name, PDF_EXTS, 'PDF file');
+    if (req.user && req.user.role === 'guest') {
+      assertGuestFileSizeAllowed(req, sourceSizeBytes({ kind: 'upload', file: uploadFile }), uploadFile.name);
+    }
     const tempPath = await materializeUpload(uploadFile, '.pdf');
+    if (req.user && req.user.role === 'guest') {
+      assertGuestFileSizeAllowed(req, fs.statSync(tempPath).size, uploadFile.name);
+    }
     return { path: tempPath, name: uploadFile.name, isDirect: false };
   }
 
@@ -943,8 +973,14 @@ function createPdfRouter(deps) {
         throw createHttpError(400, 'Select a PDF file or upload one.');
       }
       validateExtension(uploadFile.name, PDF_EXTS, 'PDF file');
+      if (req.user && req.user.role === 'guest') {
+        assertGuestFileSizeAllowed(req, sourceSizeBytes({ kind: 'upload', file: uploadFile }), uploadFile.name);
+      }
       sourcePath = await materializeUpload(uploadFile, '.pdf');
       sourceName = uploadFile.name;
+    }
+    if (req.user && req.user.role === 'guest') {
+      assertGuestFileSizeAllowed(req, fs.statSync(sourcePath).size, sourceName);
     }
 
     const isRemote = Boolean(body.isRemoteUpload || (directPath && TEMP_UPLOADS_DIR && isPathWithin(directPath, TEMP_UPLOADS_DIR)));
@@ -1476,8 +1512,14 @@ function createPdfRouter(deps) {
         throw createHttpError(400, 'Select a PDF file or upload one.');
       }
       validateExtension(uploadFile.name, PDF_EXTS, 'PDF file');
+      if (req.user && req.user.role === 'guest') {
+        assertGuestFileSizeAllowed(req, sourceSizeBytes({ kind: 'upload', file: uploadFile }), uploadFile.name);
+      }
       sourcePath = await materializeUpload(uploadFile, '.pdf');
       sourceName = uploadFile.name;
+    }
+    if (req.user && req.user.role === 'guest') {
+      assertGuestFileSizeAllowed(req, fs.statSync(sourcePath).size, sourceName);
     }
 
     const dpi = parsePositiveInt(body.dpi, 150, 36, 600);

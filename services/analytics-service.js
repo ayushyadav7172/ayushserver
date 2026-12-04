@@ -4,6 +4,7 @@ const os = require('os');
 const { databaseManager } = require('../database/database');
 const { queueManager } = require('./queue-manager');
 const { cleanupManager } = require('./cleanup-manager');
+const { getGuestLimitsSnapshot } = require('../utils/guestLimits');
 
 class AnalyticsService {
   constructor(options = {}) {
@@ -133,7 +134,8 @@ class AnalyticsService {
       ffmpeg: ffmpegStats,
       image: imageStats,
       pdf: pdfStats,
-      storage: this._cachedStorageStats
+      storage: this._cachedStorageStats,
+      guestLimits: getGuestLimitsSnapshot()
     };
   }
 

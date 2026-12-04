@@ -309,9 +309,59 @@
         </div>
       </div>
     </div>
+
+    <div class="section-grid">
+      <!-- Panel 7: Dynamic Guest Policy & Upload Quota Control (Admin Only) -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <h2>Guest Access &amp; Upload Quota</h2>
+          <span id="guestUploadLimitBadge" class="status-badge" style="background:rgba(56,189,248,0.12); color:var(--dash-primary);">100 MB</span>
+        </div>
+        <div class="metrics-list">
+          <div class="metric-item">
+            <span class="metric-label">Guest Login</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+              <span id="metricAllowGuest" class="metric-value">Enabled</span>
+              <button id="btnEnableGuest" class="btn-dash" type="button" style="padding:4px 9px; font-size:11px;">Enable</button>
+              <button id="btnDisableGuest" class="btn-dash" type="button" style="padding:4px 9px; font-size:11px;">Disable</button>
+            </div>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">Max Concurrent Guest Jobs</span>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <input id="inputGuestMaxConcurrent" type="number" min="1" max="50" step="1" value="1" style="width:60px; padding:4px 6px; border-radius:6px; border:1px solid var(--dash-border); background:var(--dash-bg); color:var(--dash-text); text-align:center; font-size:12px;">
+              <button id="btnSaveGuestConcurrency" class="btn-dash" type="button" style="padding:4px 10px; font-size:11px;">Set</button>
+            </div>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">Current Quota Source</span>
+            <span id="metricGuestLimitSource" class="metric-value">Default (100 MB)</span>
+          </div>
+          <div style="margin-top:8px; padding-top:12px; border-top:1px solid var(--dash-border); display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
+              <label for="inputGuestMaxMb" style="font-size:12px; color:var(--dash-muted);">Max File Size (MB):</label>
+              <input id="inputGuestMaxMb" type="number" min="0" max="102400" step="any" value="100" placeholder="0 = Unlimited" style="width:120px; padding:6px 8px; border-radius:6px; border:1px solid var(--dash-border); background:var(--dash-bg); color:var(--dash-text); font-size:13px;">
+              <button id="btnSaveGuestLimit" class="btn-dash" type="button" style="padding:6px 12px; font-size:12px;">Set Limit</button>
+              <button class="btn-dash btn-guest-preset" data-guest-limit="default" type="button" style="padding:6px 10px; font-size:11px;" title="Revert to GUEST_MAX_UPLOAD_MB / 100 MB default">Reset Default</button>
+            </div>
+            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+              <span style="font-size:11px; color:var(--dash-muted); margin-right:2px;">Presets:</span>
+              <button class="btn-dash btn-guest-preset" data-guest-limit="no-upload" type="button" style="padding:4px 8px; font-size:11px; color:var(--dash-danger); border-color:rgba(239,68,68,0.4);" title="Block all guest file uploads">No Upload</button>
+              <button class="btn-dash btn-guest-preset" data-guest-limit="50" type="button" style="padding:4px 8px; font-size:11px;">50 MB</button>
+              <button class="btn-dash btn-guest-preset" data-guest-limit="100" type="button" style="padding:4px 8px; font-size:11px;">100 MB</button>
+              <button class="btn-dash btn-guest-preset" data-guest-limit="500" type="button" style="padding:4px 8px; font-size:11px;">500 MB</button>
+              <button class="btn-dash btn-guest-preset" data-guest-limit="2048" type="button" style="padding:4px 8px; font-size:11px;">2 GB</button>
+              <button class="btn-dash btn-guest-preset" data-guest-limit="5120" type="button" style="padding:4px 8px; font-size:11px;">5 GB</button>
+              <button class="btn-dash btn-guest-preset" data-guest-limit="0" type="button" style="padding:4px 8px; font-size:11px;">Unlimited</button>
+            </div>
+            <div id="guestLimitFeedback" style="font-size:12px; min-height:16px; color:var(--dash-muted);">Set custom MB limit (0 = Unlimited, No Upload = block uploads). Disabling Guest Login keeps existing guests active until 40m of inactivity.</div>
+          </div>
+        </div>
+      </div>
+    </div>
   </main>
 
-  <script src="/auth.js?v=4"></script>
-  <script src="/dashboard.js"></script>
+  <script src="/auth.js?v=5"></script>
+  <script src="/dashboard.js?v=5"></script>
 </body>
 </html>

@@ -74,6 +74,14 @@
         try { localStorage.removeItem('ayush_session_token'); } catch (e) {}
       }
 
+      if (data && data.allowGuest === false) {
+        if (btnGuestFromReg) btnGuestFromReg.style.display = 'none';
+        if (btnGuestFromLogin) btnGuestFromLogin.style.display = 'none';
+        document.querySelectorAll('.auth-divider, .guest-note').forEach(el => {
+          el.style.display = 'none';
+        });
+      }
+
       loadingSection.style.display = 'none';
 
       // If user is already an admin, redirect
@@ -223,6 +231,13 @@
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok || !data.success) {
+        if (res.status === 403) {
+          if (btnGuestFromReg) btnGuestFromReg.style.display = 'none';
+          if (btnGuestFromLogin) btnGuestFromLogin.style.display = 'none';
+          document.querySelectorAll('.auth-divider, .guest-note').forEach(el => {
+            el.style.display = 'none';
+          });
+        }
         throw new Error(data.error || 'Failed to start guest session.');
       }
 

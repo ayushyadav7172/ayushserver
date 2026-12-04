@@ -17,6 +17,14 @@
   const inputConcurrency = document.getElementById('inputConcurrency');
   const btnTriggerCleanup = document.getElementById('btnTriggerCleanup');
   const btnClearErrors = document.getElementById('btnClearErrors');
+  const inputGuestMaxMb = document.getElementById('inputGuestMaxMb');
+  const btnSaveGuestLimit = document.getElementById('btnSaveGuestLimit');
+  const inputGuestMaxConcurrent = document.getElementById('inputGuestMaxConcurrent');
+  const btnSaveGuestConcurrency = document.getElementById('btnSaveGuestConcurrency');
+  const btnEnableGuest = document.getElementById('btnEnableGuest');
+  const btnDisableGuest = document.getElementById('btnDisableGuest');
+  const guestLimitFeedback = document.getElementById('guestLimitFeedback');
+  const guestPresetButtons = document.querySelectorAll('.btn-guest-preset');
 
   // 1. Theme toggle
   if (themeToggle) {
@@ -132,7 +140,10 @@
       btnClearErrors.disabled = true;
       btnClearErrors.textContent = 'Clearing...';
       try {
-        const res = await fetch('/api/analytics/clear-errors', { method: 'POST' });
+        const res = await fetch('/api/analytics/clear-errors', {
+          method: 'POST',
+          credentials: 'same-origin'
+        });
         const data = await res.json();
         if (data.success) {
           await fetchDashboardStats();
@@ -159,6 +170,7 @@
       try {
         const res = await fetch('/api/queue/concurrency', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ limit: val })
         });
@@ -174,13 +186,164 @@
     });
   }
 
+  // 5b. Dynamic Guest Policy Controls (Admin: Enable/Disable Login, Concurrency, File Size / No Upload)
+  async function saveGuestSettings(payload, activeBtn = null) {
+    if (guestLimitFeedback) {
+      guestLimitFeedback.style.color = 'var(--dash-muted)';
+      guestLimitFeedback.textContent = 'Updating guest policy...';
+    }
+    if (activeBtn) activeBtn.disabled = true;
+    try {
+      const res = await fetch('/api/analytics/guest-limits', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        if (guestLimitFeedback) {
+          guestLimitFeedback.style.color = 'var(--dash-danger)';
+          guestLimitFeedback.textContent = data.error || `Failed (HTTP ${res.status})`;
+        }
+        return;
+      }
+      if (guestLimitFeedback) {
+        guestLimitFeedback.style.color = 'var(--dash-success)';
+        guestLimitFeedback.textContent = data.message || 'Guest settings updated.';
+      }
+      if (data.guestLimits) {
+        renderGuestLimits(data.guestLimits);
+      }
+      await triggerRefresh(false);
+    } catch (err) {
+      if (guestLimitFeedback) {
+        guestLimitFeedback.style.color = 'var(--dash-danger)';
+        guestLimitFeedback.textContent = 'Error updating settings: ' + err.message;
+      }
+    } finally {
+      if (activeBtn) activeBtn.disabled = false;
+    }
+  }
+
+  if (btnEnableGuest) {
+    btnEnableGuest.addEventListener('click', () => {
+      saveGuestSettings({ allowGuest: true }, btnEnableGuest);
+    });
+  }
+
+  if (btnDisableGuest) {
+    btnDisableGuest.addEventListener('click', () => {
+      saveGuestSettings({ allowGuest: false }, btnDisableGuest);
+    });
+  }
+
+  if (btnSaveGuestConcurrency && inputGuestMaxConcurrent) {
+    btnSaveGuestConcurrency.addEventListener('click', () => {
+      const raw = String(inputGuestMaxConcurrent.value || '').trim();
+      const n = parseInt(raw, 10);
+      if (raw === '' || isNaN(n) || n < 1 || n > 50 || String(n) !== raw) {
+        if (guestLimitFeedback) {
+          guestLimitFeedback.style.color = 'var(--dash-danger)';
+          guestLimitFeedback.textContent = 'Max concurrent guest jobs must be an integer between 1 and 50.';
+        }
+        return;
+      }
+      saveGuestSettings({ maxConcurrentJobs: n }, btnSaveGuestConcurrency);
+    });
+  }
+
+  if (btnSaveGuestLimit && inputGuestMaxMb) {
+    btnSaveGuestLimit.addEventListener('click', () => {
+      const raw = String(inputGuestMaxMb.value || '').trim();
+      const num = parseFloat(raw);
+      if (raw === '' || isNaN(num) || num < 0 || num > 102400) {
+        if (guestLimitFeedback) {
+          guestLimitFeedback.style.color = 'var(--dash-danger)';
+          guestLimitFeedback.textContent = 'Enter 0 (Unlimited), or 0.001–102400 MB, or click "No Upload".';
+        }
+        return;
+      }
+      saveGuestSettings({ maxUploadMb: num }, btnSaveGuestLimit);
+    });
+  }
+
+  if (guestPresetButtons && guestPresetButtons.length > 0) {
+    guestPresetButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-guest-limit');
+        if (val === 'default') {
+          saveGuestSettings({ maxUploadMb: null }, btn);
+        } else if (val === 'no-upload') {
+          if (inputGuestMaxMb) inputGuestMaxMb.value = '';
+          saveGuestSettings({ maxUploadMb: 'no-upload' }, btn);
+        } else {
+          const num = parseFloat(val);
+          if (inputGuestMaxMb && !isNaN(num)) inputGuestMaxMb.value = num;
+          saveGuestSettings({ maxUploadMb: num }, btn);
+        }
+      });
+    });
+  }
+
+  function renderGuestLimits(gl) {
+    if (!gl) return;
+    const badgeEl = document.getElementById('guestUploadLimitBadge');
+    const allowEl = document.getElementById('metricAllowGuest');
+    const srcEl = document.getElementById('metricGuestLimitSource');
+
+    if (badgeEl) {
+      if (gl.isUploadBlocked) {
+        badgeEl.textContent = 'No Upload';
+        badgeEl.className = 'status-badge status-danger';
+      } else {
+        badgeEl.textContent = gl.isUnlimited ? 'Unlimited' : `${gl.maxUploadMb} MB`;
+        badgeEl.className = gl.allowGuest ? 'status-badge status-healthy' : 'status-badge status-warning';
+      }
+    }
+    if (allowEl) {
+      allowEl.textContent = gl.allowGuest
+        ? 'Enabled'
+        : `Disabled (active guests expire after ${gl.inactiveRevokeMinutes || 40}m idle)`;
+      allowEl.style.color = gl.allowGuest ? 'var(--dash-success)' : 'var(--dash-warning)';
+    }
+    if (btnEnableGuest && btnDisableGuest) {
+      btnEnableGuest.style.borderColor = gl.allowGuest ? 'var(--dash-success)' : 'var(--dash-border)';
+      btnEnableGuest.style.color = gl.allowGuest ? 'var(--dash-success)' : 'var(--dash-text)';
+      btnDisableGuest.style.borderColor = !gl.allowGuest ? 'var(--dash-warning)' : 'var(--dash-border)';
+      btnDisableGuest.style.color = !gl.allowGuest ? 'var(--dash-warning)' : 'var(--dash-text)';
+    }
+    if (inputGuestMaxConcurrent && document.activeElement !== inputGuestMaxConcurrent) {
+      inputGuestMaxConcurrent.value = gl.maxConcurrentJobs || 1;
+    }
+    if (srcEl) {
+      const srcLabel = gl.source === 'dashboard'
+        ? (gl.isUploadBlocked ? 'Dashboard (No Upload)' : 'Dashboard (SQLite)')
+        : (gl.source === 'env' ? 'Environment (.env)' : 'Default (100 MB)');
+      srcEl.textContent = srcLabel;
+    }
+    if (inputGuestMaxMb && document.activeElement !== inputGuestMaxMb) {
+      if (gl.isUploadBlocked) {
+        inputGuestMaxMb.value = '';
+        inputGuestMaxMb.placeholder = 'No Upload (blocked)';
+      } else {
+        inputGuestMaxMb.placeholder = '0 = Unlimited';
+        inputGuestMaxMb.value = gl.isUnlimited ? 0 : (gl.maxUploadMb ?? 100);
+      }
+    }
+  }
+
   // 5. Run cleanup button
   if (btnTriggerCleanup) {
     btnTriggerCleanup.addEventListener('click', async () => {
       btnTriggerCleanup.disabled = true;
       btnTriggerCleanup.textContent = 'Cleaning...';
       try {
-        const res = await fetch('/api/cleanup/run', { method: 'POST' });
+        const res = await fetch('/api/cleanup/run', {
+          method: 'POST',
+          credentials: 'same-origin'
+        });
         const data = await res.json();
         alert(`Cleanup finished: ${data.totalDeleted || 0} files deleted.`);
         triggerRefresh(false);
@@ -218,7 +381,10 @@
 
   async function fetchDashboardStats() {
     try {
-      const res = await fetch('/api/analytics/stats');
+      const res = await fetch(`/api/analytics/stats?t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       renderDashboard(data);
@@ -394,6 +560,11 @@
 
     const sRetentionEl = document.getElementById('storageRetention');
     if (sRetentionEl && data.storage) sRetentionEl.textContent = `${data.storage.retentionMinutes || 30} minutes`;
+
+    // 7b. Guest Policy & Quota Panel
+    if (data.guestLimits) {
+      renderGuestLimits(data.guestLimits);
+    }
 
     // 6. Recent Errors Panel
     const errorContainer = document.getElementById('errorListContainer');

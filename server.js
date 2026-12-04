@@ -19,6 +19,18 @@ const { cleanupManager } = require('./services/cleanup-manager');
 const { backupManager } = require('./services/backup-manager');
 const { healthMonitor } = require('./services/health-monitor');
 const { analyticsService } = require('./services/analytics-service');
+const {
+  GUEST_DISABLED_INACTIVITY_MS,
+  isGuestAllowed,
+  setGuestAllowed,
+  setGuestMaxConcurrentJobs,
+  getGuestUploadLimitConfig,
+  setGuestMaxUploadMb,
+  getGuestLimitsSnapshot,
+  assertGuestConcurrentJobLimit,
+  acquireGuestJobSlot,
+  assertGuestFileSizeAllowed
+} = require('./utils/guestLimits');
 
 const app = express();
 app.disable('x-powered-by');
@@ -358,19 +370,45 @@ function setAuthCookie(res, token) {
   });
 }
 
+const PASSIVE_ACTIVITY_PATHS = new Set([
+  '/api/progress',
+  '/api/queue/status',
+  '/api/current-job',
+  '/api/health',
+  '/api/health/live',
+  '/api/health/ready',
+  '/api/analytics/stats'
+]);
+
 function authMiddleware(req, res, next) {
   const token = extractAuthToken(req);
   if (token) {
     const session = databaseManager.getAuthSession(token);
     if (session) {
+      const guestDisabled = session.role === 'guest' && !isGuestAllowed();
+      if (guestDisabled) {
+        // Already logged-in guests stay temporarily active until 40m of inactivity
+        const lastActive = Number(session.last_active || session.created_at || 0);
+        if (Date.now() - lastActive >= GUEST_DISABLED_INACTIVITY_MS) {
+          databaseManager.deleteAuthSession(token);
+          return next();
+        }
+      }
+
       req.authSession = session;
       req.user = {
         userId: session.user_id,
         username: session.username,
         role: session.role
       };
-      // Touch session to slide 1-hour inactivity expiration window in SQLite and browser cookie
-      databaseManager.touchAuthSession(token, AUTH_SESSION_MAX_AGE_MS);
+
+      const reqPath = String(req.path || '').split('?')[0];
+      if (!PASSIVE_ACTIVITY_PATHS.has(reqPath)) {
+        const touchWindowMs = guestDisabled
+          ? Math.min(AUTH_SESSION_MAX_AGE_MS, GUEST_DISABLED_INACTIVITY_MS)
+          : AUTH_SESSION_MAX_AGE_MS;
+        databaseManager.touchAuthSession(token, touchWindowMs);
+      }
       if (req.path === '/api/auth/status' || !req.cookies || !req.cookies[AUTH_COOKIE_NAME]) {
         setAuthCookie(res, token);
       }
@@ -379,12 +417,15 @@ function authMiddleware(req, res, next) {
   next();
 }
 
-// Periodic cleanup of expired auth sessions (every 15 minutes)
+// Periodic cleanup of expired auth sessions & 40m-idle disabled guest sessions
 setInterval(() => {
   try {
     databaseManager.cleanupExpiredSessions();
+    if (!isGuestAllowed()) {
+      databaseManager.revokeInactiveGuestSessions(GUEST_DISABLED_INACTIVITY_MS);
+    }
   } catch (e) {}
-}, 15 * 60 * 1000).unref();
+}, 5 * 60 * 1000).unref();
 
 // Middleware
 app.use(morgan('dev'));
@@ -2764,6 +2805,8 @@ app.use('/api/pdf', createPdfRouter({
   PROCESSED_DIR,
   cleanupTempUploadsOnError,
   wakeLockManager,
+  queueManager,
+  jobs,
   recordAnalyticsEvent: (evt) => analyticsService.recordEvent(evt)
 }));
 
@@ -3572,8 +3615,10 @@ imageRouter.post('/process', imageAsyncRoute(async (req, res) => {
   const normalized = normalizeImageRequest(body);
 
   let lockAcquired = false;
+  let releaseGuestSlot = () => {};
   const imageStartTime = Date.now();
   try {
+    releaseGuestSlot = acquireGuestJobSlot(req, queueManager, jobs);
     concurrencyLock.acquireImageLock(normalized.operation);
     lockAcquired = true;
     for (const p of rawPaths) {
@@ -3588,6 +3633,7 @@ imageRouter.post('/process', imageAsyncRoute(async (req, res) => {
         if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
           throw createHttpError(404, 'Image was not found.');
         }
+        assertGuestFileSizeAllowed(req, fs.statSync(resolved).size, path.basename(resolved));
         if (!IMAGE_STUDIO_EXTS.has(path.extname(resolved).toLowerCase())) {
           throw createHttpError(400, 'Unsupported image format.');
         }
@@ -3642,6 +3688,7 @@ imageRouter.post('/process', imageAsyncRoute(async (req, res) => {
         : 'No images could be processed.'
     });
   } finally {
+    try { releaseGuestSlot(); } catch (e) {}
     if (lockAcquired) concurrencyLock.releaseImageLock();
   }
 }));
@@ -3659,10 +3706,13 @@ app.get('/api/auth/status', (req, res) => {
     res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
     const hasAdmin = databaseManager.hasAnyAdmin();
     const authenticated = Boolean(req.user);
+    const guestLimits = getGuestLimitsSnapshot();
     res.json({
       success: true,
       hasAdmin,
       authenticated,
+      allowGuest: guestLimits.allowGuest,
+      guestLimits,
       user: req.user || null,
       expiresAt: req.authSession ? req.authSession.expires_at : null
     });
@@ -3779,6 +3829,12 @@ app.post('/api/auth/login', (req, res) => {
 // POST /api/auth/guest
 app.post('/api/auth/guest', (req, res) => {
   try {
+    if (!isGuestAllowed()) {
+      return res.status(403).json({
+        success: false,
+        error: 'Guest access is disabled by the server administrator.'
+      });
+    }
     const guestUsername = 'guest_' + crypto.randomBytes(3).toString('hex');
     const session = databaseManager.createAuthSession({
       userId: null,
@@ -3886,7 +3942,29 @@ app.get('/api/current-job', (req, res) => {
 // ======================== REMOTE UPLOAD & DOWNLOAD ENDPOINTS ========================
 // POST /api/upload: Upload files to uploads/ with no file size limit & 30-min auto-cleanup
 app.post('/api/upload', (req, res) => {
-  uploadMiddleware.any()(req, res, (err) => {
+  const isGuest = Boolean(req.user && req.user.role === 'guest');
+  const guestLimitCfg = isGuest ? getGuestUploadLimitConfig() : null;
+  if (isGuest && guestLimitCfg && guestLimitCfg.isUploadBlocked) {
+    return res.status(403).json({
+      success: false,
+      error: 'Guest uploads are disabled by the administrator (No Upload mode).'
+    });
+  }
+
+  const maxBytes = isGuest ? guestLimitCfg.maxBytes : Infinity;
+  const contentLength = parseInt(req.headers['content-length'] || '0', 10);
+  if (Number.isFinite(maxBytes) && contentLength > maxBytes) {
+    return res.status(413).json({
+      success: false,
+      error: `File exceeds guest upload limit (${formatBytes(maxBytes)}).`
+    });
+  }
+
+  const activeUpload = isGuest && Number.isFinite(maxBytes)
+    ? multer({ storage: uploadStorage, limits: { fileSize: maxBytes } })
+    : uploadMiddleware;
+
+  activeUpload.any()(req, res, (err) => {
     if (err) {
       // Clean up any files that were partially saved during this request
       if (req.files && Array.isArray(req.files)) {
@@ -3903,7 +3981,10 @@ app.post('/api/upload', (req, res) => {
       }
 
       if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(413).json({ success: false, error: 'File upload exceeds limit.' });
+        return res.status(413).json({
+          success: false,
+          error: isGuest ? `File exceeds guest upload limit (${formatBytes(maxBytes)}).` : 'File upload exceeds limit.'
+        });
       }
       return res.status(400).json({ success: false, error: err.message || 'File upload failed.' });
     }
@@ -4389,6 +4470,12 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
       return res.status(404).json({ error: `File not found on storage: ${filePath}` });
     }
 
+    let guestKey = null;
+    if (req.user && req.user.role === 'guest') {
+      assertGuestFileSizeAllowed(req, fs.statSync(resolvedPath).size, path.basename(resolvedPath));
+      guestKey = assertGuestConcurrentJobLimit(req, queueManager, jobs);
+    }
+
     // 1. Analyze media info and get exact duration
     let totalDurationSec = await getVideoDuration(resolvedPath);
     let meta = null;
@@ -4555,7 +4642,8 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
       executable: 'ffmpeg',
       execArgs: ffmpegArgs,
       workingDir: isRemoteUpload ? PROCESSED_DIR : dir,
-      commandString
+      commandString,
+      _guestKey: guestKey || undefined
     };
 
     const canonicalJob = queueManager.enqueue(jobPayload);
@@ -5308,10 +5396,74 @@ app.get('/api/port-status/:port', requireAdminAccess(), async (req, res) => {
 // ==================== ANALYTICS API ====================
 app.get('/api/analytics/stats', async (req, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
     const stats = await analyticsService.getDashboardStatsAsync();
     res.json(stats);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/analytics/guest-limits', requireAdminAccess(), (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+    res.json({ success: true, guestLimits: getGuestLimitsSnapshot() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/analytics/guest-limits', requireAdminAccess(), (req, res) => {
+  try {
+    const body = req.body || {};
+    const messages = [];
+    const hasAllowGuest = Object.prototype.hasOwnProperty.call(body, 'allowGuest');
+    const hasMaxUpload = Object.prototype.hasOwnProperty.call(body, 'maxUploadMb');
+    const hasMaxConc = Object.prototype.hasOwnProperty.call(body, 'maxConcurrentJobs');
+
+    if (!hasAllowGuest && !hasMaxUpload && !hasMaxConc) {
+      return res.status(400).json({
+        success: false,
+        error: 'Provide at least one setting: allowGuest, maxUploadMb, or maxConcurrentJobs.'
+      });
+    }
+
+    if (hasAllowGuest) {
+      const allowCfg = setGuestAllowed(body.allowGuest);
+      messages.push(allowCfg.allowGuest
+        ? 'Guest login enabled.'
+        : 'Guest login disabled for new guests (active guests expire after 40m of inactivity).');
+    }
+
+    if (hasMaxConc) {
+      const concCfg = setGuestMaxConcurrentJobs(body.maxConcurrentJobs);
+      messages.push(`Max concurrent guest jobs set to ${concCfg.maxConcurrentJobs}.`);
+    }
+
+    if (hasMaxUpload) {
+      const uploadCfg = setGuestMaxUploadMb(body.maxUploadMb);
+      if (uploadCfg.isUploadBlocked) {
+        messages.push('Guest uploads blocked (No Upload mode).');
+      } else if (uploadCfg.isUnlimited) {
+        messages.push('Guest upload file size limit set to Unlimited.');
+      } else {
+        messages.push(`Guest upload file size limit updated to ${uploadCfg.maxMb} MB.`);
+      }
+    }
+
+    res.json({
+      success: true,
+      message: messages.join(' '),
+      guestLimits: getGuestLimitsSnapshot()
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 

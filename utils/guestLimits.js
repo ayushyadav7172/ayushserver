@@ -1,0 +1,312 @@
+'use strict';
+
+const { databaseManager } = require('../database/database');
+
+const GUEST_DISABLED_INACTIVITY_MS = 40 * 60 * 1000; // 40 minutes idle timeout when guest login is disabled
+const activeGuestDirectJobs = new Map(); // guestKey -> active direct count (Image / PDF studios)
+
+function createHttpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function getClientIp(req) {
+  if (!req) return 'unknown';
+  const cfIp = req.headers && req.headers['cf-connecting-ip'];
+  if (cfIp && typeof cfIp === 'string') return cfIp.trim();
+  const xff = req.headers && req.headers['x-forwarded-for'];
+  if (xff && typeof xff === 'string') return xff.split(',')[0].trim();
+  return req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function safeGetSetting(key) {
+  try {
+    if (!databaseManager || !databaseManager.db) return undefined;
+    return databaseManager.getSetting(key, null);
+  } catch (e) {
+    return undefined;
+  }
+}
+
+// -------------------- 1. GUEST LOGIN ENABLE / DISABLE --------------------
+function getGuestAllowConfig() {
+  const persisted = safeGetSetting('allow_guest');
+  if (typeof persisted === 'boolean') {
+    return { allowGuest: persisted, source: 'dashboard' };
+  }
+  if (persisted !== undefined && persisted !== null && String(persisted).trim() !== '') {
+    const norm = String(persisted).trim().toLowerCase();
+    if (['true', '1', 'yes', 'on'].includes(norm)) return { allowGuest: true, source: 'dashboard' };
+    if (['false', '0', 'no', 'off'].includes(norm)) return { allowGuest: false, source: 'dashboard' };
+  }
+
+  const raw = process.env.ALLOW_GUEST;
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+    const normalized = String(raw).trim().toLowerCase();
+    return {
+      allowGuest: !['false', '0', 'no', 'off'].includes(normalized),
+      source: 'env'
+    };
+  }
+  return { allowGuest: true, source: 'default' };
+}
+
+function isGuestAllowed() {
+  return getGuestAllowConfig().allowGuest;
+}
+
+function setGuestAllowed(rawAllow) {
+  if (rawAllow === null || rawAllow === undefined || String(rawAllow).trim() === '' ||
+      String(rawAllow).trim().toLowerCase() === 'default' || String(rawAllow).trim().toLowerCase() === 'reset') {
+    databaseManager.setSetting('allow_guest', null);
+    return getGuestAllowConfig();
+  }
+  if (typeof rawAllow === 'boolean') {
+    databaseManager.setSetting('allow_guest', rawAllow);
+    return getGuestAllowConfig();
+  }
+  const norm = String(rawAllow).trim().toLowerCase();
+  if (['true', '1', 'yes', 'on', 'enable', 'enabled'].includes(norm)) {
+    databaseManager.setSetting('allow_guest', true);
+    return getGuestAllowConfig();
+  }
+  if (['false', '0', 'no', 'off', 'disable', 'disabled'].includes(norm)) {
+    databaseManager.setSetting('allow_guest', false);
+    return getGuestAllowConfig();
+  }
+  throw new Error('allowGuest must be true or false (or "default" to reset).');
+}
+
+// -------------------- 2. MAX CONCURRENT GUEST JOBS --------------------
+function getGuestConcurrentJobsConfig() {
+  const persisted = safeGetSetting('guest_max_concurrent_jobs');
+  if (persisted !== undefined && persisted !== null && String(persisted).trim() !== '') {
+    const n = parseInt(persisted, 10);
+    if (Number.isFinite(n) && n >= 1) {
+      return { maxConcurrentJobs: n, source: 'dashboard' };
+    }
+  }
+
+  const envRaw = process.env.GUEST_MAX_CONCURRENT_JOBS;
+  if (envRaw !== undefined && envRaw !== null && String(envRaw).trim() !== '') {
+    const n = parseInt(envRaw, 10);
+    if (Number.isFinite(n) && n >= 1) {
+      return { maxConcurrentJobs: n, source: 'env' };
+    }
+  }
+
+  return { maxConcurrentJobs: 1, source: 'default' };
+}
+
+function getGuestMaxConcurrentJobs() {
+  return getGuestConcurrentJobsConfig().maxConcurrentJobs;
+}
+
+function setGuestMaxConcurrentJobs(rawLimit) {
+  if (rawLimit === null || rawLimit === undefined || String(rawLimit).trim() === '' ||
+      String(rawLimit).trim().toLowerCase() === 'default' || String(rawLimit).trim().toLowerCase() === 'reset') {
+    databaseManager.setSetting('guest_max_concurrent_jobs', null);
+    return getGuestConcurrentJobsConfig();
+  }
+
+  const trimmed = String(rawLimit).trim();
+  const n = parseInt(trimmed, 10);
+  if (!Number.isFinite(n) || n < 1 || n > 50 || trimmed !== String(n)) {
+    throw new Error('Max concurrent guest jobs must be an integer between 1 and 50.');
+  }
+  databaseManager.setSetting('guest_max_concurrent_jobs', n);
+  return getGuestConcurrentJobsConfig();
+}
+
+// -------------------- 3. GUEST UPLOAD FILE SIZE / NO UPLOAD --------------------
+function parseGuestUploadMbValue(raw, source) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === 'no-upload' || normalized === 'none' || normalized === 'disabled' || normalized === 'block' || normalized === '-1') {
+    return { source, maxMb: -1, maxBytes: 0, isUnlimited: false, isUploadBlocked: true };
+  }
+  if (normalized === '0' || normalized === 'unlimited') {
+    return { source, maxMb: 0, maxBytes: Infinity, isUnlimited: true, isUploadBlocked: false };
+  }
+  const mb = parseFloat(normalized);
+  if (Number.isFinite(mb) && mb > 0) {
+    return { source, maxMb: mb, maxBytes: Math.round(mb * 1024 * 1024), isUnlimited: false, isUploadBlocked: false };
+  }
+  return null;
+}
+
+function getGuestUploadLimitConfig() {
+  const persisted = safeGetSetting('guest_max_upload_mb');
+  const fromDb = parseGuestUploadMbValue(persisted, 'dashboard');
+  if (fromDb) return fromDb;
+
+  const fromEnv = parseGuestUploadMbValue(process.env.GUEST_MAX_UPLOAD_MB, 'env');
+  if (fromEnv) return fromEnv;
+
+  return {
+    source: 'default',
+    maxMb: 100,
+    maxBytes: 100 * 1024 * 1024,
+    isUnlimited: false,
+    isUploadBlocked: false
+  };
+}
+
+function setGuestMaxUploadMb(rawLimitMb) {
+  if (rawLimitMb === null || rawLimitMb === undefined || String(rawLimitMb).trim() === '' ||
+      String(rawLimitMb).trim().toLowerCase() === 'default' || String(rawLimitMb).trim().toLowerCase() === 'reset') {
+    databaseManager.setSetting('guest_max_upload_mb', null);
+    return getGuestUploadLimitConfig();
+  }
+
+  const normalized = String(rawLimitMb).trim().toLowerCase();
+  if (normalized === 'no-upload' || normalized === 'none' || normalized === 'disabled' || normalized === 'block' || normalized === '-1') {
+    databaseManager.setSetting('guest_max_upload_mb', 'none');
+    return getGuestUploadLimitConfig();
+  }
+
+  if (normalized === '0' || normalized === 'unlimited') {
+    databaseManager.setSetting('guest_max_upload_mb', 0);
+    return getGuestUploadLimitConfig();
+  }
+
+  const mb = parseFloat(normalized);
+  if (!Number.isFinite(mb) || mb < 0 || mb > 102400) {
+    throw new Error('Guest file size limit must be between 0.001 and 102400 MB, 0 (unlimited), or "no-upload".');
+  }
+
+  const rounded = Math.round(mb * 1000) / 1000;
+  databaseManager.setSetting('guest_max_upload_mb', rounded);
+  return getGuestUploadLimitConfig();
+}
+
+function getGuestMaxUploadBytes() {
+  return getGuestUploadLimitConfig().maxBytes;
+}
+
+// -------------------- 4. SNAPSHOT & ENFORCEMENT HELPERS --------------------
+function getGuestLimitsSnapshot() {
+  const allowCfg = getGuestAllowConfig();
+  const uploadLimitCfg = getGuestUploadLimitConfig();
+  const concCfg = getGuestConcurrentJobsConfig();
+  return {
+    allowGuest: allowCfg.allowGuest,
+    allowGuestSource: allowCfg.source,
+    inactiveRevokeMinutes: Math.round(GUEST_DISABLED_INACTIVITY_MS / 60000),
+    maxUploadMb: uploadLimitCfg.maxMb,
+    maxUploadBytes: Number.isFinite(uploadLimitCfg.maxBytes) ? uploadLimitCfg.maxBytes : null,
+    isUnlimited: Boolean(uploadLimitCfg.isUnlimited),
+    isUploadBlocked: Boolean(uploadLimitCfg.isUploadBlocked),
+    source: uploadLimitCfg.source,
+    maxConcurrentJobs: concCfg.maxConcurrentJobs,
+    maxConcurrentJobsSource: concCfg.source
+  };
+}
+
+function getGuestIdentityKey(req) {
+  if (!req || !req.user || req.user.role !== 'guest') return null;
+  if (req.authSession && req.authSession.token) {
+    return `token:${req.authSession.token}`;
+  }
+  return `ip:${getClientIp(req)}:user:${req.user.username || 'guest'}`;
+}
+
+function getGuestActiveMediaCount(req, queueManager, jobsMap) {
+  const guestKey = getGuestIdentityKey(req);
+  if (!guestKey) return 0;
+
+  let count = 0;
+  const seenIds = new Set();
+
+  if (queueManager && queueManager.activeJobs) {
+    for (const [id, ctx] of queueManager.activeJobs.entries()) {
+      if (ctx && ctx.job && ctx.job._guestKey === guestKey) {
+        seenIds.add(id);
+        count++;
+      }
+    }
+  }
+  if (queueManager && Array.isArray(queueManager.queue)) {
+    for (const qItem of queueManager.queue) {
+      const id = typeof qItem === 'string' ? qItem : qItem && qItem.id;
+      if (!id || seenIds.has(id)) continue;
+      const job = jobsMap ? jobsMap.get(id) : null;
+      if (job && job._guestKey === guestKey && (job.status === 'queued' || job.status === 'processing')) {
+        seenIds.add(id);
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+function getGuestTotalActiveJobs(req, queueManager, jobsMap) {
+  const guestKey = getGuestIdentityKey(req);
+  if (!guestKey) return 0;
+  const directCount = activeGuestDirectJobs.get(guestKey) || 0;
+  const mediaCount = getGuestActiveMediaCount(req, queueManager, jobsMap);
+  return directCount + mediaCount;
+}
+
+function assertGuestConcurrentJobLimit(req, queueManager, jobsMap) {
+  const guestKey = getGuestIdentityKey(req);
+  if (!guestKey) return null;
+
+  const limit = getGuestMaxConcurrentJobs();
+  const current = getGuestTotalActiveJobs(req, queueManager, jobsMap);
+  if (current >= limit) {
+    throw createHttpError(
+      429,
+      `Guest concurrency limit reached (${current}/${limit} active job${limit === 1 ? '' : 's'}). Wait for your current job to finish.`
+    );
+  }
+  return guestKey;
+}
+
+function acquireGuestJobSlot(req, queueManager, jobsMap) {
+  const guestKey = assertGuestConcurrentJobLimit(req, queueManager, jobsMap);
+  if (!guestKey) return () => {};
+
+  activeGuestDirectJobs.set(guestKey, (activeGuestDirectJobs.get(guestKey) || 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const cur = activeGuestDirectJobs.get(guestKey) || 0;
+    if (cur <= 1) activeGuestDirectJobs.delete(guestKey);
+    else activeGuestDirectJobs.set(guestKey, cur - 1);
+  };
+}
+
+function assertGuestFileSizeAllowed(req, bytes, label = 'File') {
+  if (!req || !req.user || req.user.role !== 'guest') return;
+  const cfg = getGuestUploadLimitConfig();
+  if (cfg.isUploadBlocked) {
+    throw createHttpError(403, 'Guest uploads and file processing are disabled by the administrator (No Upload mode).');
+  }
+  const maxBytes = cfg.maxBytes;
+  if (Number.isFinite(maxBytes) && Number.isFinite(bytes) && bytes > maxBytes) {
+    const maxMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+    throw createHttpError(413, `${label} exceeds guest maximum file size of ${maxMb} MB.`);
+  }
+}
+
+module.exports = {
+  GUEST_DISABLED_INACTIVITY_MS,
+  getGuestAllowConfig,
+  isGuestAllowed,
+  setGuestAllowed,
+  getGuestConcurrentJobsConfig,
+  getGuestMaxConcurrentJobs,
+  setGuestMaxConcurrentJobs,
+  getGuestUploadLimitConfig,
+  setGuestMaxUploadMb,
+  getGuestMaxUploadBytes,
+  getGuestLimitsSnapshot,
+  getGuestIdentityKey,
+  getGuestTotalActiveJobs,
+  assertGuestConcurrentJobLimit,
+  acquireGuestJobSlot,
+  assertGuestFileSizeAllowed
+};
