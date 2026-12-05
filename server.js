@@ -345,7 +345,14 @@ app.use((req, res, next) => {
 
 // ======================== AUTHENTICATION & ACCESS CONTROL ========================
 const AUTH_COOKIE_NAME = 'ayush_auth_token';
-const AUTH_SESSION_MAX_AGE_MS = 60 * 60 * 1000; // 1-hour session timeout
+const GUEST_SESSION_MAX_AGE_MS = 60 * 60 * 1000; // 1-hour session timeout for guests
+const ADMIN_SESSION_HOURS = Math.max(1, parseInt(process.env.ADMIN_SESSION_MAX_AGE_HOURS || '168', 10) || 168); // 7 days default
+const ADMIN_SESSION_MAX_AGE_MS = ADMIN_SESSION_HOURS * 60 * 60 * 1000;
+const AUTH_SESSION_MAX_AGE_MS = GUEST_SESSION_MAX_AGE_MS;
+
+function getSessionMaxAgeMs(role) {
+  return role === 'admin' ? ADMIN_SESSION_MAX_AGE_MS : GUEST_SESSION_MAX_AGE_MS;
+}
 
 function hashPassword(password, salt) {
   return crypto.scryptSync(password, salt, 64).toString('hex');
@@ -386,12 +393,12 @@ function extractAuthToken(req) {
   return list.length > 0 ? list[0] : null;
 }
 
-function setAuthCookie(res, token) {
+function setAuthCookie(res, token, maxAgeMs = GUEST_SESSION_MAX_AGE_MS) {
   if (!res || typeof res.cookie !== 'function' || !token) return;
   res.cookie(AUTH_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    maxAge: AUTH_SESSION_MAX_AGE_MS,
+    maxAge: maxAgeMs,
     path: '/'
   });
 }
@@ -438,15 +445,16 @@ function authMiddleware(req, res, next) {
     };
 
     const reqPath = String(req.path || '').split('?')[0];
+    const roleMaxAgeMs = getSessionMaxAgeMs(session.role);
     if (!PASSIVE_ACTIVITY_PATHS.has(reqPath)) {
       const touchWindowMs = guestDisabled
-        ? Math.min(AUTH_SESSION_MAX_AGE_MS, GUEST_DISABLED_INACTIVITY_MS)
-        : AUTH_SESSION_MAX_AGE_MS;
+        ? Math.min(GUEST_SESSION_MAX_AGE_MS, GUEST_DISABLED_INACTIVITY_MS)
+        : roleMaxAgeMs;
       databaseManager.touchAuthSession(matchedToken, touchWindowMs);
     }
     const cookieVal = req.cookies && req.cookies[AUTH_COOKIE_NAME];
     if (req.path === '/api/auth/status' || !cookieVal || cookieVal !== matchedToken) {
-      setAuthCookie(res, matchedToken);
+      setAuthCookie(res, matchedToken, roleMaxAgeMs);
     }
   }
   next();
@@ -3896,10 +3904,10 @@ app.post('/api/auth/register-admin', (req, res) => {
       userId: user.id,
       username: user.username,
       role: 'admin',
-      maxAgeMs: AUTH_SESSION_MAX_AGE_MS
+      maxAgeMs: ADMIN_SESSION_MAX_AGE_MS
     });
 
-    setAuthCookie(res, session.token);
+    setAuthCookie(res, session.token, ADMIN_SESSION_MAX_AGE_MS);
 
     res.status(201).json({
       success: true,
@@ -3989,15 +3997,16 @@ app.post('/api/auth/login', (req, res) => {
       }
     }
 
+    const sessionMaxAgeMs = getSessionMaxAgeMs(user.role);
     databaseManager.updateUserLastLogin(user.id);
     const session = databaseManager.createAuthSession({
       userId: user.id,
       username: user.username,
       role: user.role,
-      maxAgeMs: AUTH_SESSION_MAX_AGE_MS
+      maxAgeMs: sessionMaxAgeMs
     });
 
-    setAuthCookie(res, session.token);
+    setAuthCookie(res, session.token, sessionMaxAgeMs);
 
     res.json({
       success: true,
@@ -4025,10 +4034,10 @@ app.post('/api/auth/guest', (req, res) => {
       userId: null,
       username: guestUsername,
       role: 'guest',
-      maxAgeMs: AUTH_SESSION_MAX_AGE_MS
+      maxAgeMs: GUEST_SESSION_MAX_AGE_MS
     });
 
-    setAuthCookie(res, session.token);
+    setAuthCookie(res, session.token, GUEST_SESSION_MAX_AGE_MS);
 
     res.json({
       success: true,
@@ -6443,6 +6452,14 @@ let activeServerInstance = null;
 // Graceful Shutdown
 function gracefulShutdown(signal) {
   console.log(`[Server] Received ${signal}, starting graceful shutdown...`);
+  let finalized = false;
+  const finalizeAndExit = () => {
+    if (finalized) return;
+    finalized = true;
+    try { databaseManager.close(); } catch (e) {}
+    if (require.main === module) process.exit(0);
+  };
+
   try {
     queueManager.shutdown();
     for (const [id, proc] of activeProcesses.entries()) {
@@ -6454,19 +6471,14 @@ function gracefulShutdown(signal) {
     currentFFmpegProcess = null;
     cleanupManager.stopScheduler();
     backupManager.stopScheduler();
-    databaseManager.close();
     wakeLockManager.forceReleaseSync();
     if (activeServerInstance) {
       try {
         if (typeof activeServerInstance.closeAllConnections === 'function') {
           activeServerInstance.closeAllConnections();
         }
-        activeServerInstance.close(() => {
-          if (require.main === module) process.exit(0);
-        });
-        const forceExitTimer = setTimeout(() => {
-          if (require.main === module) process.exit(0);
-        }, 1500);
+        activeServerInstance.close(finalizeAndExit);
+        const forceExitTimer = setTimeout(finalizeAndExit, 1500);
         if (forceExitTimer.unref) forceExitTimer.unref();
         return;
       } catch (e) {}
@@ -6474,9 +6486,7 @@ function gracefulShutdown(signal) {
   } catch (e) {
     console.warn('[Server] Error during graceful shutdown:', e.message);
   }
-  if (require.main === module) {
-    process.exit(0);
-  }
+  finalizeAndExit();
 }
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

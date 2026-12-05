@@ -49,7 +49,7 @@ function getGuestAllowConfig() {
       source: 'env'
     };
   }
-  return { allowGuest: true, source: 'default' };
+  return { allowGuest: false, source: 'default' };
 }
 
 function isGuestAllowed() {

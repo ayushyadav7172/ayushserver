@@ -113,6 +113,7 @@
     if (!expiresAt) return;
 
     const remainingMs = Math.max(0, expiresAt - Date.now());
+    const safeDelayMs = Math.min(remainingMs, 2147000000);
     console.log(`[Auth] Session expires in ${Math.round(remainingMs / 1000)}s`);
 
     logoutTimer = setTimeout(async () => {
@@ -132,12 +133,20 @@
           scheduleAutoLogout(checkData.expiresAt);
           return;
         }
-      } catch (e) {}
+        if (checkRes.status >= 500) {
+          scheduleAutoLogout(Date.now() + 30000);
+          return;
+        }
+      } catch (e) {
+        // Server restarting / temporary network interruption — retry check shortly without logging out
+        scheduleAutoLogout(Date.now() + 30000);
+        return;
+      }
 
       clearStoredAuthToken();
-      alert('Your session has expired after 1 hour of inactivity. Please log in again.');
+      alert('Your session has expired. Please log in again.');
       window.location.href = '/login?expired=1';
-    }, remainingMs);
+    }, safeDelayMs);
   }
 
   // Intercept global fetch for fallback session header & 401 Unauthorized responses
@@ -165,10 +174,32 @@
     }
 
     const response = await originalFetch.apply(this, args);
-    if (response.status === 401 && !window.location.pathname.startsWith('/login')) {
-      clearStoredAuthToken();
-      console.warn('[Auth] Received 401 Unauthorized from backend. Redirecting to login.');
-      window.location.href = '/login?expired=1';
+    if (
+      response.status === 401 &&
+      !window.location.pathname.startsWith('/login') &&
+      !urlStr.includes('/api/auth/change-password') &&
+      !urlStr.includes('/api/auth/login')
+    ) {
+      // Verify session truly ended before clearing localStorage (protects against restart races)
+      let confirmedInvalid = false;
+      try {
+        const stHeaders = storedToken ? { 'X-Auth-Token': storedToken } : {};
+        const stRes = await originalFetch(`/api/auth/status?t=${Date.now()}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: stHeaders
+        });
+        if (stRes.ok) {
+          const stData = await stRes.json().catch(() => ({}));
+          if (stData && stData.authenticated === false) confirmedInvalid = true;
+        }
+      } catch (e) {}
+
+      if (confirmedInvalid) {
+        clearStoredAuthToken();
+        console.warn('[Auth] Session rejected by backend. Redirecting to login.');
+        window.location.href = '/login?expired=1';
+      }
     }
     return response;
   };

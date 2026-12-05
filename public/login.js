@@ -50,7 +50,7 @@
   function handleUrlParams() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('expired') === '1') {
-      showAlert('Your session expired after 1 hour of inactivity. Please log in again.', 'warning');
+      showAlert('Your session has expired. Please log in again.', 'warning');
     } else if (params.get('logout') === '1') {
       showAlert('You have been logged out successfully.', 'success');
     } else if (params.get('denied') === '1') {

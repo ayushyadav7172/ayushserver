@@ -37,6 +37,8 @@ describe('Security Verification: Authentication, RBAC & Bypass Prevention', () =
         savedGuestSettings[k] = databaseManager.getSetting(k, null);
         databaseManager.setSetting(k, null);
       }
+      // Explicitly enable guest access for auth/RBAC tests that verify guest isolation
+      databaseManager.setSetting('allow_guest', true);
     } catch (e) {}
 
     // Start ephemeral test server

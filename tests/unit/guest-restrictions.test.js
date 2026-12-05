@@ -83,40 +83,53 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
     return headers;
   }
 
-  test('dashboard UI serves guest restriction controls and analytics API blocks guests (403)', async () => {
-    const dashRes = await fetch(`${baseUrl}/dashboard`, { headers: getAdminHeaders(false) });
-    assert.equal(dashRes.status, 200);
-    const dashHtml = await dashRes.text();
-    assert.ok(dashHtml.includes('id="btnEnableGuest"'));
-    assert.ok(dashHtml.includes('id="btnDisableGuest"'));
-    assert.ok(dashHtml.includes('id="inputGuestMaxConcurrent"'));
-    assert.ok(dashHtml.includes('id="inputGuestMaxMb"'));
-    assert.ok(dashHtml.includes('data-guest-limit="no-upload"'));
-    assert.ok(dashHtml.includes('id="btnForceLogoutGuests"'));
-    assert.ok(dashHtml.includes('id="inputAdminMaxSessions"'));
-    assert.ok(dashHtml.includes('id="btnForceLogoutOtherAdmins"'));
-    assert.ok(dashHtml.includes('id="btnForceLogoutAllAdmins"'));
+  test('dashboard UI serves guest restriction controls, guest login defaults to disabled, and analytics API blocks guests (403)', async () => {
+    try {
+      // By default (allow_guest unset/null), guest login is disabled
+      const defaultStatus = await (await fetch(`${baseUrl}/api/auth/status`, { headers: { 'Connection': 'close' } })).json();
+      assert.equal(defaultStatus.allowGuest, false);
+      const blockedDefaultGuest = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
+      assert.equal(blockedDefaultGuest.status, 403);
 
-    const guestRes = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
-    assert.equal(guestRes.status, 200);
-    const guestData = await guestRes.json();
-    const guestCookie = `ayush_auth_token=${guestData.token}`;
+      const dashRes = await fetch(`${baseUrl}/dashboard`, { headers: getAdminHeaders(false) });
+      assert.equal(dashRes.status, 200);
+      const dashHtml = await dashRes.text();
+      assert.ok(dashHtml.includes('id="btnEnableGuest"'));
+      assert.ok(dashHtml.includes('id="btnDisableGuest"'));
+      assert.ok(dashHtml.includes('id="inputGuestMaxConcurrent"'));
+      assert.ok(dashHtml.includes('id="inputGuestMaxMb"'));
+      assert.ok(dashHtml.includes('data-guest-limit="no-upload"'));
+      assert.ok(dashHtml.includes('id="btnForceLogoutGuests"'));
+      assert.ok(dashHtml.includes('id="inputAdminMaxSessions"'));
+      assert.ok(dashHtml.includes('id="btnForceLogoutOtherAdmins"'));
+      assert.ok(dashHtml.includes('id="btnForceLogoutAllAdmins"'));
 
-    const forbiddenGet = await fetch(`${baseUrl}/api/analytics/guest-limits`, {
-      headers: { 'Cookie': guestCookie, 'Connection': 'close' }
-    });
-    assert.equal(forbiddenGet.status, 403);
+      // Enable guest login for RBAC check
+      databaseManager.setSetting('allow_guest', true);
+      const guestRes = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
+      assert.equal(guestRes.status, 200);
+      const guestData = await guestRes.json();
+      const guestCookie = `ayush_auth_token=${guestData.token}`;
 
-    const forbiddenPost = await fetch(`${baseUrl}/api/analytics/guest-limits`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Cookie': guestCookie, 'Connection': 'close' },
-      body: JSON.stringify({ maxUploadMb: 500 })
-    });
-    assert.equal(forbiddenPost.status, 403);
+      const forbiddenGet = await fetch(`${baseUrl}/api/analytics/guest-limits`, {
+        headers: { 'Cookie': guestCookie, 'Connection': 'close' }
+      });
+      assert.equal(forbiddenGet.status, 403);
+
+      const forbiddenPost = await fetch(`${baseUrl}/api/analytics/guest-limits`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Cookie': guestCookie, 'Connection': 'close' },
+        body: JSON.stringify({ maxUploadMb: 500 })
+      });
+      assert.equal(forbiddenPost.status, 403);
+    } finally {
+      databaseManager.setSetting('allow_guest', null);
+    }
   });
 
   test('admin can set dynamic file size MB limit, Unlimited (0), and No Upload mode for guests', async () => {
     try {
+      databaseManager.setSetting('allow_guest', true);
       const guestRes = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
       const guestData = await guestRes.json();
       const guestCookie = `ayush_auth_token=${guestData.token}`;
@@ -185,6 +198,7 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
       assert.equal(statsData.guestLimits.isUploadBlocked, true);
     } finally {
       databaseManager.setSetting('guest_max_upload_mb', null);
+      databaseManager.setSetting('allow_guest', null);
     }
   });
 
@@ -192,6 +206,7 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
     const prevQueueConc = queueManager.getConcurrency();
     try {
       // 1. Existing guest logs in while enabled
+      databaseManager.setSetting('allow_guest', true);
       const guestRes = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
       assert.equal(guestRes.status, 200);
       const guestData = await guestRes.json();
@@ -542,6 +557,7 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
       assert.equal(databaseManager.getAuthSession(d1.token), null);
       assert.equal(databaseManager.getAuthSession(d4Replaced.token), null);
     } finally {
+      try { databaseManager.setSetting('allow_guest', null); } catch (e) {}
       try { databaseManager.setSetting('admin_max_sessions', null); } catch (e) {}
       try { databaseManager.db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(tempUser.id); } catch (e) {}
       try { databaseManager.db.prepare('DELETE FROM users WHERE id = ?').run(tempUser.id); } catch (e) {}
@@ -555,6 +571,46 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
           insertSess.run(s.token, s.user_id, s.username, s.role, s.created_at, s.expires_at, s.last_active);
         } catch (e) {}
       }
+    }
+  });
+
+  test('admin login uses 7-day persistent TTL across DB restart while guest keeps 1-hour TTL and defaults disabled', async () => {
+    const tempUsername = `persist_admin_${Date.now()}`;
+    const tempPassword = 'PersistPassword123!';
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = crypto.scryptSync(tempPassword, salt, 64).toString('hex');
+    const tempUser = databaseManager.createUser({ username: tempUsername, passwordHash, salt, role: 'admin' });
+    let loginToken = '';
+    try {
+      databaseManager.setSetting('allow_guest', null);
+      const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Connection': 'close' },
+        body: JSON.stringify({ username: tempUsername, password: tempPassword })
+      });
+      assert.equal(loginRes.status, 200);
+      const loginData = await loginRes.json();
+      loginToken = loginData.token;
+
+      // Admin session expires >= 6 days in the future (default 7 days)
+      const remainingMs = loginData.expiresAt - Date.now();
+      assert.ok(remainingMs >= 6 * 24 * 60 * 60 * 1000, `Expected >=6 days TTL, got ${remainingMs}ms`);
+
+      // Simulate server restart: close & re-init SQLite database cleanly
+      databaseManager.close();
+      databaseManager.init();
+
+      const statusAfterRestart = await (await fetch(`${baseUrl}/api/auth/status`, {
+        headers: { 'X-Auth-Token': loginToken, 'Connection': 'close' }
+      })).json();
+      assert.equal(statusAfterRestart.authenticated, true);
+      assert.equal(statusAfterRestart.user.role, 'admin');
+      assert.equal(statusAfterRestart.allowGuest, false);
+    } finally {
+      if (loginToken) {
+        try { databaseManager.deleteAuthSession(loginToken); } catch (e) {}
+      }
+      try { databaseManager.db.prepare('DELETE FROM users WHERE id = ?').run(tempUser.id); } catch (e) {}
     }
   });
 });
