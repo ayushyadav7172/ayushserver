@@ -716,6 +716,55 @@ class DatabaseManager {
     };
   }
 
+  getSessionPublicId(token) {
+    return crypto.createHash('sha256').update(String(token || '')).digest('hex').slice(0, 16);
+  }
+
+  getAllActiveSessions(now = Date.now()) {
+    if (!this.db) this.init();
+    this.cleanupExpiredSessions();
+    const rows = this.db.prepare(
+      'SELECT token, user_id, username, role, created_at, expires_at, last_active FROM auth_sessions WHERE expires_at >= ? ORDER BY COALESCE(last_active, created_at, 0) DESC'
+    ).all(now);
+    return rows.map((row) => ({
+      sessionId: this.getSessionPublicId(row.token),
+      ...row
+    }));
+  }
+
+  revokeSessionByPublicId(sessionId) {
+    if (!this.db) this.init();
+    if (!sessionId) return { deleted: false, session: null };
+    const cleanId = String(sessionId).trim();
+    const rows = this.db.prepare('SELECT token, user_id, username, role, created_at, expires_at, last_active FROM auth_sessions').all();
+    for (const row of rows) {
+      if (this.getSessionPublicId(row.token) === cleanId) {
+        this.stmtDeleteSession.run(row.token);
+        return { deleted: true, session: row };
+      }
+    }
+    return { deleted: false, session: null };
+  }
+
+  updateUserCredentials(userId, updates = {}) {
+    if (!this.db) this.init();
+    const user = this.getUserById(userId);
+    if (!user) throw new Error('User not found.');
+    const nextUsername = updates.username ? String(updates.username).trim() : user.username;
+    if (nextUsername !== user.username) {
+      const existing = this.getUserByUsername(nextUsername);
+      if (existing && existing.id !== user.id) {
+        throw new Error('Username is already taken.');
+      }
+    }
+    const nextHash = updates.passwordHash || user.password_hash;
+    const nextSalt = updates.salt || user.salt;
+    this.db.prepare('UPDATE users SET username = ?, password_hash = ?, salt = ? WHERE id = ?')
+      .run(nextUsername, nextHash, nextSalt, user.id);
+    this.db.prepare('UPDATE auth_sessions SET username = ? WHERE user_id = ?').run(nextUsername, user.id);
+    return this.getUserById(user.id);
+  }
+
   getAllAdmins() {
     if (!this.db) this.init();
     return this.db.prepare("SELECT id, username, created_at, last_login FROM users WHERE role = 'admin'").all();

@@ -5,7 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { PDFDocument, degrees } = require('pdf-lib');
+const { PDFDocument, degrees, StandardFonts, rgb } = require('pdf-lib');
+const { buildZipFromFiles } = require('./utils/zipBuilder');
 const {
   acquireGuestJobSlot,
   assertGuestFileSizeAllowed,
@@ -1708,6 +1709,133 @@ function createPdfRouter(deps) {
       fileCount: files.length,
       files
     });
+  }));
+
+  router.post('/watermark', pdfConcurrencyMiddleware('PDF Watermark'), upload, asyncRoute(async (req, res) => {
+    const body = req.body || {};
+    const text = String(body.text || body.watermarkText || '').trim();
+    if (!text) {
+      throw createHttpError(400, 'Enter watermark text.');
+    }
+    if (text.length > 80) {
+      throw createHttpError(400, 'Watermark text must be 80 characters or fewer.');
+    }
+
+    const opacityRaw = parseFloat(body.opacity !== undefined ? body.opacity : 0.28);
+    const opacity = Number.isFinite(opacityRaw) ? Math.min(0.95, Math.max(0.05, opacityRaw)) : 0.28;
+    const position = String(body.position || 'diagonal').toLowerCase() === 'footer' ? 'footer' : 'diagonal';
+
+    const source = await resolveSinglePdfSource(req, body);
+    const isRemote = Boolean(body.isRemoteUpload || (source.isDirect && TEMP_UPLOADS_DIR && isPathWithin(source.path, TEMP_UPLOADS_DIR)));
+    const fallbackDir = (isRemote || !source.isDirect) ? EFFECTIVE_OUTPUT_DIR : path.dirname(source.path);
+    const outputDir = ensureOutputDir(getBodyValue(body, 'outputDir'), fallbackDir);
+    const outputPath = uniqueOutputPath(outputDir, `${baseStem(source.name)}_watermarked`, '.pdf');
+
+    let pageCount = 0;
+    try {
+      if (concurrencyLock && concurrencyLock.pdfJob) concurrencyLock.pdfJob.activeFiles.add(path.resolve(source.path));
+      let bytes = await readSource(source, req);
+      const pdfDoc = await loadPdfDocument(bytes, source.name);
+      bytes = null;
+
+      const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const pages = pdfDoc.getPages();
+      pageCount = pages.length;
+
+      for (const page of pages) {
+        if (isGuestAborted(req)) {
+          throw createHttpError(401, 'Guest session forcefully ended by administrator.');
+        }
+        const { width, height } = page.getSize();
+        const fontSize = position === 'footer'
+          ? Math.max(11, Math.min(18, Math.round(width * 0.025)))
+          : Math.max(22, Math.min(54, Math.round(Math.min(width, height) * 0.065)));
+        const textWidth = font.widthOfTextAtSize(text, fontSize);
+
+        if (position === 'footer') {
+          page.drawText(text, {
+            x: Math.max(16, (width - textWidth) / 2),
+            y: 18,
+            size: fontSize,
+            font,
+            color: rgb(0.35, 0.35, 0.35),
+            opacity
+          });
+        } else {
+          page.drawText(text, {
+            x: Math.max(20, (width - textWidth * 0.72) / 2),
+            y: Math.max(40, height / 2 - fontSize / 2),
+            size: fontSize,
+            font,
+            color: rgb(0.45, 0.45, 0.45),
+            opacity,
+            rotate: degrees(35)
+          });
+        }
+      }
+
+      await savePdf(pdfDoc, outputPath);
+    } catch (err) {
+      removeFileQuietly(outputPath);
+      throw err;
+    } finally {
+      if (concurrencyLock && concurrencyLock.pdfJob && concurrencyLock.pdfJob.activeFiles) {
+        concurrencyLock.pdfJob.activeFiles.delete(path.resolve(source.path));
+      }
+    }
+
+    res.json({
+      success: true,
+      tool: 'watermark',
+      message: `Added watermark to ${pageCount} page${pageCount === 1 ? '' : 's'}.`,
+      pageCount,
+      ...describeOutput(outputPath, req)
+    });
+  }));
+
+  router.post('/download-zip', asyncRoute(async (req, res) => {
+    const body = req.body || {};
+    const rawPaths = Array.isArray(body.paths) ? body.paths : [];
+    const outputDirInput = body.outputDir ? String(body.outputDir).trim() : '';
+
+    let targetPaths = [];
+    if (rawPaths.length > 0) {
+      for (const p of rawPaths) {
+        if (!p || typeof p !== 'string') continue;
+        const resolved = assertPathAllowed(p, 'ZIP entry');
+        if (req.user && req.user.role === 'guest') {
+          const allowedGuest = isPathWithin(resolved, EFFECTIVE_OUTPUT_DIR) || isPathWithin(resolved, EFFECTIVE_TEMP_DIR);
+          if (!allowedGuest) throw createHttpError(403, 'Access denied: Guests can only ZIP their processed files.');
+        }
+        if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+          targetPaths.push(resolved);
+        }
+      }
+    } else if (outputDirInput) {
+      const resolvedDir = assertPathAllowed(outputDirInput, 'Output directory');
+      if (req.user && req.user.role === 'guest') {
+        const allowedGuest = isPathWithin(resolvedDir, EFFECTIVE_OUTPUT_DIR);
+        if (!allowedGuest) throw createHttpError(403, 'Access denied: Guests can only ZIP their processed folder.');
+      }
+      if (!fs.existsSync(resolvedDir) || !fs.statSync(resolvedDir).isDirectory()) {
+        throw createHttpError(404, 'Output directory not found.');
+      }
+      const names = fs.readdirSync(resolvedDir)
+        .filter((name) => /\.(jpe?g|png|pdf|webp|avif)$/i.test(name))
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+      targetPaths = names.map((n) => path.join(resolvedDir, n));
+    }
+
+    if (targetPaths.length === 0) {
+      throw createHttpError(400, 'No valid files found to package into ZIP.');
+    }
+
+    const zipBuf = buildZipFromFiles(targetPaths);
+    const zipName = `pdf_batch_${Date.now()}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${zipName}"`);
+    res.setHeader('Content-Length', String(zipBuf.length));
+    res.send(zipBuf);
   }));
 
   router.use((err, req, res, next) => {

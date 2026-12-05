@@ -32,6 +32,18 @@
   const btnForceLogoutAllAdmins = document.getElementById('btnForceLogoutAllAdmins');
   const adminLimitFeedback = document.getElementById('adminLimitFeedback');
   const adminSessionPresetButtons = document.querySelectorAll('.btn-admin-session-preset');
+  const inputServerStorageQuotaMb = document.getElementById('inputServerStorageQuotaMb');
+  const btnSaveStorageQuota = document.getElementById('btnSaveStorageQuota');
+  const storageQuotaFeedback = document.getElementById('storageQuotaFeedback');
+  const inputCurrentAdminPwd = document.getElementById('inputCurrentAdminPwd');
+  const inputNewAdminUsername = document.getElementById('inputNewAdminUsername');
+  const inputNewAdminPwd = document.getElementById('inputNewAdminPwd');
+  const chkLogoutOtherAdmins = document.getElementById('chkLogoutOtherAdmins');
+  const btnChangeAdminCredentials = document.getElementById('btnChangeAdminCredentials');
+  const adminCredsFeedback = document.getElementById('adminCredsFeedback');
+  const btnRefreshSessions = document.getElementById('btnRefreshSessions');
+  const liveSessionsList = document.getElementById('liveSessionsList');
+  const liveSessionCountBadge = document.getElementById('liveSessionCountBadge');
 
   // 1. Theme toggle
   if (themeToggle) {
@@ -490,6 +502,145 @@
     btnForceLogoutAllAdmins.addEventListener('click', () => triggerForceLogoutAdmins('all', btnForceLogoutAllAdmins));
   }
 
+  // 5d. Server Storage Quota Control
+  if (btnSaveStorageQuota && inputServerStorageQuotaMb) {
+    btnSaveStorageQuota.addEventListener('click', async () => {
+      const raw = String(inputServerStorageQuotaMb.value || '').trim();
+      const num = parseFloat(raw);
+      if (raw === '' || isNaN(num) || num < 0 || num > 1024000 || (num > 0 && num < 10)) {
+        if (storageQuotaFeedback) {
+          storageQuotaFeedback.style.color = 'var(--dash-danger)';
+          storageQuotaFeedback.textContent = 'Enter 0 (Unlimited) or 10–1024000 MB.';
+        }
+        return;
+      }
+      btnSaveStorageQuota.disabled = true;
+      try {
+        const res = await fetch('/api/analytics/storage-quota', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ maxStorageMb: num })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+        if (storageQuotaFeedback) {
+          storageQuotaFeedback.style.color = 'var(--dash-success)';
+          storageQuotaFeedback.textContent = data.message;
+        }
+        await triggerRefresh(false);
+      } catch (err) {
+        if (storageQuotaFeedback) {
+          storageQuotaFeedback.style.color = 'var(--dash-danger)';
+          storageQuotaFeedback.textContent = err.message;
+        }
+      } finally {
+        btnSaveStorageQuota.disabled = false;
+      }
+    });
+  }
+
+  // 5e. Change Admin Password / Username
+  if (btnChangeAdminCredentials) {
+    btnChangeAdminCredentials.addEventListener('click', async () => {
+      const currentPassword = inputCurrentAdminPwd ? inputCurrentAdminPwd.value : '';
+      const newUsername = inputNewAdminUsername ? inputNewAdminUsername.value.trim() : '';
+      const newPassword = inputNewAdminPwd ? inputNewAdminPwd.value : '';
+      const logoutOthers = Boolean(chkLogoutOtherAdmins && chkLogoutOtherAdmins.checked);
+
+      if (!currentPassword || !newPassword || newPassword.length < 6) {
+        if (adminCredsFeedback) {
+          adminCredsFeedback.style.color = 'var(--dash-danger)';
+          adminCredsFeedback.textContent = 'Enter current password and a new password (min 6 chars).';
+        }
+        return;
+      }
+      btnChangeAdminCredentials.disabled = true;
+      try {
+        const res = await fetch('/api/auth/change-password', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ currentPassword, newPassword, newUsername, logoutOthers })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+        if (adminCredsFeedback) {
+          adminCredsFeedback.style.color = 'var(--dash-success)';
+          adminCredsFeedback.textContent = data.message || 'Updated!';
+        }
+        if (inputCurrentAdminPwd) inputCurrentAdminPwd.value = '';
+        if (inputNewAdminPwd) inputNewAdminPwd.value = '';
+        await refreshLiveSessions();
+      } catch (err) {
+        if (adminCredsFeedback) {
+          adminCredsFeedback.style.color = 'var(--dash-danger)';
+          adminCredsFeedback.textContent = err.message;
+        }
+      } finally {
+        btnChangeAdminCredentials.disabled = false;
+      }
+    });
+  }
+
+  // 5f. Live Active Sessions Viewer & Individual Kick
+  async function refreshLiveSessions() {
+    if (!liveSessionsList) return;
+    try {
+      const res = await fetch(`/api/analytics/sessions?t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      const list = Array.isArray(data.sessions) ? data.sessions : [];
+      if (liveSessionCountBadge) liveSessionCountBadge.textContent = `${list.length} active`;
+      if (list.length === 0) {
+        liveSessionsList.innerHTML = '<div style="color:var(--dash-muted); padding:12px 0; text-align:center;">No active sessions found.</div>';
+        return;
+      }
+      liveSessionsList.innerHTML = list.map((s) => {
+        const roleColor = s.role === 'admin' ? 'var(--dash-primary)' : 'var(--dash-warning)';
+        const lastTime = s.lastActive ? new Date(s.lastActive).toLocaleTimeString() : 'Now';
+        const expTime = s.expiresAt ? new Date(s.expiresAt).toLocaleTimeString() : '-';
+        return `
+          <div class="metric-item" style="gap:8px;">
+            <div style="display:flex; flex-direction:column; gap:2px;">
+              <span style="font-size:13px; font-weight:600; color:${roleColor};">${escapeHtml(s.role.toUpperCase())} · ${escapeHtml(s.username)}${s.isCurrent ? ' (This Device)' : ''}</span>
+              <span style="font-size:11px; color:var(--dash-muted);">Last active: ${escapeHtml(lastTime)} · Expires: ${escapeHtml(expTime)}</span>
+            </div>
+            <button class="btn-dash btn-kick-session" data-session-id="${escapeHtml(s.sessionId)}" type="button" style="padding:4px 10px; font-size:11px; color:var(--dash-danger); border-color:rgba(239,68,68,0.45);">${s.isCurrent ? 'Logout Self' : 'Kick'}</button>
+          </div>
+        `;
+      }).join('');
+
+      liveSessionsList.querySelectorAll('.btn-kick-session').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const sid = btn.getAttribute('data-session-id');
+          if (!sid) return;
+          btn.disabled = true;
+          try {
+            const kRes = await fetch(`/api/analytics/sessions/${encodeURIComponent(sid)}/kick`, {
+              method: 'POST',
+              credentials: 'same-origin'
+            });
+            const kData = await kRes.json().catch(() => ({}));
+            if (kRes.ok && kData.success) {
+              await refreshLiveSessions();
+              await triggerRefresh(false);
+            }
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+    } catch (e) {}
+  }
+
+  if (btnRefreshSessions) {
+    btnRefreshSessions.addEventListener('click', () => refreshLiveSessions());
+  }
+
   function renderGuestLimits(gl) {
     if (!gl) return;
     const badgeEl = document.getElementById('guestUploadLimitBadge');
@@ -773,6 +924,24 @@
     if (data.adminSessionLimits) {
       renderAdminSessionLimits(data.adminSessionLimits);
     }
+
+    // 9. Battery & Temperature + Server Storage Quota
+    const battEl = document.getElementById('metricBatteryStatus');
+    if (battEl) {
+      const b = data.battery;
+      if (b && b.available) {
+        const tempTxt = b.temperatureC !== null ? ` · ${b.temperatureC}°C` : '';
+        battEl.textContent = `${b.percentage}% (${b.status}${tempTxt})`;
+        battEl.style.color = b.isOverheating || b.isLow ? 'var(--dash-danger)' : 'var(--dash-success)';
+      } else {
+        battEl.textContent = 'Not available on host';
+        battEl.style.color = 'var(--dash-muted)';
+      }
+    }
+    if (data.storageQuota && inputServerStorageQuotaMb && document.activeElement !== inputServerStorageQuotaMb) {
+      inputServerStorageQuotaMb.value = data.storageQuota.isUnlimited ? 0 : (data.storageQuota.maxStorageMb || 0);
+    }
+    refreshLiveSessions();
 
     // 6. Recent Errors Panel
     const errorContainer = document.getElementById('errorListContainer');

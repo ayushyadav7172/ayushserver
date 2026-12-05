@@ -842,6 +842,39 @@
       strip.appendChild(makePill(`${successCount} processed`));
       if (failed > 0) strip.appendChild(makePill(`${failed} failed`));
       shell.body.appendChild(strip);
+
+      const zipPaths = results.filter((r) => r && r.success && r.outputPath).map((r) => r.outputPath);
+      if (zipPaths.length >= 2) {
+        const zipBtn = makeButton(`Download All (${zipPaths.length} ZIP)`, 'btn btn-primary btn-sm');
+        zipBtn.id = 'btnImageDownloadZip';
+        zipBtn.style.marginBottom = '10px';
+        zipBtn.addEventListener('click', async () => {
+          zipBtn.disabled = true;
+          try {
+            const zRes = await fetch('/api/image/download-zip', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ paths: zipPaths })
+            });
+            if (!zRes.ok) throw new Error(`ZIP failed (${zRes.status})`);
+            const blob = await zRes.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `images_batch_${Date.now()}.zip`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+          } catch (e) {
+            showToast(e.message || 'ZIP download failed.', 'error');
+          } finally {
+            zipBtn.disabled = false;
+          }
+        });
+        shell.body.appendChild(zipBtn);
+      }
     }
 
     const list = document.createElement('div');
@@ -913,6 +946,20 @@
       return payload;
     }
 
+    if (state.activeTool === 'watermark') {
+      const text = ($('watermarkText')?.value || '').trim();
+      if (!text) {
+        throw new Error('Enter watermark text first.');
+      }
+      const opacityPct = Number($('watermarkOpacity')?.value || 45);
+      payload.operation = 'watermark';
+      payload.watermarkText = text;
+      payload.watermarkPosition = $('watermarkPosition')?.value || 'southeast';
+      payload.watermarkOpacity = Math.max(0.1, Math.min(1, opacityPct / 100));
+      payload.outputDir = ($('watermarkOutDir')?.value || '').trim();
+      return payload;
+    }
+
     payload.operation = 'resize';
     payload.stripMetadata = $('resizeStripExif').checked;
     payload.outputDir = $('resizeOutDir').value.trim();
@@ -949,6 +996,7 @@
   function runButtonForTool() {
     if (state.activeTool === 'compress') return $('btnCompressRun');
     if (state.activeTool === 'resize') return $('btnResizeRun');
+    if (state.activeTool === 'watermark') return $('btnWatermarkRun');
     return $('btnConvertRun');
   }
 
@@ -1287,6 +1335,18 @@
     });
 
     $('btnResizeRun').addEventListener('click', runCurrentOperation);
+  }
+
+  function bindWatermark() {
+    const opInput = $('watermarkOpacity');
+    const opVal = $('watermarkOpacityValue');
+    if (opInput && opVal) {
+      opInput.addEventListener('input', () => {
+        opVal.textContent = `${opInput.value}%`;
+      });
+    }
+    const btn = $('btnWatermarkRun');
+    if (btn) btn.addEventListener('click', runCurrentOperation);
   }
 
   function openExplorer() {
@@ -1896,6 +1956,7 @@
   bindConvert();
   bindCompress();
   bindResize();
+  bindWatermark();
   bindExplorer();
   updateConvertQualityUI();
   setCompressMode('percent', false);
@@ -1904,4 +1965,5 @@
   recoverImageLastResult();
   if (window.location.hash === '#compress') switchTool('compress');
   if (window.location.hash === '#resize') switchTool('resize');
+  if (window.location.hash === '#watermark') switchTool('watermark');
 })();

@@ -19,6 +19,46 @@ class HealthMonitor {
     this.cleanup = options.cleanup || cleanupManager;
     this._cachedFfmpeg = null;
     this._ffmpegCheckTime = 0;
+    this._cachedBattery = null;
+    this._batteryCheckTime = 0;
+  }
+
+  async getBatteryStatusAsync() {
+    const now = Date.now();
+    if (this._cachedBattery && (now - this._batteryCheckTime < 15000)) {
+      return this._cachedBattery;
+    }
+
+    try {
+      const { stdout } = await execFileAsync('termux-battery-status', [], { timeout: 2000 });
+      const data = JSON.parse(String(stdout || '{}'));
+      const percentage = typeof data.percentage === 'number' ? data.percentage : null;
+      const temperatureC = typeof data.temperature === 'number' ? Math.round(data.temperature * 10) / 10 : null;
+      this._cachedBattery = {
+        available: percentage !== null || temperatureC !== null,
+        percentage,
+        status: data.status || 'UNKNOWN',
+        plugged: data.plugged || 'UNPLUGGED',
+        temperatureC,
+        health: data.health || 'UNKNOWN',
+        currentMa: typeof data.current === 'number' ? data.current : null,
+        isOverheating: Boolean(temperatureC !== null && temperatureC >= 43),
+        isLow: Boolean(percentage !== null && percentage <= 15 && data.status !== 'CHARGING')
+      };
+    } catch (e) {
+      this._cachedBattery = {
+        available: false,
+        percentage: null,
+        status: 'UNAVAILABLE',
+        plugged: 'UNAVAILABLE',
+        temperatureC: null,
+        health: 'UNKNOWN',
+        isOverheating: false,
+        isLow: false
+      };
+    }
+    this._batteryCheckTime = now;
+    return this._cachedBattery;
   }
 
   getUptimeSeconds() {
@@ -189,6 +229,7 @@ class HealthMonitor {
         diskFree: storage.diskStorage.freeFormatted,
         diskTotal: storage.diskStorage.totalFormatted
       },
+      battery: this._cachedBattery || { available: false },
       warnings
     };
   }
@@ -269,6 +310,7 @@ class HealthMonitor {
         diskFree: storage.diskStorage.freeFormatted,
         diskTotal: storage.diskStorage.totalFormatted
       },
+      battery: await this.getBatteryStatusAsync(),
       warnings
     };
   }

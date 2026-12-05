@@ -66,6 +66,9 @@
         <button class="nav-item" data-tool="toimages" type="button">
           <span class="step-label">PDF → Images</span>
         </button>
+        <button class="nav-item" data-tool="watermark" type="button">
+          <span class="step-label">Watermark</span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
@@ -676,6 +679,61 @@
         </div>
 
         <div class="card pdf-result" id="toImagesResult" style="display:none;"></div>
+      </section>
+
+      <section class="content-panel" id="panel-watermark">
+        <header class="panel-header">
+          <div class="panel-heading">
+            <span class="eyebrow">PDF Studio · Watermark</span>
+            <h1>Stamp PDF watermark</h1>
+            <p class="subtitle">Apply diagonal or footer text across every page of your PDF.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="card-body">
+            <div class="field">
+              <label class="field-label" for="watermarkPdfPath">Selected PDF</label>
+              <div class="pdf-path-row">
+                <input type="text" class="input" id="watermarkPdfPath" placeholder="Use Browse or Remote Upload above" readonly>
+                <button type="button" class="btn btn-secondary" id="btnWatermarkPdfBrowse">Browse</button>
+                <button type="button" class="btn btn-ghost" id="btnWatermarkPdfClear">Clear</button>
+              </div>
+            </div>
+
+            <div class="grid-2 pdf-options-grid">
+              <div class="field">
+                <label class="field-label" for="watermarkPdfText">Watermark text</label>
+                <input type="text" class="input" id="watermarkPdfText" maxlength="80" placeholder="CONFIDENTIAL / © AyushServer">
+              </div>
+              <div class="field">
+                <label class="field-label" for="watermarkPdfPosition">Style</label>
+                <select class="input" id="watermarkPdfPosition">
+                  <option value="diagonal" selected>Diagonal Center</option>
+                  <option value="footer">Bottom Footer</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2 pdf-options-grid">
+              <div class="field">
+                <label class="field-label" for="watermarkPdfOpacity">Opacity (0.1 – 0.95)</label>
+                <input type="number" class="input" id="watermarkPdfOpacity" min="0.05" max="0.95" step="0.05" value="0.28">
+              </div>
+              <div class="field">
+                <label class="field-label" for="watermarkPdfOutDir">Output folder (optional)</label>
+                <input type="text" class="input" id="watermarkPdfOutDir" placeholder="Same folder as source PDF">
+              </div>
+            </div>
+
+            <div class="pdf-action-row">
+              <span class="hint">Preserves original PDF text &amp; resolution.</span>
+              <button type="button" class="btn btn-primary btn-lg" id="btnWatermarkPdfRun">Add Watermark</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card pdf-result" id="watermarkPdfResult" style="display:none;"></div>
       </section>
     </main>
   </div>

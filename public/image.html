@@ -55,6 +55,9 @@
         <button class="nav-item" data-tool="resize" type="button">
           <span class="step-label">Resize</span>
         </button>
+        <button class="nav-item" data-tool="watermark" type="button">
+          <span class="step-label">Watermark</span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
@@ -432,6 +435,56 @@
             <div class="pdf-action-row">
               <span class="hint" id="resizeEstimateHint">Select images to see an estimate.</span>
               <button type="button" class="btn btn-primary btn-lg" id="btnResizeRun">Resize images</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-panel" id="panel-watermark">
+        <header class="panel-header">
+          <div class="panel-heading">
+            <span class="eyebrow">Image Studio · Watermark</span>
+            <h1>Add text watermark</h1>
+            <p class="subtitle">Stamp a clean text watermark on one or many images on-device.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="card-body">
+            <div class="grid-2 pdf-options-grid">
+              <div class="field">
+                <label class="field-label" for="watermarkText">Watermark text</label>
+                <input type="text" class="input" id="watermarkText" maxlength="80" placeholder="© AyushStudio">
+              </div>
+              <div class="field">
+                <label class="field-label" for="watermarkPosition">Position</label>
+                <select class="input" id="watermarkPosition">
+                  <option value="southeast" selected>Bottom Right</option>
+                  <option value="southwest">Bottom Left</option>
+                  <option value="northeast">Top Right</option>
+                  <option value="northwest">Top Left</option>
+                  <option value="center">Center</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2 pdf-options-grid">
+              <div class="field">
+                <div class="slider-head">
+                  <label class="field-label" for="watermarkOpacity">Opacity</label>
+                  <span class="value-badge" id="watermarkOpacityValue">45%</span>
+                </div>
+                <input type="range" class="range" id="watermarkOpacity" min="10" max="100" value="45">
+              </div>
+              <div class="field">
+                <label class="field-label" for="watermarkOutDir">Output folder (optional)</label>
+                <input type="text" class="input" id="watermarkOutDir" placeholder="Same folder as each source">
+              </div>
+            </div>
+
+            <div class="pdf-action-row">
+              <span class="hint">Supports PNG, JPG, WebP, and AVIF outputs.</span>
+              <button type="button" class="btn btn-primary btn-lg" id="btnWatermarkRun">Apply watermark</button>
             </div>
           </div>
         </div>

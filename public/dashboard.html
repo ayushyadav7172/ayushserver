@@ -171,6 +171,10 @@
             <span class="metric-label">FFmpeg Binary</span>
             <span id="metricFfmpegStatus" class="metric-value" style="color:var(--dash-success);">Detected</span>
           </div>
+          <div class="metric-item">
+            <span class="metric-label">Battery &amp; Temperature</span>
+            <span id="metricBatteryStatus" class="metric-value">Checking...</span>
+          </div>
         </div>
       </div>
 
@@ -292,6 +296,14 @@
             <span class="metric-label">Retention Period</span>
             <span id="storageRetention" class="metric-value">30 minutes</span>
           </div>
+          <div style="margin-top:8px; padding-top:10px; border-top:1px solid var(--dash-border); display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
+              <label for="inputServerStorageQuotaMb" style="font-size:12px; color:var(--dash-muted);">Storage Quota (MB, 0=Unlimited):</label>
+              <input id="inputServerStorageQuotaMb" type="number" min="0" max="1024000" step="any" value="0" style="width:100px; padding:5px 8px; border-radius:6px; border:1px solid var(--dash-border); background:var(--dash-bg); color:var(--dash-text); font-size:12px;">
+              <button id="btnSaveStorageQuota" class="btn-dash" type="button" style="padding:5px 10px; font-size:11px;">Set Quota</button>
+            </div>
+            <div id="storageQuotaFeedback" style="font-size:11px; color:var(--dash-muted);">Limit total uploads + processed + thumbs footprint.</div>
+          </div>
         </div>
       </div>
 
@@ -398,12 +410,43 @@
             </div>
             <div id="adminLimitFeedback" style="font-size:12px; min-height:16px; color:var(--dash-muted);">Allow multiple devices to stay logged in simultaneously (0 = Unlimited, or 1–50 max logins).</div>
           </div>
+          <div style="margin-top:10px; padding-top:12px; border-top:1px solid var(--dash-border); display:flex; flex-direction:column; gap:8px;">
+            <span style="font-size:12px; font-weight:600; color:var(--dash-text);">Change Admin Password / Username</span>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              <input id="inputCurrentAdminPwd" type="password" placeholder="Current password" style="flex:1; min-width:130px; padding:6px 8px; border-radius:6px; border:1px solid var(--dash-border); background:var(--dash-bg); color:var(--dash-text); font-size:12px;">
+              <input id="inputNewAdminUsername" type="text" placeholder="New username (optional)" style="flex:1; min-width:130px; padding:6px 8px; border-radius:6px; border:1px solid var(--dash-border); background:var(--dash-bg); color:var(--dash-text); font-size:12px;">
+              <input id="inputNewAdminPwd" type="password" placeholder="New password (min 6)" style="flex:1; min-width:130px; padding:6px 8px; border-radius:6px; border:1px solid var(--dash-border); background:var(--dash-bg); color:var(--dash-text); font-size:12px;">
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <label style="font-size:11px; color:var(--dash-muted); display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+                <input id="chkLogoutOtherAdmins" type="checkbox"> Log out other admin devices
+              </label>
+              <button id="btnChangeAdminCredentials" class="btn-dash" type="button" style="padding:5px 12px; font-size:12px;">Update Credentials</button>
+            </div>
+            <div id="adminCredsFeedback" style="font-size:11px; min-height:14px; color:var(--dash-muted);"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-grid">
+      <!-- Panel 9: Live Active Sessions Viewer & Individual Kick -->
+      <div class="panel-card" style="grid-column: 1 / -1;">
+        <div class="panel-header">
+          <h2>Live Active Sessions (Admin &amp; Guest)</h2>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="liveSessionCountBadge" class="status-badge" style="background:rgba(56,189,248,0.12); color:var(--dash-primary);">0 active</span>
+            <button id="btnRefreshSessions" class="btn-dash" type="button" style="padding:4px 10px; font-size:11px;">Refresh Sessions</button>
+          </div>
+        </div>
+        <div id="liveSessionsList" class="error-list" style="max-height:260px; overflow-y:auto;">
+          <div style="color:var(--dash-muted); padding:12px 0; text-align:center;">Loading active sessions...</div>
         </div>
       </div>
     </div>
   </main>
 
-  <script src="/auth.js?v=5"></script>
-  <script src="/dashboard.js?v=7"></script>
+  <script src="/auth.js?v=6"></script>
+  <script src="/dashboard.js?v=8"></script>
 </body>
 </html>

@@ -2311,6 +2311,62 @@ function setupMultiOpListeners() {
     });
   }
 
+  // Quick One-Click Media Presets
+  function applyQuickMediaPreset({ formatOn, formatVal, resizeOn, width, height, crfVal, audioOnly }) {
+    const chkFmt = document.getElementById('opCheckFormat');
+    const selFmt = document.getElementById('opFormatSelect');
+    const chkRes = document.getElementById('opCheckResize');
+    const chkAud = document.getElementById('opCheckAudioOnly');
+    const crfInput = document.getElementById('opCrf');
+    const crfDisp = document.getElementById('opCrfDisplay');
+
+    if (chkFmt) {
+      chkFmt.checked = Boolean(formatOn);
+      chkFmt.dispatchEvent(new Event('change'));
+    }
+    if (selFmt && formatVal) selFmt.value = formatVal;
+    if (chkRes) {
+      chkRes.checked = Boolean(resizeOn);
+      chkRes.dispatchEvent(new Event('change'));
+    }
+    if (opResizeWidth && width) opResizeWidth.value = width;
+    if (opResizeHeight && height) opResizeHeight.value = height;
+    if (crfInput && crfVal) {
+      crfInput.value = crfVal;
+      if (crfDisp) crfDisp.textContent = crfVal;
+    }
+    if (chkAud) {
+      chkAud.checked = Boolean(audioOnly);
+      chkAud.dispatchEvent(new Event('change'));
+    }
+    updateOperationsSummary();
+  }
+
+  const btnQuickWhatsapp = document.getElementById('btnQuickPresetWhatsapp');
+  if (btnQuickWhatsapp) {
+    btnQuickWhatsapp.addEventListener('click', () => applyQuickMediaPreset({
+      formatOn: true, formatVal: 'mp4', resizeOn: true, width: 1280, height: 720, crfVal: 28, audioOnly: false
+    }));
+  }
+  const btnQuick1080 = document.getElementById('btnQuickPreset1080');
+  if (btnQuick1080) {
+    btnQuick1080.addEventListener('click', () => applyQuickMediaPreset({
+      formatOn: true, formatVal: 'mp4', resizeOn: true, width: 1920, height: 1080, crfVal: 20, audioOnly: false
+    }));
+  }
+  const btnQuickMp3 = document.getElementById('btnQuickPresetMp3');
+  if (btnQuickMp3) {
+    btnQuickMp3.addEventListener('click', () => applyQuickMediaPreset({
+      formatOn: true, formatVal: 'mp3', resizeOn: false, audioOnly: true
+    }));
+  }
+  const btnQuickGif = document.getElementById('btnQuickPresetGif');
+  if (btnQuickGif) {
+    btnQuickGif.addEventListener('click', () => applyQuickMediaPreset({
+      formatOn: true, formatVal: 'gif', resizeOn: true, width: 640, height: 360, crfVal: 26, audioOnly: false
+    }));
+  }
+
   // CRF Slider
   const opCrf = document.getElementById('opCrf');
   const opCrfDisplay = document.getElementById('opCrfDisplay');

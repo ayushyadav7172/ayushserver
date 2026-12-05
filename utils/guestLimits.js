@@ -474,6 +474,74 @@ function getAdminSessionLimitsSnapshot() {
   };
 }
 
+// -------------------- 7. SERVER STORAGE QUOTA LIMIT --------------------
+function getServerStorageQuotaConfig() {
+  const dbVal = databaseManager.getSetting('server_max_storage_mb', null);
+  if (dbVal !== null && dbVal !== undefined && dbVal !== '') {
+    const mb = parseFloat(dbVal);
+    if (!isNaN(mb) && mb >= 0 && mb <= 1024000) {
+      return {
+        maxStorageMb: mb,
+        maxBytes: mb === 0 ? Infinity : Math.round(mb * 1024 * 1024),
+        isUnlimited: mb === 0,
+        source: 'dashboard'
+      };
+    }
+  }
+
+  const envRaw = process.env.SERVER_MAX_STORAGE_MB;
+  if (envRaw !== undefined && String(envRaw).trim() !== '') {
+    const mb = parseFloat(String(envRaw).trim());
+    if (!isNaN(mb) && mb >= 0 && mb <= 1024000) {
+      return {
+        maxStorageMb: mb,
+        maxBytes: mb === 0 ? Infinity : Math.round(mb * 1024 * 1024),
+        isUnlimited: mb === 0,
+        source: 'env'
+      };
+    }
+  }
+
+  return {
+    maxStorageMb: 0,
+    maxBytes: Infinity,
+    isUnlimited: true,
+    source: 'default'
+  };
+}
+
+function setServerStorageQuotaMb(mbInput) {
+  if (mbInput === null || mbInput === undefined || mbInput === '') {
+    databaseManager.setSetting('server_max_storage_mb', null);
+    return getServerStorageQuotaConfig();
+  }
+  const mb = parseFloat(String(mbInput).trim());
+  if (!Number.isFinite(mb) || mb < 0 || mb > 1024000 || (mb > 0 && mb < 10)) {
+    throw new Error('Server storage quota must be 0 (Unlimited) or between 10 MB and 1024000 MB.');
+  }
+  const rounded = Math.round(mb * 10) / 10;
+  databaseManager.setSetting('server_max_storage_mb', rounded);
+  return getServerStorageQuotaConfig();
+}
+
+function assertStorageQuotaAvailable(cleanupManager, incomingBytes = 0) {
+  const cfg = getServerStorageQuotaConfig();
+  if (cfg.isUnlimited || !Number.isFinite(cfg.maxBytes)) return;
+  if (!cleanupManager || typeof cleanupManager.getStorageStats !== 'function') return;
+
+  const stats = cleanupManager.getStorageStats();
+  const currentBytes = Number(stats && stats.totalAppStorage && stats.totalAppStorage.bytes) || 0;
+  const projected = currentBytes + Math.max(0, Number(incomingBytes) || 0);
+  if (projected > cfg.maxBytes) {
+    const maxMb = Math.round((cfg.maxBytes / (1024 * 1024)) * 10) / 10;
+    const curMb = Math.round((currentBytes / (1024 * 1024)) * 10) / 10;
+    throw createHttpError(
+      507,
+      `Server storage quota reached (${curMb} MB / ${maxMb} MB used). Clean up files or increase quota in Dashboard.`
+    );
+  }
+}
+
 module.exports = {
   GUEST_DISABLED_INACTIVITY_MS,
   getGuestAllowConfig,
@@ -500,5 +568,8 @@ module.exports = {
   getAdminSessionLimitConfig,
   getAdminMaxSessions,
   setAdminMaxSessions,
-  getAdminSessionLimitsSnapshot
+  getAdminSessionLimitsSnapshot,
+  getServerStorageQuotaConfig,
+  setServerStorageQuotaMb,
+  assertStorageQuotaAvailable
 };
