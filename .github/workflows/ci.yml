@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, feature/app-support ]
+    branches: [ main, feature/app-support, feature/pro-suite ]
 
 jobs:
   test:
@@ -37,6 +37,7 @@ jobs:
           node -c pdf-routes.js
           node -c database/database.js
           node -c services/*.js
+          node -c utils/*.js
 
       - name: Validate OpenAPI specification
         run: |

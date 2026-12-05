@@ -652,6 +652,39 @@
       });
 
       shell.body.appendChild(grid);
+
+      if (data.files.length >= 2) {
+        const zipPaths = data.files.map((f) => f.path).filter(Boolean);
+        const zipBtn = makeButton(`Download All (${data.files.length} ZIP)`, 'btn btn-primary btn-sm');
+        zipBtn.id = 'btnPdfDownloadZip';
+        zipBtn.style.marginTop = '12px';
+        zipBtn.addEventListener('click', async () => {
+          zipBtn.disabled = true;
+          try {
+            const zRes = await fetch('/api/pdf/download-zip', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ paths: zipPaths })
+            });
+            if (!zRes.ok) throw new Error(`ZIP failed (${zRes.status})`);
+            const blob = await zRes.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pdf_pages_${Date.now()}.zip`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+          } catch (e) {
+            showToast(e.message || 'ZIP download failed.', 'error');
+          } finally {
+            zipBtn.disabled = false;
+          }
+        });
+        shell.body.appendChild(zipBtn);
+      }
     } else if (data.downloadUrl) {
       if (isPdfRemoteMode()) {
         const timerBox = document.createElement('div');
@@ -1546,7 +1579,7 @@
     });
 
     const hashTool = window.location.hash.replace('#', '').trim();
-    if (['unlock', 'merge', 'split', 'rotate', 'compress', 'images', 'toimages'].includes(hashTool)) {
+    if (['unlock', 'merge', 'split', 'rotate', 'compress', 'images', 'toimages', 'watermark'].includes(hashTool)) {
       switchTool(hashTool);
     }
   }
@@ -1772,6 +1805,60 @@
     $('btnToImagesRun').addEventListener('click', runPdfToImages);
   }
 
+  async function runPdfWatermark() {
+    const button = $('btnWatermarkPdfRun');
+    const result = $('watermarkPdfResult');
+    try {
+      const inputPath = readSinglePath('watermarkPdfPath', 'pdf', 'PDF file');
+      const text = ($('watermarkPdfText')?.value || '').trim();
+      if (!text) throw new Error('Enter watermark text.');
+      await runPdfActionWithQueue(result, button, 'Watermarking…', async () => {
+        const data = await postJson('/api/pdf/watermark', {
+          inputPath,
+          text,
+          position: $('watermarkPdfPosition')?.value || 'diagonal',
+          opacity: parseFloat($('watermarkPdfOpacity')?.value || '0.28'),
+          outputDir: ($('watermarkPdfOutDir')?.value || '').trim(),
+          isRemoteUpload: isPdfRemoteMode()
+        });
+        renderResult(result, data);
+        savePdfLastResult(result.id, data);
+        showToast(data.message || 'Watermark applied.', 'success');
+        setBusy(button, false);
+      });
+    } catch (err) {
+      renderError(result, err.message);
+      showToast(err.message, 'error');
+      setBusy(button, false);
+    }
+  }
+
+  function bindWatermark() {
+    const browseBtn = $('btnWatermarkPdfBrowse');
+    if (browseBtn) {
+      browseBtn.addEventListener('click', () => {
+        openExplorer({
+          kind: 'pdf',
+          mode: 'single',
+          title: 'Select a PDF to watermark',
+          onConfirm: (paths) => {
+            if ($('watermarkPdfPath')) $('watermarkPdfPath').value = paths[0] || '';
+          }
+        });
+      });
+    }
+    const clearBtn = $('btnWatermarkPdfClear');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        if ($('watermarkPdfPath')) $('watermarkPdfPath').value = '';
+        if ($('watermarkPdfText')) $('watermarkPdfText').value = '';
+        hideResult($('watermarkPdfResult'));
+      });
+    }
+    const runBtn = $('btnWatermarkPdfRun');
+    if (runBtn) runBtn.addEventListener('click', runPdfWatermark);
+  }
+
   function bindExplorer() {
     $('btnPdfExplorerClose').addEventListener('click', closeExplorer);
     $('btnPdfExplorerCancel').addEventListener('click', closeExplorer);
@@ -1818,6 +1905,7 @@
   bindRotate();
   bindImages();
   bindPdfToImages();
+  bindWatermark();
   bindExplorer();
   initPdfStorageModeAndUploads();
   recoverPdfLastResult();

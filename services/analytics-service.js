@@ -4,7 +4,8 @@ const os = require('os');
 const { databaseManager } = require('../database/database');
 const { queueManager } = require('./queue-manager');
 const { cleanupManager } = require('./cleanup-manager');
-const { getGuestLimitsSnapshot, getAdminSessionLimitsSnapshot } = require('../utils/guestLimits');
+const { getGuestLimitsSnapshot, getAdminSessionLimitsSnapshot, getServerStorageQuotaConfig } = require('../utils/guestLimits');
+const { healthMonitor } = require('./health-monitor');
 
 class AnalyticsService {
   constructor(options = {}) {
@@ -135,6 +136,8 @@ class AnalyticsService {
       image: imageStats,
       pdf: pdfStats,
       storage: this._cachedStorageStats,
+      storageQuota: getServerStorageQuotaConfig(),
+      battery: healthMonitor._cachedBattery || { available: false, status: 'UNAVAILABLE' },
       guestLimits: getGuestLimitsSnapshot(),
       adminSessionLimits: getAdminSessionLimitsSnapshot()
     };
@@ -146,6 +149,9 @@ class AnalyticsService {
       this._cachedStorageStats = await this.cleanup.getStorageStatsAsync();
       this._storageCacheTime = now;
     }
+    try {
+      await healthMonitor.getBatteryStatusAsync();
+    } catch (e) {}
     return this.getDashboardStats();
   }
 

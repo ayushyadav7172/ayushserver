@@ -338,6 +338,50 @@
     });
   }
 
+  function renderGuestSessionNotice(expiresAt, guestLimits) {
+    if (document.getElementById('guestExpiryNoticeBar')) return;
+    const container = document.querySelector('main, .container, .studio-shell') || document.body;
+    if (!container) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'guestExpiryNoticeBar';
+    bar.className = 'auth-lock-banner';
+    bar.style.cssText = 'margin:8px 16px; justify-content:space-between; flex-wrap:wrap; font-size:12px;';
+
+    const msgSpan = document.createElement('span');
+    const timeSpan = document.createElement('span');
+    timeSpan.style.fontWeight = '600';
+    timeSpan.style.fontVariantNumeric = 'tabular-nums';
+
+    const updateTimer = () => {
+      const remMs = expiresAt ? Math.max(0, expiresAt - Date.now()) : 0;
+      const mins = Math.floor(remMs / 60000);
+      const secs = Math.floor((remMs % 60000) / 1000);
+      const disabledNote = (guestLimits && guestLimits.allowGuest === false)
+        ? ' ⚠️ Guest login disabled by Admin (idle timeout active).'
+        : '👤 Guest Mode: Remote Upload only.';
+      msgSpan.textContent = disabledNote;
+      timeSpan.textContent = expiresAt ? `Session ends in ${mins}m ${String(secs).padStart(2, '0')}s` : '';
+    };
+
+    updateTimer();
+    const tId = setInterval(() => {
+      if (!document.body.contains(bar)) {
+        clearInterval(tId);
+        return;
+      }
+      updateTimer();
+    }, 1000);
+
+    bar.appendChild(msgSpan);
+    bar.appendChild(timeSpan);
+    if (container.firstChild) {
+      container.insertBefore(bar, container.firstChild);
+    } else {
+      container.appendChild(bar);
+    }
+  }
+
   function escapeHtml(str) {
     if (!str) return '';
     return String(str)
@@ -401,6 +445,7 @@
       if (data.user.role === 'guest') {
         lockLocalStorageForGuests();
         lockGuestUploadsIfBlocked(data.guestLimits);
+        renderGuestSessionNotice(data.expiresAt, data.guestLimits);
       } else if (data.user.role === 'admin') {
         const customPortCard = document.getElementById('customPortCard');
         if (customPortCard) {

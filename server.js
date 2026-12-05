@@ -37,8 +37,17 @@ const {
   abortGuestOperations,
   getAdminSessionLimitConfig,
   setAdminMaxSessions,
-  getAdminSessionLimitsSnapshot
+  getAdminSessionLimitsSnapshot,
+  getServerStorageQuotaConfig,
+  setServerStorageQuotaMb,
+  assertStorageQuotaAvailable
 } = require('./utils/guestLimits');
+const {
+  checkLoginRateLimit,
+  recordFailedLoginAttempt,
+  resetLoginRateLimit
+} = require('./utils/loginRateLimit');
+const { buildZipFromFiles } = require('./utils/zipBuilder');
 
 const app = express();
 app.disable('x-powered-by');
@@ -3261,9 +3270,9 @@ function computeResizeSpec(resize, sourceWidth, sourceHeight) {
 function normalizeImageRequest(body) {
   const payload = body || {};
   const operation = String(payload.operation || '').trim().toLowerCase();
-  const allowedOperations = new Set(['convert', 'compress-percent', 'compress-target', 'resize']);
+  const allowedOperations = new Set(['convert', 'compress-percent', 'compress-target', 'resize', 'watermark']);
   if (!allowedOperations.has(operation)) {
-    throw createHttpError(400, 'operation must be convert, compress-percent, compress-target, or resize.');
+    throw createHttpError(400, 'operation must be convert, compress-percent, compress-target, resize, or watermark.');
   }
 
   const format = normalizeImageOutputFormat(payload.format);
@@ -3280,8 +3289,28 @@ function normalizeImageRequest(body) {
     percent: null,
     targetBytes: null,
     resize: null,
-    resizeQuality: clampImageInt(payload.quality, 1, 100, 92)
+    resizeQuality: clampImageInt(payload.quality, 1, 100, 92),
+    watermark: null
   };
+
+  if (operation === 'watermark') {
+    const text = String(payload.watermarkText || payload.text || '').trim();
+    if (!text) {
+      throw createHttpError(400, 'Enter watermark text.');
+    }
+    if (text.length > 80) {
+      throw createHttpError(400, 'Watermark text must be 80 characters or fewer.');
+    }
+    const opacityRaw = parseFloat(payload.watermarkOpacity !== undefined ? payload.watermarkOpacity : 0.45);
+    const opacity = Number.isFinite(opacityRaw) ? Math.min(1, Math.max(0.1, opacityRaw)) : 0.45;
+    const posRaw = String(payload.watermarkPosition || 'southeast').toLowerCase();
+    const allowedPos = new Set(['center', 'southeast', 'southwest', 'northeast', 'northwest']);
+    normalized.watermark = {
+      text,
+      opacity,
+      gravity: allowedPos.has(posRaw) ? posRaw : 'southeast'
+    };
+  }
 
   if (operation === 'compress-percent') {
     const percent = Number(payload.percent);
@@ -3447,6 +3476,44 @@ async function processImageFile(inputPath, normalized) {
       outputHeight = resizeSpec.height || sourceHeight;
       suffix = 'resized';
       note = `Resized to ${outputWidth} × ${outputHeight}px.`;
+    } else if (normalized.operation === 'watermark' && normalized.watermark) {
+      tempPath = createImageTempPath(outputDir);
+      tempFiles.add(tempPath);
+      quality = ['jpeg', 'webp', 'avif'].includes(outputInfo.format) ? normalized.quality : 100;
+      const escapedText = normalized.watermark.text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+      const baseDim = Math.max(200, Math.min(sourceWidth || 800, sourceHeight || 800));
+      const fontSize = Math.max(18, Math.min(72, Math.round(baseDim * 0.055)));
+      const svgW = Math.min(sourceWidth || 800, Math.max(240, Math.round(escapedText.length * fontSize * 0.72) + 40));
+      const svgH = Math.min(sourceHeight || 800, fontSize * 2 + 24);
+      const svgOverlay = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">` +
+        `<text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" ` +
+        `font-family="sans-serif" font-weight="bold" font-size="${fontSize}" ` +
+        `fill="rgba(255,255,255,${normalized.watermark.opacity})" ` +
+        `stroke="rgba(0,0,0,${Math.min(0.65, normalized.watermark.opacity)})" stroke-width="1.5">${escapedText}</text>` +
+        `</svg>`
+      );
+
+      let pipeline = sharp(inputPath, { limitInputPixels: IMAGE_MAX_PIXELS }).rotate();
+      if (!normalized.stripMetadata) pipeline = pipeline.keepMetadata();
+      pipeline = pipeline.composite([{ input: svgOverlay, gravity: normalized.watermark.gravity }]);
+
+      if (outputInfo.format === 'jpeg') {
+        pipeline = pipeline.jpeg({ quality, mozjpeg: true });
+      } else if (outputInfo.format === 'png') {
+        pipeline = pipeline.png({ compressionLevel: 9 });
+      } else if (outputInfo.format === 'webp') {
+        pipeline = pipeline.webp({ quality });
+      } else if (outputInfo.format === 'avif') {
+        pipeline = pipeline.avif({ quality });
+      }
+      await pipeline.toFile(tempPath);
+      suffix = 'watermarked';
+      note = `Watermarked (${normalized.watermark.gravity}).`;
     }
 
     finalPath = uniqueImageOutputPath(
@@ -3645,6 +3712,7 @@ imageRouter.post('/process', imageAsyncRoute(async (req, res) => {
   const imageStartTime = Date.now();
   try {
     releaseGuestSlot = acquireGuestJobSlot(req, queueManager, jobs);
+    assertStorageQuotaAvailable(cleanupManager, 0);
     concurrencyLock.acquireImageLock(normalized.operation);
     lockAcquired = true;
     for (const p of rawPaths) {
@@ -3727,6 +3795,36 @@ imageRouter.post('/process', imageAsyncRoute(async (req, res) => {
     try { releaseGuestSlot(); } catch (e) {}
     if (lockAcquired) concurrencyLock.releaseImageLock();
   }
+}));
+
+imageRouter.post('/download-zip', imageAsyncRoute(async (req, res) => {
+  const rawPaths = Array.isArray(req.body?.paths) ? req.body.paths : [];
+  const targetPaths = [];
+
+  for (const p of rawPaths) {
+    if (!p || typeof p !== 'string') continue;
+    const resolved = assertPathAllowed(p, 'Image ZIP entry');
+    if (req.user && req.user.role === 'guest') {
+      const allowedGuest = isPathInside(resolved, PROCESSED_DIR) || isPathInside(resolved, UPLOADS_DIR);
+      if (!allowedGuest) {
+        throw createHttpError(403, 'Access denied: Guests can only ZIP their processed files.');
+      }
+    }
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+      targetPaths.push(resolved);
+    }
+  }
+
+  if (targetPaths.length === 0) {
+    throw createHttpError(400, 'No processed images found to package into ZIP.');
+  }
+
+  const zipBuf = buildZipFromFiles(targetPaths);
+  const zipName = `images_batch_${Date.now()}.zip`;
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${zipName}"`);
+  res.setHeader('Content-Length', String(zipBuf.length));
+  res.send(zipBuf);
 }));
 
 app.use('/api/image', imageRouter);
@@ -3818,6 +3916,16 @@ app.post('/api/auth/register-admin', (req, res) => {
 // POST /api/auth/login
 app.post('/api/auth/login', (req, res) => {
   try {
+    const rateCheck = checkLoginRateLimit(req);
+    if (rateCheck.blocked) {
+      res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        error: `Too many failed login attempts. Try again in ${Math.ceil(rateCheck.retryAfterSeconds / 60)} minute(s).`,
+        retryAfterSeconds: rateCheck.retryAfterSeconds
+      });
+    }
+
     const { username, password } = req.body || {};
     if (!username || !password || typeof username !== 'string' || typeof password !== 'string') {
       return res.status(400).json({
@@ -3828,6 +3936,15 @@ app.post('/api/auth/login', (req, res) => {
 
     const user = databaseManager.getUserByUsername(username.trim());
     if (!user) {
+      const failState = recordFailedLoginAttempt(req);
+      if (failState.blocked) {
+        res.setHeader('Retry-After', String(failState.retryAfterSeconds));
+        return res.status(429).json({
+          success: false,
+          error: `Too many failed login attempts. Locked for ${Math.ceil(failState.retryAfterSeconds / 60)} minute(s).`,
+          retryAfterSeconds: failState.retryAfterSeconds
+        });
+      }
       return res.status(401).json({
         success: false,
         error: 'Invalid username or password.'
@@ -3836,11 +3953,22 @@ app.post('/api/auth/login', (req, res) => {
 
     const valid = verifyPassword(password, user.password_hash, user.salt);
     if (!valid) {
+      const failState = recordFailedLoginAttempt(req);
+      if (failState.blocked) {
+        res.setHeader('Retry-After', String(failState.retryAfterSeconds));
+        return res.status(429).json({
+          success: false,
+          error: `Too many failed login attempts. Locked for ${Math.ceil(failState.retryAfterSeconds / 60)} minute(s).`,
+          retryAfterSeconds: failState.retryAfterSeconds
+        });
+      }
       return res.status(401).json({
         success: false,
         error: 'Invalid username or password.'
       });
     }
+
+    resetLoginRateLimit(req);
 
     if (user.role === 'admin') {
       // Replace caller's own existing admin session token so re-logging in on same browser doesn't double-count
@@ -3925,6 +4053,63 @@ app.post('/api/auth/logout', (req, res) => {
     res.json({ success: true, message: 'Logged out successfully.' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/auth/change-password (Admin only)
+app.post('/api/auth/change-password', requireAdminAccess(), (req, res) => {
+  try {
+    const { currentPassword, newPassword, newUsername, logoutOthers } = req.body || {};
+    if (!currentPassword || typeof currentPassword !== 'string') {
+      return res.status(400).json({ success: false, error: 'Current password is required.' });
+    }
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 6 characters long.' });
+    }
+
+    let targetUser = req.user && req.user.userId ? databaseManager.getUserById(req.user.userId) : null;
+    if (!targetUser) {
+      const admins = databaseManager.getAllAdmins();
+      targetUser = admins && admins[0] ? databaseManager.getUserById(admins[0].id) : null;
+    }
+    if (!targetUser) {
+      return res.status(404).json({ success: false, error: 'Admin user record not found.' });
+    }
+
+    if (!verifyPassword(currentPassword, targetUser.password_hash, targetUser.salt)) {
+      return res.status(401).json({ success: false, error: 'Current password is incorrect.' });
+    }
+
+    const cleanNewUsername = (typeof newUsername === 'string' && newUsername.trim().length > 0)
+      ? newUsername.trim()
+      : null;
+    if (cleanNewUsername && cleanNewUsername.length < 3) {
+      return res.status(400).json({ success: false, error: 'New username must be at least 3 characters long.' });
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = hashPassword(newPassword, salt);
+    const updated = databaseManager.updateUserCredentials(targetUser.id, {
+      username: cleanNewUsername || targetUser.username,
+      passwordHash,
+      salt
+    });
+
+    let revokedOtherCount = 0;
+    if (logoutOthers) {
+      const currentToken = req.authSession && req.authSession.token ? req.authSession.token : null;
+      const revRes = databaseManager.revokeAllAdminSessions(currentToken);
+      revokedOtherCount = revRes.count || 0;
+    }
+
+    res.json({
+      success: true,
+      message: 'Admin credentials updated successfully.' + (revokedOtherCount > 0 ? ` Logged out ${revokedOtherCount} other session(s).` : ''),
+      user: { id: updated.id, username: updated.username, role: updated.role },
+      revokedOthers: revokedOtherCount
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 
@@ -4014,6 +4199,15 @@ app.post('/api/upload', (req, res) => {
     return res.status(413).json({
       success: false,
       error: `File exceeds guest upload limit (${formatBytes(maxBytes)}).`
+    });
+  }
+
+  try {
+    assertStorageQuotaAvailable(cleanupManager, contentLength > 0 ? contentLength : 0);
+  } catch (quotaErr) {
+    return res.status(quotaErr.status || 507).json({
+      success: false,
+      error: quotaErr.message
     });
   }
 
@@ -4535,6 +4729,7 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
       assertGuestFileSizeAllowed(req, fs.statSync(resolvedPath).size, path.basename(resolvedPath));
       guestKey = assertGuestConcurrentJobLimit(req, queueManager, jobs);
     }
+    assertStorageQuotaAvailable(cleanupManager, 0);
 
     // 1. Analyze media info and get exact duration
     let totalDurationSec = await getVideoDuration(resolvedPath);
@@ -5739,6 +5934,100 @@ app.post('/api/analytics/force-logout-admins', requireAdminAccess(), (req, res) 
   } catch (err) {
     console.error('[Force Admin Logout] Error:', err);
     res.status(500).json({ success: false, error: err.message || 'Failed to force logout admins.' });
+  }
+});
+
+app.get('/api/analytics/sessions', requireAdminAccess(), (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+
+    const currentToken = req.authSession && req.authSession.token ? req.authSession.token : null;
+    const rawSessions = databaseManager.getAllActiveSessions();
+    const sessions = rawSessions.map((s) => ({
+      sessionId: s.sessionId,
+      username: s.username || s.role,
+      role: s.role,
+      createdAt: s.created_at,
+      lastActive: s.last_active || s.created_at,
+      expiresAt: s.expires_at,
+      isCurrent: Boolean(currentToken && s.token === currentToken)
+    }));
+    res.json({ success: true, sessions });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/analytics/sessions/:sessionId/kick', requireAdminAccess(), (req, res) => {
+  try {
+    const sid = String(req.params.sessionId || '').trim();
+    if (!sid || !/^[a-f0-9]{8,32}$/i.test(sid)) {
+      return res.status(400).json({ success: false, error: 'Invalid session ID.' });
+    }
+    const result = databaseManager.revokeSessionByPublicId(sid);
+    if (!result.deleted) {
+      return res.status(404).json({ success: false, error: 'Session not found or already expired.' });
+    }
+
+    let stoppedJobs = 0;
+    if (result.session && result.session.role === 'guest' && result.session.token) {
+      const gKey = `token:${result.session.token}`;
+      const abortRes = abortGuestOperations([gKey]);
+      stoppedJobs += abortRes.abortedCount || 0;
+      for (const job of jobs.values()) {
+        if (job && job._guestKey === gKey && (job.status === 'queued' || job.status === 'processing')) {
+          const cancelRes = queueManager.cancelJob(job.id);
+          if (cancelRes && cancelRes.success) stoppedJobs++;
+        }
+      }
+    }
+
+    res.json({
+      success: true,
+      message: `Kicked ${result.session?.role || 'user'} session (${result.session?.username || sid}).` + (stoppedJobs > 0 ? ` Stopped ${stoppedJobs} job(s).` : ''),
+      stoppedJobs
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/analytics/battery', async (req, res) => {
+  try {
+    const battery = await healthMonitor.getBatteryStatusAsync();
+    res.json({ success: true, battery });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/analytics/storage-quota', requireAdminAccess(), (req, res) => {
+  try {
+    res.json({ success: true, storageQuota: getServerStorageQuotaConfig() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/analytics/storage-quota', requireAdminAccess(), (req, res) => {
+  try {
+    const body = req.body || {};
+    if (!Object.prototype.hasOwnProperty.call(body, 'maxStorageMb')) {
+      return res.status(400).json({ success: false, error: 'Provide maxStorageMb (0 for Unlimited or 10-1024000 MB).' });
+    }
+    const quota = setServerStorageQuotaMb(body.maxStorageMb);
+    res.json({
+      success: true,
+      message: quota.isUnlimited
+        ? 'Server storage quota set to Unlimited.'
+        : `Server storage quota set to ${quota.maxStorageMb} MB.`,
+      storageQuota: quota
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 
