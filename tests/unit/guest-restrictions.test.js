@@ -13,6 +13,7 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
   let server;
   let baseUrl;
   let adminCookie = '';
+  let createdAdminToken = '';
   const savedGuestSettings = {};
   const sampleVideoPath = path.join(__dirname, '..', '..', 'uploads', `guest_restrict_test_${Date.now()}.mp4`);
   const uploadedFiles = [];
@@ -36,6 +37,15 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
         role: 'admin'
       });
       adminCookie = `ayush_auth_token=${session.token}`;
+      createdAdminToken = session.token;
+    } else {
+      const session = databaseManager.createAuthSession({
+        userId: null,
+        username: 'ci_test_admin',
+        role: 'admin'
+      });
+      adminCookie = `ayush_auth_token=${session.token}`;
+      createdAdminToken = session.token;
     }
 
     server = http.createServer(app);
@@ -48,6 +58,9 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
   });
 
   after(async () => {
+    if (createdAdminToken) {
+      try { databaseManager.deleteAuthSession(createdAdminToken); } catch (e) {}
+    }
     for (const p of [sampleVideoPath, ...uploadedFiles]) {
       try { if (p && fs.existsSync(p)) fs.unlinkSync(p); } catch (e) {}
     }
