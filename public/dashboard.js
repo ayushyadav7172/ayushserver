@@ -26,6 +26,12 @@
   const btnForceLogoutGuests = document.getElementById('btnForceLogoutGuests');
   const guestLimitFeedback = document.getElementById('guestLimitFeedback');
   const guestPresetButtons = document.querySelectorAll('.btn-guest-preset');
+  const inputAdminMaxSessions = document.getElementById('inputAdminMaxSessions');
+  const btnSaveAdminMaxSessions = document.getElementById('btnSaveAdminMaxSessions');
+  const btnForceLogoutOtherAdmins = document.getElementById('btnForceLogoutOtherAdmins');
+  const btnForceLogoutAllAdmins = document.getElementById('btnForceLogoutAllAdmins');
+  const adminLimitFeedback = document.getElementById('adminLimitFeedback');
+  const adminSessionPresetButtons = document.querySelectorAll('.btn-admin-session-preset');
 
   // 1. Theme toggle
   if (themeToggle) {
@@ -337,6 +343,153 @@
     });
   }
 
+  // 5c. Admin Multi-Login & Force Admin Logout Controls
+  function renderAdminSessionLimits(al) {
+    if (!al) return;
+    const badgeEl = document.getElementById('adminMaxSessionsBadge');
+    const activeEl = document.getElementById('metricActiveAdminSessions');
+    const srcEl = document.getElementById('metricAdminLimitSource');
+
+    if (badgeEl) {
+      badgeEl.textContent = al.isUnlimited ? 'Unlimited' : `Max ${al.maxAdminSessions}`;
+      badgeEl.className = al.isUnlimited ? 'status-badge status-healthy' : 'status-badge status-warning';
+    }
+    if (activeEl) {
+      const n = Number(al.activeAdminSessions || 0);
+      activeEl.textContent = al.isUnlimited
+        ? `${n} active`
+        : `${n} / ${al.maxAdminSessions} active`;
+    }
+    if (srcEl) {
+      srcEl.textContent = al.source === 'dashboard'
+        ? 'Dashboard (SQLite)'
+        : (al.source === 'env' ? 'Environment (.env)' : 'Default (Unlimited)');
+    }
+    if (inputAdminMaxSessions && document.activeElement !== inputAdminMaxSessions) {
+      inputAdminMaxSessions.value = al.isUnlimited ? 0 : (al.maxAdminSessions || 0);
+    }
+  }
+
+  async function saveAdminSessionSettings(maxAdminSessions, activeBtn = null) {
+    if (adminLimitFeedback) {
+      adminLimitFeedback.style.color = 'var(--dash-muted)';
+      adminLimitFeedback.textContent = 'Updating admin login limit...';
+    }
+    if (activeBtn) activeBtn.disabled = true;
+    try {
+      const res = await fetch('/api/analytics/admin-limits', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ maxAdminSessions })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        if (adminLimitFeedback) {
+          adminLimitFeedback.style.color = 'var(--dash-danger)';
+          adminLimitFeedback.textContent = data.error || `Failed (HTTP ${res.status})`;
+        }
+        return;
+      }
+      if (adminLimitFeedback) {
+        adminLimitFeedback.style.color = 'var(--dash-success)';
+        adminLimitFeedback.textContent = data.message || 'Admin login limit updated.';
+      }
+      if (data.adminSessionLimits) renderAdminSessionLimits(data.adminSessionLimits);
+      await triggerRefresh(false);
+    } catch (err) {
+      if (adminLimitFeedback) {
+        adminLimitFeedback.style.color = 'var(--dash-danger)';
+        adminLimitFeedback.textContent = 'Error updating admin limit: ' + err.message;
+      }
+    } finally {
+      if (activeBtn) activeBtn.disabled = false;
+    }
+  }
+
+  if (btnSaveAdminMaxSessions && inputAdminMaxSessions) {
+    btnSaveAdminMaxSessions.addEventListener('click', () => {
+      const raw = String(inputAdminMaxSessions.value || '').trim();
+      const n = parseInt(raw, 10);
+      if (raw === '' || isNaN(n) || n < 0 || n > 50 || String(n) !== raw) {
+        if (adminLimitFeedback) {
+          adminLimitFeedback.style.color = 'var(--dash-danger)';
+          adminLimitFeedback.textContent = 'Enter an integer between 0 (Unlimited) and 50.';
+        }
+        return;
+      }
+      saveAdminSessionSettings(n, btnSaveAdminMaxSessions);
+    });
+  }
+
+  if (adminSessionPresetButtons && adminSessionPresetButtons.length > 0) {
+    adminSessionPresetButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = parseInt(btn.getAttribute('data-admin-limit'), 10);
+        if (!isNaN(val)) {
+          if (inputAdminMaxSessions) inputAdminMaxSessions.value = val;
+          saveAdminSessionSettings(val, btn);
+        }
+      });
+    });
+  }
+
+  async function triggerForceLogoutAdmins(scope, activeBtn) {
+    const confirmMsg = scope === 'others'
+      ? 'Log out all OTHER active admin devices/browsers while keeping this session logged in?'
+      : 'Force logout ALL active admin sessions everywhere (including this device)? You will need to sign in again.';
+    if (!window.confirm(confirmMsg)) return;
+
+    if (adminLimitFeedback) {
+      adminLimitFeedback.style.color = 'var(--dash-muted)';
+      adminLimitFeedback.textContent = 'Revoking admin sessions...';
+    }
+    if (activeBtn) activeBtn.disabled = true;
+    try {
+      const res = await fetch('/api/analytics/force-logout-admins', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        if (adminLimitFeedback) {
+          adminLimitFeedback.style.color = 'var(--dash-danger)';
+          adminLimitFeedback.textContent = data.error || `Failed (HTTP ${res.status})`;
+        }
+        return;
+      }
+      if (!data.keptCurrent) {
+        try { localStorage.removeItem('ayush_session_token'); } catch (e) {}
+        window.location.href = '/login?logout=1';
+        return;
+      }
+      if (adminLimitFeedback) {
+        adminLimitFeedback.style.color = 'var(--dash-success)';
+        adminLimitFeedback.textContent = data.message || 'Other admin sessions logged out.';
+      }
+      if (data.adminSessionLimits) renderAdminSessionLimits(data.adminSessionLimits);
+      await triggerRefresh(false);
+    } catch (err) {
+      if (adminLimitFeedback) {
+        adminLimitFeedback.style.color = 'var(--dash-danger)';
+        adminLimitFeedback.textContent = 'Error logging out admins: ' + err.message;
+      }
+    } finally {
+      if (activeBtn) activeBtn.disabled = false;
+    }
+  }
+
+  if (btnForceLogoutOtherAdmins) {
+    btnForceLogoutOtherAdmins.addEventListener('click', () => triggerForceLogoutAdmins('others', btnForceLogoutOtherAdmins));
+  }
+  if (btnForceLogoutAllAdmins) {
+    btnForceLogoutAllAdmins.addEventListener('click', () => triggerForceLogoutAdmins('all', btnForceLogoutAllAdmins));
+  }
+
   function renderGuestLimits(gl) {
     if (!gl) return;
     const badgeEl = document.getElementById('guestUploadLimitBadge');
@@ -614,6 +767,11 @@
     // 7b. Guest Policy & Quota Panel
     if (data.guestLimits) {
       renderGuestLimits(data.guestLimits);
+    }
+
+    // 8. Admin Sessions & Multi-Login Panel
+    if (data.adminSessionLimits) {
+      renderAdminSessionLimits(data.adminSessionLimits);
     }
 
     // 6. Recent Errors Panel

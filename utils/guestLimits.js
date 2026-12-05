@@ -410,6 +410,70 @@ function assertGuestFileSizeAllowed(req, bytes, label = 'File') {
   }
 }
 
+// -------------------- 6. ADMIN SESSION MULTI-LOGIN LIMITS --------------------
+function getAdminSessionLimitConfig() {
+  const dbVal = databaseManager.getSetting('admin_max_sessions', null);
+  if (dbVal !== null && dbVal !== undefined && dbVal !== '') {
+    const num = parseInt(dbVal, 10);
+    if (!isNaN(num) && num >= 0 && num <= 50) {
+      return {
+        maxAdminSessions: num,
+        isUnlimited: num === 0,
+        source: 'dashboard'
+      };
+    }
+  }
+
+  const envRaw = process.env.ADMIN_MAX_SESSIONS;
+  if (envRaw !== undefined && String(envRaw).trim() !== '') {
+    const envNum = parseInt(String(envRaw).trim(), 10);
+    if (!isNaN(envNum) && envNum >= 0 && envNum <= 50) {
+      return {
+        maxAdminSessions: envNum,
+        isUnlimited: envNum === 0,
+        source: 'env'
+      };
+    }
+  }
+
+  return {
+    maxAdminSessions: 0, // Default: Unlimited simultaneous admin logins across devices
+    isUnlimited: true,
+    source: 'default'
+  };
+}
+
+function getAdminMaxSessions() {
+  return getAdminSessionLimitConfig().maxAdminSessions;
+}
+
+function setAdminMaxSessions(value) {
+  if (value === null || value === undefined || value === '') {
+    databaseManager.setSetting('admin_max_sessions', null);
+    return getAdminSessionLimitConfig();
+  }
+  const n = parseInt(String(value).trim(), 10);
+  if (isNaN(n) || n < 0 || n > 50 || String(n) !== String(value).trim()) {
+    throw new Error('Max admin logins must be an integer between 0 (Unlimited) and 50.');
+  }
+  databaseManager.setSetting('admin_max_sessions', n);
+  return getAdminSessionLimitConfig();
+}
+
+function getAdminSessionLimitsSnapshot() {
+  const cfg = getAdminSessionLimitConfig();
+  let activeAdminSessions = 0;
+  try {
+    activeAdminSessions = databaseManager.getActiveAdminSessionCount();
+  } catch (e) {}
+  return {
+    maxAdminSessions: cfg.maxAdminSessions,
+    isUnlimited: Boolean(cfg.isUnlimited),
+    source: cfg.source,
+    activeAdminSessions
+  };
+}
+
 module.exports = {
   GUEST_DISABLED_INACTIVITY_MS,
   getGuestAllowConfig,
@@ -432,5 +496,9 @@ module.exports = {
   clearTrackedGuestFiles,
   registerGuestAbortHandler,
   isGuestAborted,
-  abortGuestOperations
+  abortGuestOperations,
+  getAdminSessionLimitConfig,
+  getAdminMaxSessions,
+  setAdminMaxSessions,
+  getAdminSessionLimitsSnapshot
 };

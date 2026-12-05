@@ -253,15 +253,20 @@ describe('API Integration: Server, Health, Analytics, Queue & Storage', () => {
   });
 
   test('GET /api/auth/status disables caching and restores session cookie via X-Auth-Token fallback', async () => {
-    const guestRes = await apiPost('/api/auth/guest');
-    assert.equal(guestRes.status, 200);
-    assert.ok(guestRes.data.token);
+    const prevAllowGuest = databaseManager.getSetting('allow_guest', null);
+    databaseManager.setSetting('allow_guest', true);
+    let guestToken = '';
 
     try {
+      const guestRes = await apiPost('/api/auth/guest');
+      assert.equal(guestRes.status, 200);
+      assert.ok(guestRes.data.token);
+      guestToken = guestRes.data.token;
+
       // Simulate browser reopen where cookie was cleared but localStorage X-Auth-Token survived
       const statusRes = await fetch(`${baseUrl}/api/auth/status`, {
         headers: {
-          'X-Auth-Token': guestRes.data.token,
+          'X-Auth-Token': guestToken,
           'Connection': 'close'
         }
       });
@@ -269,16 +274,19 @@ describe('API Integration: Server, Health, Analytics, Queue & Storage', () => {
       assert.ok(String(statusRes.headers.get('cache-control')).includes('no-store'));
       assert.equal(statusRes.headers.get('cloudflare-cdn-cache-control'), 'no-store');
       const setCookie = statusRes.headers.get('set-cookie') || '';
-      assert.ok(setCookie.includes(`ayush_auth_token=${guestRes.data.token}`));
+      assert.ok(setCookie.includes(`ayush_auth_token=${guestToken}`));
 
       const statusData = await statusRes.json();
       assert.equal(statusData.authenticated, true);
       assert.equal(statusData.user.role, 'guest');
     } finally {
-      await fetch(`${baseUrl}/api/auth/logout`, {
-        method: 'POST',
-        headers: { 'X-Auth-Token': guestRes.data.token, 'Connection': 'close' }
-      });
+      if (guestToken) {
+        await fetch(`${baseUrl}/api/auth/logout`, {
+          method: 'POST',
+          headers: { 'X-Auth-Token': guestToken, 'Connection': 'close' }
+        });
+      }
+      databaseManager.setSetting('allow_guest', prevAllowGuest);
     }
   });
 });

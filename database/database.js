@@ -683,6 +683,39 @@ class DatabaseManager {
     };
   }
 
+  getActiveAdminSessions(now = Date.now()) {
+    if (!this.db) this.init();
+    this.cleanupExpiredSessions();
+    return this.db.prepare(
+      "SELECT token, user_id, username, role, created_at, expires_at, last_active FROM auth_sessions WHERE role = 'admin' AND expires_at >= ? ORDER BY COALESCE(last_active, created_at, 0) DESC"
+    ).all(now);
+  }
+
+  getActiveAdminSessionCount(now = Date.now()) {
+    if (!this.db) this.init();
+    this.cleanupExpiredSessions();
+    const row = this.db.prepare(
+      "SELECT COUNT(*) as count FROM auth_sessions WHERE role = 'admin' AND expires_at >= ?"
+    ).get(now);
+    return Number(row && row.count) || 0;
+  }
+
+  revokeAllAdminSessions(excludeToken = null) {
+    if (!this.db) this.init();
+    if (excludeToken) {
+      const res = this.db.prepare("DELETE FROM auth_sessions WHERE role = 'admin' AND token != ?").run(String(excludeToken));
+      return {
+        count: res.changes || 0,
+        keptCurrent: true
+      };
+    }
+    const res = this.db.prepare("DELETE FROM auth_sessions WHERE role = 'admin'").run();
+    return {
+      count: res.changes || 0,
+      keptCurrent: false
+    };
+  }
+
   getAllAdmins() {
     if (!this.db) this.init();
     return this.db.prepare("SELECT id, username, created_at, last_login FROM users WHERE role = 'admin'").all();

@@ -34,7 +34,10 @@ const {
   getTrackedGuestFiles,
   clearTrackedGuestFiles,
   isGuestAborted,
-  abortGuestOperations
+  abortGuestOperations,
+  getAdminSessionLimitConfig,
+  setAdminMaxSessions,
+  getAdminSessionLimitsSnapshot
 } = require('./utils/guestLimits');
 
 const app = express();
@@ -348,21 +351,30 @@ function verifyPassword(password, hash, salt) {
   }
 }
 
-function extractAuthToken(req) {
+function resolveCandidateAuthTokens(req) {
+  const candidates = [];
   if (req.cookies && req.cookies[AUTH_COOKIE_NAME]) {
-    return req.cookies[AUTH_COOKIE_NAME];
+    candidates.push(String(req.cookies[AUTH_COOKIE_NAME]).trim());
   }
   const authHeader = req.headers.authorization || '';
   if (authHeader.startsWith('Bearer ')) {
-    return authHeader.slice(7).trim();
+    const bearer = authHeader.slice(7).trim();
+    if (bearer && !candidates.includes(bearer)) candidates.push(bearer);
   }
   if (req.headers['x-auth-token']) {
-    return String(req.headers['x-auth-token']).trim();
+    const xToken = String(req.headers['x-auth-token']).trim();
+    if (xToken && !candidates.includes(xToken)) candidates.push(xToken);
   }
   if (req.query && req.query.authToken) {
-    return String(req.query.authToken).trim();
+    const qToken = String(req.query.authToken).trim();
+    if (qToken && !candidates.includes(qToken)) candidates.push(qToken);
   }
-  return null;
+  return candidates;
+}
+
+function extractAuthToken(req) {
+  const list = resolveCandidateAuthTokens(req);
+  return list.length > 0 ? list[0] : null;
 }
 
 function setAuthCookie(res, token) {
@@ -386,37 +398,46 @@ const PASSIVE_ACTIVITY_PATHS = new Set([
 ]);
 
 function authMiddleware(req, res, next) {
-  const token = extractAuthToken(req);
-  if (token) {
-    const session = databaseManager.getAuthSession(token);
-    if (session) {
-      const guestDisabled = session.role === 'guest' && !isGuestAllowed();
-      if (guestDisabled) {
-        // Already logged-in guests stay temporarily active until 40m of inactivity
-        const lastActive = Number(session.last_active || session.created_at || 0);
-        if (Date.now() - lastActive >= GUEST_DISABLED_INACTIVITY_MS) {
-          databaseManager.deleteAuthSession(token);
-          return next();
-        }
-      }
+  const candidates = resolveCandidateAuthTokens(req);
+  let matchedToken = null;
+  let session = null;
+  for (const candidate of candidates) {
+    const s = databaseManager.getAuthSession(candidate);
+    if (s) {
+      matchedToken = candidate;
+      session = s;
+      break;
+    }
+  }
 
-      req.authSession = session;
-      req.user = {
-        userId: session.user_id,
-        username: session.username,
-        role: session.role
-      };
+  if (session && matchedToken) {
+    const guestDisabled = session.role === 'guest' && !isGuestAllowed();
+    if (guestDisabled) {
+      // Already logged-in guests stay temporarily active until 40m of inactivity
+      const lastActive = Number(session.last_active || session.created_at || 0);
+      if (Date.now() - lastActive >= GUEST_DISABLED_INACTIVITY_MS) {
+        databaseManager.deleteAuthSession(matchedToken);
+        return next();
+      }
+    }
 
-      const reqPath = String(req.path || '').split('?')[0];
-      if (!PASSIVE_ACTIVITY_PATHS.has(reqPath)) {
-        const touchWindowMs = guestDisabled
-          ? Math.min(AUTH_SESSION_MAX_AGE_MS, GUEST_DISABLED_INACTIVITY_MS)
-          : AUTH_SESSION_MAX_AGE_MS;
-        databaseManager.touchAuthSession(token, touchWindowMs);
-      }
-      if (req.path === '/api/auth/status' || !req.cookies || !req.cookies[AUTH_COOKIE_NAME]) {
-        setAuthCookie(res, token);
-      }
+    req.authSession = session;
+    req.user = {
+      userId: session.user_id,
+      username: session.username,
+      role: session.role
+    };
+
+    const reqPath = String(req.path || '').split('?')[0];
+    if (!PASSIVE_ACTIVITY_PATHS.has(reqPath)) {
+      const touchWindowMs = guestDisabled
+        ? Math.min(AUTH_SESSION_MAX_AGE_MS, GUEST_DISABLED_INACTIVITY_MS)
+        : AUTH_SESSION_MAX_AGE_MS;
+      databaseManager.touchAuthSession(matchedToken, touchWindowMs);
+    }
+    const cookieVal = req.cookies && req.cookies[AUTH_COOKIE_NAME];
+    if (req.path === '/api/auth/status' || !cookieVal || cookieVal !== matchedToken) {
+      setAuthCookie(res, matchedToken);
     }
   }
   next();
@@ -3722,12 +3743,14 @@ app.get('/api/auth/status', (req, res) => {
     const hasAdmin = databaseManager.hasAnyAdmin();
     const authenticated = Boolean(req.user);
     const guestLimits = getGuestLimitsSnapshot();
+    const adminSessionLimits = getAdminSessionLimitsSnapshot();
     res.json({
       success: true,
       hasAdmin,
       authenticated,
       allowGuest: guestLimits.allowGuest,
       guestLimits,
+      adminSessionLimits,
       user: req.user || null,
       expiresAt: req.authSession ? req.authSession.expires_at : null
     });
@@ -3819,6 +3842,25 @@ app.post('/api/auth/login', (req, res) => {
       });
     }
 
+    if (user.role === 'admin') {
+      // Replace caller's own existing admin session token so re-logging in on same browser doesn't double-count
+      if (req.authSession && req.authSession.role === 'admin' && req.authSession.token) {
+        databaseManager.deleteAuthSession(req.authSession.token);
+      }
+      const adminLimitCfg = getAdminSessionLimitConfig();
+      if (!adminLimitCfg.isUnlimited && adminLimitCfg.maxAdminSessions > 0) {
+        const activeCount = databaseManager.getActiveAdminSessionCount();
+        if (activeCount >= adminLimitCfg.maxAdminSessions) {
+          return res.status(429).json({
+            success: false,
+            error: `Maximum concurrent admin logins reached (${activeCount}/${adminLimitCfg.maxAdminSessions}). Log out another device or use Force Logout Admins in Dashboard.`,
+            activeAdminSessions: activeCount,
+            maxAdminSessions: adminLimitCfg.maxAdminSessions
+          });
+        }
+      }
+    }
+
     databaseManager.updateUserLastLogin(user.id);
     const session = databaseManager.createAuthSession({
       userId: user.id,
@@ -3875,9 +3917,9 @@ app.post('/api/auth/guest', (req, res) => {
 // POST /api/auth/logout
 app.post('/api/auth/logout', (req, res) => {
   try {
-    const token = extractAuthToken(req);
-    if (token) {
-      databaseManager.deleteAuthSession(token);
+    const tokens = resolveCandidateAuthTokens(req);
+    for (const t of tokens) {
+      databaseManager.deleteAuthSession(t);
     }
     res.clearCookie(AUTH_COOKIE_NAME, { path: '/' });
     res.json({ success: true, message: 'Logged out successfully.' });
@@ -5627,6 +5669,76 @@ app.post('/api/analytics/force-logout-guests', requireAdminAccess(), async (req,
   } catch (err) {
     console.error('[Force Guest Logout] Error:', err);
     res.status(500).json({ success: false, error: err.message || 'Failed to force logout guests.' });
+  }
+});
+
+app.get('/api/analytics/admin-limits', requireAdminAccess(), (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+    res.json({ success: true, adminSessionLimits: getAdminSessionLimitsSnapshot() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/analytics/admin-limits', requireAdminAccess(), (req, res) => {
+  try {
+    const body = req.body || {};
+    if (!Object.prototype.hasOwnProperty.call(body, 'maxAdminSessions')) {
+      return res.status(400).json({
+        success: false,
+        error: 'Provide maxAdminSessions (0 for Unlimited, 1-50, or null to reset).'
+      });
+    }
+    const cfg = setAdminMaxSessions(body.maxAdminSessions);
+    const snapshot = getAdminSessionLimitsSnapshot();
+    const message = cfg.isUnlimited
+      ? 'Admin login limit set to Unlimited devices/browsers.'
+      : `Max simultaneous admin logins set to ${cfg.maxAdminSessions}.`;
+    res.json({
+      success: true,
+      message,
+      adminSessionLimits: snapshot
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/analytics/force-logout-admins', requireAdminAccess(), (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+
+    const body = req.body || {};
+    const scope = body.scope === 'others' ? 'others' : 'all';
+    const currentToken = req.authSession && req.authSession.role === 'admin' ? req.authSession.token : null;
+    const excludeToken = (scope === 'others' && currentToken) ? currentToken : null;
+
+    const result = databaseManager.revokeAllAdminSessions(excludeToken);
+    if (!result.keptCurrent) {
+      res.clearCookie(AUTH_COOKIE_NAME, { path: '/' });
+    }
+
+    const msg = result.keptCurrent
+      ? `Forced logout for ${result.count} other admin session(s). Your current session stayed logged in.`
+      : `Forced logout for all ${result.count} admin session(s).`;
+
+    res.json({
+      success: true,
+      revokedSessions: result.count || 0,
+      keptCurrent: Boolean(result.keptCurrent),
+      message: msg,
+      adminSessionLimits: getAdminSessionLimitsSnapshot()
+    });
+  } catch (err) {
+    console.error('[Force Admin Logout] Error:', err);
+    res.status(500).json({ success: false, error: err.message || 'Failed to force logout admins.' });
   }
 });
 

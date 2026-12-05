@@ -3,6 +3,7 @@
 const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const { app, databaseManager, cleanupManager, backupManager, queueManager } = require('../../server');
@@ -18,7 +19,7 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
 
   before(async () => {
     databaseManager.init();
-    for (const k of ['allow_guest', 'guest_max_upload_mb', 'guest_max_concurrent_jobs']) {
+    for (const k of ['allow_guest', 'guest_max_upload_mb', 'guest_max_concurrent_jobs', 'admin_max_sessions']) {
       savedGuestSettings[k] = databaseManager.getSetting(k, null);
       databaseManager.setSetting(k, null);
     }
@@ -78,6 +79,10 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
     assert.ok(dashHtml.includes('id="inputGuestMaxConcurrent"'));
     assert.ok(dashHtml.includes('id="inputGuestMaxMb"'));
     assert.ok(dashHtml.includes('data-guest-limit="no-upload"'));
+    assert.ok(dashHtml.includes('id="btnForceLogoutGuests"'));
+    assert.ok(dashHtml.includes('id="inputAdminMaxSessions"'));
+    assert.ok(dashHtml.includes('id="btnForceLogoutOtherAdmins"'));
+    assert.ok(dashHtml.includes('id="btnForceLogoutAllAdmins"'));
 
     const guestRes = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
     assert.equal(guestRes.status, 200);
@@ -392,6 +397,150 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
       }
       if (fs.existsSync(guestProcessedFile)) {
         try { fs.unlinkSync(guestProcessedFile); } catch (e) {}
+      }
+    }
+  });
+
+  test('admin multi-login limit (Unlimited default, configurable max logins, stale-cookie fallback, and Force Admin Logout)', async () => {
+    const prevAdminSessions = databaseManager.db.prepare("SELECT * FROM auth_sessions WHERE role = 'admin'").all();
+    const tempUsername = `test_multi_admin_${Date.now()}`;
+    const tempPassword = 'StrongTestPassword123!';
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = crypto.scryptSync(tempPassword, salt, 64).toString('hex');
+    const tempUser = databaseManager.createUser({
+      username: tempUsername,
+      passwordHash,
+      salt,
+      role: 'admin'
+    });
+    let guestCookie = '';
+
+    try {
+      // Guest cannot view or modify admin session limits or force logout admins
+      databaseManager.setSetting('allow_guest', true);
+      const guestRes = await fetch(`${baseUrl}/api/auth/guest`, { method: 'POST', headers: { 'Connection': 'close' } });
+      guestCookie = `ayush_auth_token=${(await guestRes.json()).token}`;
+
+      const gAdminGet = await fetch(`${baseUrl}/api/analytics/admin-limits`, {
+        headers: { 'Cookie': guestCookie, 'Connection': 'close' }
+      });
+      assert.equal(gAdminGet.status, 403);
+
+      const gForceAdmin = await fetch(`${baseUrl}/api/analytics/force-logout-admins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Cookie': guestCookie, 'Connection': 'close' },
+        body: JSON.stringify({ scope: 'all' })
+      });
+      assert.equal(gForceAdmin.status, 403);
+
+      // Clear any leftover admin sessions first so active count starts cleanly at 0
+      databaseManager.revokeAllAdminSessions(null);
+
+      const loginAdmin = async (extraHeaders = {}) => {
+        return fetch(`${baseUrl}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Connection': 'close', ...extraHeaders },
+          body: JSON.stringify({ username: tempUsername, password: tempPassword })
+        });
+      };
+
+      // 1. Default Unlimited (0): 3 simultaneous logins ALL stay valid
+      const r1 = await loginAdmin();
+      const r2 = await loginAdmin();
+      const r3 = await loginAdmin();
+      assert.equal(r1.status, 200);
+      assert.equal(r2.status, 200);
+      assert.equal(r3.status, 200);
+      const d1 = await r1.json();
+      const d2 = await r2.json();
+      const d3 = await r3.json();
+
+      for (const tok of [d1.token, d2.token, d3.token]) {
+        const st = await (await fetch(`${baseUrl}/api/auth/status`, {
+          headers: { 'X-Auth-Token': tok, 'Connection': 'close' }
+        })).json();
+        assert.equal(st.authenticated, true);
+        assert.equal(st.user.role, 'admin');
+      }
+
+      // Stale dead cookie does not mask a valid X-Auth-Token
+      const fallbackCheck = await (await fetch(`${baseUrl}/api/auth/status`, {
+        headers: {
+          'Cookie': 'ayush_auth_token=dead_stale_token_12345',
+          'X-Auth-Token': d1.token,
+          'Connection': 'close'
+        }
+      })).json();
+      assert.equal(fallbackCheck.authenticated, true);
+      assert.equal(fallbackCheck.user.role, 'admin');
+
+      // 2. Set Max Simultaneous Admin Logins = 2 using d1
+      const setLimitRes = await fetch(`${baseUrl}/api/analytics/admin-limits`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': d1.token, 'Connection': 'close' },
+        body: JSON.stringify({ maxAdminSessions: 2 })
+      });
+      assert.equal(setLimitRes.status, 200);
+      const setLimitData = await setLimitRes.json();
+      assert.equal(setLimitData.adminSessionLimits.maxAdminSessions, 2);
+
+      // Force logout others from d1 -> d2 and d3 logged out, d1 stays active (1/2)
+      const logoutOthersRes = await fetch(`${baseUrl}/api/analytics/force-logout-admins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': d1.token, 'Connection': 'close' },
+        body: JSON.stringify({ scope: 'others' })
+      });
+      assert.equal(logoutOthersRes.status, 200);
+      const logoutOthersData = await logoutOthersRes.json();
+      assert.equal(logoutOthersData.keptCurrent, true);
+      assert.ok(logoutOthersData.revokedSessions >= 2);
+      assert.equal(databaseManager.getAuthSession(d2.token), null);
+      assert.equal(databaseManager.getAuthSession(d3.token), null);
+      assert.ok(databaseManager.getAuthSession(d1.token));
+
+      // 2nd device logs in -> allowed (2/2) and both d1 & d4 stay active!
+      const r4 = await loginAdmin();
+      assert.equal(r4.status, 200);
+      const d4 = await r4.json();
+      assert.ok(databaseManager.getAuthSession(d1.token));
+      assert.ok(databaseManager.getAuthSession(d4.token));
+
+      // 3rd separate device blocked (429) while 2/2 active
+      const r5 = await loginAdmin();
+      assert.equal(r5.status, 429);
+
+      // Same browser re-login with existing active token replaces its own slot smoothly (still 2/2)
+      const rSameBrowser = await loginAdmin({ 'X-Auth-Token': d4.token });
+      assert.equal(rSameBrowser.status, 200);
+      const d4Replaced = await rSameBrowser.json();
+      assert.equal(databaseManager.getAuthSession(d4.token), null);
+      assert.ok(databaseManager.getAuthSession(d4Replaced.token));
+      assert.ok(databaseManager.getAuthSession(d1.token));
+
+      // Force logout ALL admins -> revokes d1 and d4Replaced
+      const logoutAllRes = await fetch(`${baseUrl}/api/analytics/force-logout-admins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': d1.token, 'Connection': 'close' },
+        body: JSON.stringify({ scope: 'all' })
+      });
+      assert.equal(logoutAllRes.status, 200);
+      const logoutAllData = await logoutAllRes.json();
+      assert.equal(logoutAllData.keptCurrent, false);
+      assert.equal(databaseManager.getAuthSession(d1.token), null);
+      assert.equal(databaseManager.getAuthSession(d4Replaced.token), null);
+    } finally {
+      try { databaseManager.setSetting('admin_max_sessions', null); } catch (e) {}
+      try { databaseManager.db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(tempUser.id); } catch (e) {}
+      try { databaseManager.db.prepare('DELETE FROM users WHERE id = ?').run(tempUser.id); } catch (e) {}
+      // Restore pre-test admin sessions if any existed
+      const insertSess = databaseManager.db.prepare(`
+        INSERT OR IGNORE INTO auth_sessions (token, user_id, username, role, created_at, expires_at, last_active)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const s of prevAdminSessions) {
+        try {
+          insertSess.run(s.token, s.user_id, s.username, s.role, s.created_at, s.expires_at, s.last_active);
+        } catch (e) {}
       }
     }
   });
