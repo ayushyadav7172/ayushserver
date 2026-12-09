@@ -38,19 +38,18 @@ jobs:
           python3 android/scripts/bundle_backend.py \
             --repo-root . \
             --output-dir android/app/src/main/assets
-          cp android/app/src/main/assets/bundle_manifest.json android/app/src/ultralite/assets/bundle_manifest.json
 
-      - name: Build Debug and Release APKs (Ultra-Lite)
+      - name: Build Debug and Release APKs
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testUltraliteDebugUnitTest assembleUltraliteDebug assembleUltraliteRelease
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
 
       - name: Generate SHA-256 Checksums
         run: |
           mkdir -p dist-artifacts
-          cp android/app/build/outputs/apk/ultralite/debug/app-ultralite-debug.apk dist-artifacts/AyushServer-debug.apk
-          cp android/app/build/outputs/apk/ultralite/release/app-ultralite-release.apk dist-artifacts/AyushServer-release.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-artifacts/AyushServer-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist-artifacts/AyushServer-release.apk
           cp android/app/src/main/assets/ayushserver_bundle.tgz dist-artifacts/ayushserver_bundle.tgz
           cd dist-artifacts
           sha256sum AyushServer-debug.apk AyushServer-release.apk ayushserver_bundle.tgz > SHA256SUMS.txt

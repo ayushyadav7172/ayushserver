@@ -66,10 +66,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (prefs.autoStartOnLaunch &&
-            ServerStateBus.state.value.status == ServerStatus.STOPPED &&
-            BackendExtractor.isRuntimeReady(this)
-        ) {
+        if (prefs.autoStartOnLaunch && ServerStateBus.state.value.status == ServerStatus.STOPPED) {
             startServerWithNotificationCheck()
         }
     }
@@ -80,15 +77,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startServerWithNotificationCheck() {
-        if (!BackendExtractor.isRuntimeReady(this)) {
-            Toast.makeText(
-                this,
-                "Download Node.js & Backend Bundle in Update Manager first.",
-                Toast.LENGTH_LONG
-            ).show()
-            startActivity(Intent(this, UpdateManagerActivity::class.java))
-            return
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -136,33 +124,18 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val summary = withContext(Dispatchers.IO) {
                 val nativeDir = File(applicationInfo.nativeLibraryDir)
-                val usrDir = TermuxAptUpdater.getUsrDir(this@MainActivity)
                 val tools = listOf(
-                    Triple("Node.js", "bin/node", "libayush_node.so"),
-                    Triple("FFmpeg", "bin/ffmpeg", "libayush_ffmpeg.so"),
-                    Triple("FFprobe", "bin/ffprobe", "libayush_ffprobe.so"),
-                    Triple("qpdf", "bin/qpdf", "libayush_qpdf.so"),
-                    Triple("Ghostscript", "bin/gs", "libayush_gs.so"),
-                    Triple("pdftoppm", "bin/pdftoppm", "libayush_pdftoppm.so"),
-                    Triple("pdfinfo", "bin/pdfinfo", "libayush_pdfinfo.so")
-                ).joinToString("\n") { (name, usrRel, so) ->
-                    val aptOk = File(usrDir, usrRel).let { it.exists() && it.canExecute() }
-                    val bundledOk = File(nativeDir, so).let { it.exists() && it.canExecute() }
-                    val status = when {
-                        aptOk -> "Ready (Termux APT)"
-                        bundledOk -> "Ready (Bundled APK)"
-                        else -> "Not installed (Update Manager)"
-                    }
-                    "• $name: $status"
-                }
-
-                val backendReady = BackendExtractor.isServerInstalled(this@MainActivity)
-                val backendLabel = if (backendReady) {
-                    "Ready (Files preserved)"
-                } else if (BackendExtractor.hasBundledArchive(this@MainActivity)) {
-                    "Bundled (Extracts on start)"
-                } else {
-                    "Not downloaded (Update Manager)"
+                    "Node.js" to "libayush_node.so",
+                    "FFmpeg" to "libayush_ffmpeg.so",
+                    "FFprobe" to "libayush_ffprobe.so",
+                    "qpdf" to "libayush_qpdf.so",
+                    "Ghostscript" to "libayush_gs.so",
+                    "pdftoppm" to "libayush_pdftoppm.so",
+                    "pdfinfo" to "libayush_pdfinfo.so"
+                ).joinToString("\n") { (name, so) ->
+                    val f = File(nativeDir, so)
+                    val ok = f.exists() && f.canExecute()
+                    "• $name: ${if (ok) "Bundled & Executable" else "Missing"}"
                 }
 
                 val safCount = prefs.getSafFolders().size
@@ -174,8 +147,7 @@ class MainActivity : AppCompatActivity() {
                         Manifest.permission.READ_EXTERNAL_STORAGE
                     ) == PackageManager.PERMISSION_GRANTED
                 }
-                val modeTag = if (BuildConfig.IS_ULTRA_LITE) "Ultra-Lite" else "Full"
-                "• Edition: $modeTag\n• Backend Bundle: $backendLabel\n$tools\n• SAF Folders: $safCount granted\n• /sdcard All Files Access: ${if (allFiles) "Granted" else "Not granted (SAF available)"}"
+                "$tools\n• SAF Folders: $safCount granted\n• /sdcard All Files Access: ${if (allFiles) "Granted" else "Not granted (SAF available)"}"
             }
             binding.txtRuntimeSummary.text = summary
         }

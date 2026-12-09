@@ -20,40 +20,13 @@ android {
         minSdk = 26
         // targetSdk 28 allows executing Termux APT-updated binaries from filesDir/usr/bin (Termux W^X model)
         targetSdk = 28
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 5
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
-        }
-    }
-
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("full") {
-            dimension = "distribution"
-            buildConfigField("boolean", "IS_ULTRA_LITE", "false")
-        }
-        create("ultralite") {
-            dimension = "distribution"
-            buildConfigField("boolean", "IS_ULTRA_LITE", "true")
-        }
-    }
-
-    sourceSets {
-        getByName("main") {
-            jniLibs.setSrcDirs(emptyList<String>())
-            assets.setSrcDirs(emptyList<String>())
-        }
-        getByName("full") {
-            jniLibs.setSrcDirs(listOf("src/main/jniLibs"))
-            assets.setSrcDirs(listOf("src/main/assets"))
-        }
-        getByName("ultralite") {
-            jniLibs.setSrcDirs(emptyList<String>())
-            assets.setSrcDirs(listOf("src/ultralite/assets"))
         }
     }
 

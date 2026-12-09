@@ -8,14 +8,12 @@ DIST_DIR="$ANDROID_DIR/dist"
 
 mkdir -p "$DIST_DIR"
 
-FLAVOR="${1:-ultralite}"
 echo "[1/4] Bundling AyushServer production backend..."
 python3 "$SCRIPT_DIR/bundle_backend.py" \
   --repo-root "$REPO_ROOT" \
   --output-dir "$ANDROID_DIR/app/src/main/assets"
-cp "$ANDROID_DIR/app/src/main/assets/bundle_manifest.json" "$ANDROID_DIR/app/src/ultralite/assets/bundle_manifest.json"
 
-if [ "$FLAVOR" = "full" ] && [ -d "/data/data/com.termux/files/usr/bin" ] && [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then
+if [ -d "/data/data/com.termux/files/usr/bin" ] && [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then
   echo "[1b/4] Packaging Termux ARM64 native tools..."
   python3 "$SCRIPT_DIR/prepare_native_libs.py" \
     --jnilibs-dir "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a" \
@@ -60,12 +58,11 @@ if [ -x "./gradlew" ]; then
   GRADLE_CMD="./gradlew"
 fi
 
-CAP_FLAVOR="$(tr '[:lower:]' '[:upper:]' <<< "${FLAVOR:0:1}")${FLAVOR:1}"
-echo "[3/4] Running Kotlin unit tests & building ${FLAVOR} Debug + Release APKs..."
-"$GRADLE_CMD" "${GRADLE_ARGS[@]}" "test${CAP_FLAVOR}DebugUnitTest" "assemble${CAP_FLAVOR}Debug" "assemble${CAP_FLAVOR}Release"
+echo "[3/4] Running Kotlin unit tests & building Debug + Release APKs..."
+"$GRADLE_CMD" "${GRADLE_ARGS[@]}" testDebugUnitTest assembleDebug assembleRelease
 
-cp "$ANDROID_DIR/app/build/outputs/apk/${FLAVOR}/debug/app-${FLAVOR}-debug.apk" "$DIST_DIR/AyushServer-debug.apk"
-cp "$ANDROID_DIR/app/build/outputs/apk/${FLAVOR}/release/app-${FLAVOR}-release.apk" "$DIST_DIR/AyushServer-release.apk"
+cp "$ANDROID_DIR/app/build/outputs/apk/debug/app-debug.apk" "$DIST_DIR/AyushServer-debug.apk"
+cp "$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk" "$DIST_DIR/AyushServer-release.apk"
 cp "$ANDROID_DIR/app/src/main/assets/ayushserver_bundle.tgz" "$DIST_DIR/ayushserver_bundle.tgz"
 
 echo "[4/4] Generating SHA-256 checksums..."

@@ -21,16 +21,8 @@ class UpdateManagerActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         refreshCurrentVersionLabel()
-        refreshSetupCard()
         refreshProjectSyncLabel()
         refreshInstalledTermuxToolsLabel()
-
-        binding.btnInstallCoreRuntime.setOnClickListener {
-            installUltraLiteRuntime(includeOptionalTools = false)
-        }
-        binding.btnInstallFullRuntime.setOnClickListener {
-            installUltraLiteRuntime(includeOptionalTools = true)
-        }
 
         binding.btnBackupDbNow.setOnClickListener {
             val backup = UpdateManager.backupDatabaseBeforeUpdate(this)
@@ -119,103 +111,6 @@ class UpdateManagerActivity : AppCompatActivity() {
             val targets = res.tools.filter { it.updateAvailable }.map { it.packageName }
             if (targets.isEmpty()) return@setOnClickListener
             updateToolsFromTermuxRepo(targets)
-        }
-    }
-
-    private fun refreshSetupCard() {
-        val hasNode = BackendExtractor.isNodeInstalled(this)
-        val hasServer = BackendExtractor.isServerInstalled(this)
-        val missingOptional = listOf("ffmpeg", "qpdf", "ghostscript", "poppler")
-            .filter { !TermuxAptUpdater.isToolInstalled(this, it) }
-
-        val showCard = BuildConfig.IS_ULTRA_LITE || !hasNode || !hasServer || missingOptional.isNotEmpty()
-        binding.cardRuntimeSetup.visibility = if (showCard) View.VISIBLE else View.GONE
-        if (!showCard) return
-
-        binding.txtRuntimeSetupStatus.text = buildString {
-            append("• Backend + node_modules: ${if (hasServer) "✓ Installed (preserved on update)" else "✗ Missing (~10 MB)"}\n")
-            append("• Node.js Engine: ${if (hasNode) "✓ Installed" else "✗ Missing (~15 MB)"}\n")
-            append("• Media/PDF Tools: ${if (missingOptional.isEmpty()) "✓ All installed" else "Missing (${missingOptional.joinToString(", ")})"}\n")
-            append("\nDownloaded tools & bundle stay preserved across future APK updates.")
-        }
-
-        val coreMissing = !hasNode || !hasServer
-        binding.btnInstallCoreRuntime.visibility = if (coreMissing) View.VISIBLE else View.GONE
-        binding.btnInstallCoreRuntime.isEnabled = coreMissing
-        val anyMissing = coreMissing || missingOptional.isNotEmpty()
-        binding.btnInstallFullRuntime.visibility = if (anyMissing) View.VISIBLE else View.GONE
-        binding.btnInstallFullRuntime.isEnabled = anyMissing
-        binding.btnInstallFullRuntime.text = if (coreMissing) {
-            "Install Everything (Core + FFmpeg + PDF Tools)"
-        } else {
-            "Install Remaining Media/PDF Tools (${missingOptional.size})"
-        }
-    }
-
-    private fun installUltraLiteRuntime(includeOptionalTools: Boolean) {
-        binding.updateProgressBar.visibility = View.VISIBLE
-        binding.updateProgressBar.progress = 0
-        binding.btnInstallCoreRuntime.isEnabled = false
-        binding.btnInstallFullRuntime.isEnabled = false
-
-        lifecycleScope.launch {
-            try {
-                if (!BackendExtractor.isServerInstalled(this@UpdateManagerActivity)) {
-                    binding.txtRuntimeSetupStatus.text = "Fetching latest Backend Bundle release from GitHub..."
-                    val res = UpdateManager.checkGitHubReleases(this@UpdateManagerActivity)
-                    val asset = res.backendAsset
-                        ?: throw IllegalStateException("No ayushserver_bundle.tgz found in latest GitHub Release (${res.latestTag}).")
-                    val (file, sha) = UpdateManager.downloadAndVerify(this@UpdateManagerActivity, asset) { pct ->
-                        runOnUiThread { binding.updateProgressBar.progress = (pct * 0.45).toInt() }
-                    }
-                    val ver = res.latestTag.removePrefix("v").removePrefix("V")
-                    binding.txtRuntimeSetupStatus.text = "Extracting Backend Bundle (${sha.take(10)}...)..."
-                    val ok = BackendExtractor.installDownloadedBundle(this@UpdateManagerActivity, file, ver)
-                    if (!ok) {
-                        throw IllegalStateException("Backend bundle verification failed.")
-                    }
-                }
-
-                val pkgsToInstall = mutableListOf<String>()
-                if (!BackendExtractor.isNodeInstalled(this@UpdateManagerActivity)) {
-                    pkgsToInstall.add("nodejs-lts")
-                }
-                if (includeOptionalTools) {
-                    listOf("ffmpeg", "qpdf", "ghostscript", "poppler").forEach { pkg ->
-                        if (!TermuxAptUpdater.isToolInstalled(this@UpdateManagerActivity, pkg)) {
-                            pkgsToInstall.add(pkg)
-                        }
-                    }
-                }
-
-                if (pkgsToInstall.isNotEmpty()) {
-                    TermuxAptUpdater.updateToolsFromTermuxRepo(
-                        this@UpdateManagerActivity,
-                        pkgsToInstall
-                    ) { msg, pct ->
-                        runOnUiThread {
-                            binding.updateProgressBar.progress = 45 + ((pct * 55) / 100)
-                            binding.txtRuntimeSetupStatus.text = msg
-                        }
-                    }
-                }
-
-                BackendExtractor.prepare(this@UpdateManagerActivity)
-                refreshCurrentVersionLabel()
-                refreshSetupCard()
-                refreshSetupCard()
-                refreshInstalledTermuxToolsLabel()
-                Toast.makeText(
-                    this@UpdateManagerActivity,
-                    "Runtime installed! You can now start the server.",
-                    Toast.LENGTH_LONG
-                ).show()
-            } catch (e: Exception) {
-                binding.txtRuntimeSetupStatus.text = "Setup failed: ${e.message}"
-                refreshSetupCard()
-            } finally {
-                binding.updateProgressBar.visibility = View.GONE
-            }
         }
     }
 
@@ -390,7 +285,6 @@ class UpdateManagerActivity : AppCompatActivity() {
                 }
 
                 val summary = updated.entries.joinToString(", ") { "${it.key}=${it.value}" }
-                refreshSetupCard()
                 refreshInstalledTermuxToolsLabel()
                 binding.btnUpdateTermuxTools.visibility = View.GONE
                 binding.btnUpdateTermuxTools.isEnabled = false
@@ -485,7 +379,6 @@ class UpdateManagerActivity : AppCompatActivity() {
                 val ok = BackendExtractor.installDownloadedBundle(this@UpdateManagerActivity, file, newVersion)
                 if (ok) {
                     refreshCurrentVersionLabel()
-                    refreshSetupCard()
                     latestResult = latestResult?.copy(
                         currentBackendVersion = newVersion,
                         backendUpdateAvailable = false
