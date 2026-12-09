@@ -44,17 +44,24 @@ object BackendExtractor {
         return isNodeInstalled(context) && isServerInstalled(context)
     }
 
-    fun prepare(context: Context): ExtractedEnvironment {
-        val filesDir = context.filesDir
-        val serverDir = File(filesDir, "server")
-        val dataRoot = File(filesDir, "runtime")
-        val dbDir = File(filesDir, "data")
-        val dbFile = File(dbDir, "ayushserver.db")
-        val backupsDir = File(dataRoot, "backups")
-        val shareDir = File(filesDir, "native_share")
+    fun getRuntimeDataDir(context: Context): File {
+        val extFiles = try {
+            context.getExternalFilesDir(null)
+        } catch (_: Exception) {
+            null
+        }
+        val base = if (extFiles != null && (extFiles.exists() || extFiles.mkdirs())) {
+            extFiles
+        } else {
+            context.filesDir
+        }
+        return File(base, "runtime")
+    }
 
+    fun ensureRuntimeDirs(context: Context): File {
+        val dataRoot = getRuntimeDataDir(context)
+        val backupsDir = File(dataRoot, "backups")
         listOf(
-            dbDir,
             dataRoot,
             File(dataRoot, "uploads"),
             File(dataRoot, "processed"),
@@ -64,6 +71,36 @@ object BackendExtractor {
         ).forEach { dir ->
             if (!dir.exists()) dir.mkdirs()
         }
+
+        // Migrate any previous internal backups once so existing DB backups remain visible
+        val legacyBackups = File(context.filesDir, "runtime/backups")
+        if (legacyBackups.exists() && legacyBackups.canonicalPath != backupsDir.canonicalPath) {
+            legacyBackups.listFiles()?.forEach { oldFile ->
+                if (oldFile.isFile) {
+                    val dest = File(backupsDir, oldFile.name)
+                    if (!dest.exists()) {
+                        try {
+                            oldFile.copyTo(dest, overwrite = false)
+                            oldFile.delete()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+        }
+        return dataRoot
+    }
+
+    fun prepare(context: Context): ExtractedEnvironment {
+        val filesDir = context.filesDir
+        val serverDir = File(filesDir, "server")
+        val dataRoot = ensureRuntimeDirs(context)
+        val dbDir = File(filesDir, "data")
+        val dbFile = File(dbDir, "ayushserver.db")
+        val backupsDir = File(dataRoot, "backups")
+        val shareDir = File(filesDir, "native_share")
+
+        if (!dbDir.exists()) dbDir.mkdirs()
 
         // Read embedded bundle manifest
         val manifestJson = context.assets.open(MANIFEST_ASSET).bufferedReader().use { it.readText() }

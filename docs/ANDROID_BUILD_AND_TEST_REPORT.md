@@ -8,11 +8,11 @@
 - **Backend Update Bundle**: `android/dist/ayushserver_bundle.tgz` (10.10 MB / 10,587,184 bytes)
 - **GitHub Actions Workflow**: `.github/workflows/android-apk.yml`
 
-### SHA-256 Checksums (`android/dist/SHA256SUMS.txt`, v1.0.6)
+### SHA-256 Checksums (`android/dist/SHA256SUMS.txt`, v1.0.7)
 ```text
-d8f7b67e9299596c3bc50cd7419fa8090bae67af0e1c0ba8f27512d61eaec5fc  AyushServer-debug.apk
-57207476aa116b4a3afa48cccc7975e922eb0b8a76ac56092ea2fa4984370bb2  AyushServer-release.apk
-cd4dcd2240e27a281e751f9978a2d7293de5154301ea85acfdbca1de555b737a  ayushserver_bundle.tgz
+f676fdd8f0ddcf898f2cadf504d537f7bf8dd647362626a9fb9e1a145c1f3ec9  AyushServer-debug.apk
+b3391479625e8f182fd3ed00b89115a22a19d3e462cfa4886bc615ad99da63f8  AyushServer-release.apk
+61613d442825cfc490c6390d2efd82b2b46ef72176d38ed67f7c1c14b20ac7d5  ayushserver_bundle.tgz
 ```
 
 ---

@@ -21,6 +21,7 @@ class AyushServerApp : Application() {
     private fun pruneStaleCacheInBackground() {
         Thread {
             try {
+                BackendExtractor.ensureRuntimeDirs(this)
                 val now = System.currentTimeMillis()
                 val staleAgeMs = 60 * 60 * 1000L // 1 hour
                 for (dirName in listOf("updates", "apt_debs")) {

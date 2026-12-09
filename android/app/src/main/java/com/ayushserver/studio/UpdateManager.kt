@@ -122,7 +122,7 @@ object UpdateManager {
     fun backupDatabaseBeforeUpdate(context: Context): File? {
         val dbFile = File(context.filesDir, "data/ayushserver.db")
         if (!dbFile.exists()) return null
-        val backupsDir = File(context.filesDir, "runtime/backups").apply { mkdirs() }
+        val backupsDir = File(BackendExtractor.getRuntimeDataDir(context), "backups").apply { mkdirs() }
         val snap = File(backupsDir, "pre-update-backup-${System.currentTimeMillis()}.db")
         dbFile.copyTo(snap, overwrite = true)
         return snap
