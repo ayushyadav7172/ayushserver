@@ -4,7 +4,9 @@
         <item name="colorPrimary">@color/accent_blue</item>
         <item name="colorOnPrimary">@color/bg_primary</item>
         <item name="colorSurface">@color/bg_card</item>
+        <item name="colorSurfaceVariant">@color/bg_elevated</item>
         <item name="colorOnSurface">@color/text_primary</item>
+        <item name="android:windowBackground">@color/bg_primary</item>
         <item name="android:colorBackground">@color/bg_primary</item>
         <item name="android:statusBarColor">@color/bg_primary</item>
         <item name="android:navigationBarColor">@color/bg_primary</item>
