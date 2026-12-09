@@ -100,6 +100,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:enabled="false"
+                    android:visibility="gone"
                     android:text="Download &amp; Install APK Update" />
 
                 <com.google.android.material.button.MaterialButton
@@ -109,6 +110,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:enabled="false"
+                    android:visibility="gone"
                     android:text="Download &amp; Apply Backend Bundle Update" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

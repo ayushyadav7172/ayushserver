@@ -2,7 +2,7 @@
   "name": "termux-ffmpeg-studio",
   "version": "1.0.0",
   "bundleFile": "ayushserver_bundle.tgz",
-  "fileCount": 2811,
-  "sizeBytes": 10587184,
-  "sha256": "e87b81510d6f7fa9193bb4b836fc55a36add756020305be3ecf916ba7ad45dbc"
+  "fileCount": 2812,
+  "sizeBytes": 10589651,
+  "sha256": "39bbae78d6ea09b798c1a1af959a2d9128678a0180c4251b7dc00e4cc4067e66"
 }

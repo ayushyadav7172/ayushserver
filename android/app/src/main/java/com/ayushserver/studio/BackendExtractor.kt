@@ -50,9 +50,14 @@ object BackendExtractor {
         val bundleSha = manifest.optString("sha256", "")
         val assetVersion = manifest.optString("version", "1.0.0")
 
+        val prefs = ServerPreferences(context)
         val stampFile = File(serverDir, ".bundle_sha256")
         val installedSha = if (stampFile.exists()) stampFile.readText().trim() else ""
         val customStamp = File(serverDir, ".custom_update_active")
+        if (customStamp.exists() && UpdateManager.compareSemver(BuildConfig.VERSION_NAME, prefs.backendVersionOverride) > 0) {
+            customStamp.delete()
+            prefs.backendVersionOverride = ""
+        }
 
         val serverJs = File(serverDir, "server.js")
         if (!serverJs.exists() || (!customStamp.exists() && installedSha != bundleSha)) {
@@ -71,8 +76,7 @@ object BackendExtractor {
             shareStamp.writeText(targetShareVersion)
         }
 
-        val prefs = ServerPreferences(context)
-        val effectiveVersion = prefs.backendVersionOverride.ifBlank { assetVersion }
+        val effectiveVersion = prefs.backendVersionOverride.ifBlank { BuildConfig.VERSION_NAME }
 
         return ExtractedEnvironment(
             serverDir = serverDir,

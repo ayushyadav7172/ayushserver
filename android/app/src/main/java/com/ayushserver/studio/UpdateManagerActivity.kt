@@ -18,12 +18,7 @@ class UpdateManagerActivity : AppCompatActivity() {
         binding = ActivityUpdateManagerBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val prefs = ServerPreferences(this)
-        val backendVer = prefs.backendVersionOverride.ifBlank { BuildConfig.VERSION_NAME }
-        binding.txtCurrentVersions.text =
-            "Installed APK: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
-            "Backend Bundle: v$backendVer\n" +
-            "Source: https://github.com/${prefs.githubRepo}/releases"
+        refreshCurrentVersionLabel()
 
         binding.btnBackupDbNow.setOnClickListener {
             val backup = UpdateManager.backupDatabaseBeforeUpdate(this)
@@ -36,22 +31,14 @@ class UpdateManagerActivity : AppCompatActivity() {
 
         binding.btnCheckUpdates.setOnClickListener {
             binding.btnCheckUpdates.isEnabled = false
+            binding.btnInstallApkUpdate.visibility = View.GONE
+            binding.btnInstallBackendUpdate.visibility = View.GONE
             binding.txtUpdateStatus.text = "Checking GitHub Releases..."
             lifecycleScope.launch {
                 try {
                     val res = UpdateManager.checkGitHubReleases(this@UpdateManagerActivity)
                     latestResult = res
-                    binding.txtUpdateStatus.text = buildString {
-                        append("Latest Release: ${res.releaseName} (${res.latestTag})\n")
-                        append(
-                            if (res.apkUpdateAvailable) "Status: New update available!"
-                            else "Status: You are on the latest version."
-                        )
-                        append("\n\n${res.nativeToolsNote}")
-                    }
-                    binding.txtReleaseNotes.text = res.releaseNotes
-                    binding.btnInstallApkUpdate.isEnabled = res.apkAsset != null
-                    binding.btnInstallBackendUpdate.isEnabled = res.backendAsset != null
+                    renderCheckResult(res)
                 } catch (e: Exception) {
                     binding.txtUpdateStatus.text = "Update check failed: ${e.message}"
                 } finally {
@@ -61,14 +48,56 @@ class UpdateManagerActivity : AppCompatActivity() {
         }
 
         binding.btnInstallApkUpdate.setOnClickListener {
-            val asset = latestResult?.apkAsset ?: return@setOnClickListener
+            val res = latestResult ?: return@setOnClickListener
+            val asset = res.apkAsset ?: return@setOnClickListener
+            if (!res.apkUpdateAvailable) return@setOnClickListener
             downloadAndInstallApk(asset)
         }
 
         binding.btnInstallBackendUpdate.setOnClickListener {
-            val asset = latestResult?.backendAsset ?: return@setOnClickListener
-            val tag = latestResult?.latestTag?.removePrefix("v") ?: "custom"
+            val res = latestResult ?: return@setOnClickListener
+            val asset = res.backendAsset ?: return@setOnClickListener
+            if (!res.backendUpdateAvailable) return@setOnClickListener
+            val tag = res.latestTag.removePrefix("v").removePrefix("V")
             downloadAndApplyBackend(asset, tag)
+        }
+    }
+
+    private fun refreshCurrentVersionLabel() {
+        val prefs = ServerPreferences(this)
+        val backendVer = prefs.backendVersionOverride.ifBlank { BuildConfig.VERSION_NAME }
+        binding.txtCurrentVersions.text =
+            "Installed APK: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
+            "Backend Bundle: v$backendVer\n" +
+            "Source: https://github.com/${prefs.githubRepo}/releases"
+    }
+
+    private fun renderCheckResult(res: UpdateCheckResult) {
+        val anyUpdate = res.apkUpdateAvailable || res.backendUpdateAvailable
+        binding.txtUpdateStatus.text = buildString {
+            append("Latest Release: ${res.releaseName} (${res.latestTag})\n")
+            if (anyUpdate) {
+                append("Status: New update available (${res.latestTag})!")
+            } else {
+                append("Status: ✓ You are already on the latest version (${res.latestTag}).")
+            }
+            append("\n\n${res.nativeToolsNote}")
+        }
+        binding.txtReleaseNotes.text = res.releaseNotes
+
+        val canApkUpdate = res.apkUpdateAvailable && res.apkAsset != null
+        val canBackendUpdate = res.backendUpdateAvailable && res.backendAsset != null
+
+        binding.btnInstallApkUpdate.visibility = if (canApkUpdate) View.VISIBLE else View.GONE
+        binding.btnInstallApkUpdate.isEnabled = canApkUpdate
+        if (canApkUpdate) {
+            binding.btnInstallApkUpdate.text = "Download & Install APK (${res.latestTag})"
+        }
+
+        binding.btnInstallBackendUpdate.visibility = if (canBackendUpdate) View.VISIBLE else View.GONE
+        binding.btnInstallBackendUpdate.isEnabled = canBackendUpdate
+        if (canBackendUpdate) {
+            binding.btnInstallBackendUpdate.text = "Download & Apply Backend Bundle (${res.latestTag})"
         }
     }
 
@@ -96,7 +125,8 @@ class UpdateManagerActivity : AppCompatActivity() {
                 binding.txtUpdateStatus.text = "APK update failed safely (no data modified): ${e.message}"
             } finally {
                 binding.updateProgressBar.visibility = View.GONE
-                binding.btnInstallApkUpdate.isEnabled = true
+                val res = latestResult
+                binding.btnInstallApkUpdate.isEnabled = res != null && res.apkUpdateAvailable && res.apkAsset != null
             }
         }
     }
@@ -118,6 +148,12 @@ class UpdateManagerActivity : AppCompatActivity() {
                 }
                 val ok = BackendExtractor.installDownloadedBundle(this@UpdateManagerActivity, file, newVersion)
                 if (ok) {
+                    refreshCurrentVersionLabel()
+                    latestResult = latestResult?.copy(
+                        currentBackendVersion = newVersion,
+                        backendUpdateAvailable = false
+                    )
+                    latestResult?.let { renderCheckResult(it) }
                     binding.txtUpdateStatus.text = "Backend updated to v$newVersion (SHA-256 ${sha.take(12)}...). Database & user data preserved."
                     if (wasRunning) {
                         NodeForegroundService.startServer(this@UpdateManagerActivity)
@@ -129,7 +165,10 @@ class UpdateManagerActivity : AppCompatActivity() {
                 binding.txtUpdateStatus.text = "Backend update error: ${e.message}"
             } finally {
                 binding.updateProgressBar.visibility = View.GONE
-                binding.btnInstallBackendUpdate.isEnabled = true
+                val res = latestResult
+                val stillAvailable = res != null && res.backendUpdateAvailable && res.backendAsset != null
+                binding.btnInstallBackendUpdate.isEnabled = stillAvailable
+                binding.btnInstallBackendUpdate.visibility = if (stillAvailable) View.VISIBLE else View.GONE
             }
         }
     }

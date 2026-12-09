@@ -30,6 +30,7 @@ data class UpdateCheckResult(
     val publishedAt: String,
     val releaseNotes: String,
     val apkUpdateAvailable: Boolean,
+    val backendUpdateAvailable: Boolean,
     val apkAsset: ReleaseAssetInfo?,
     val backendAsset: ReleaseAssetInfo?,
     val nativeToolsNote: String
@@ -100,6 +101,7 @@ object UpdateManager {
         }
 
         val apkUpdateAvailable = compareSemver(latestClean, currentApp) > 0
+        val backendUpdateAvailable = compareSemver(latestClean, currentBackend) > 0
         val notes = json.optString("body", "No release notes provided.")
 
         UpdateCheckResult(
@@ -110,6 +112,7 @@ object UpdateManager {
             publishedAt = json.optString("published_at", ""),
             releaseNotes = notes,
             apkUpdateAvailable = apkUpdateAvailable,
+            backendUpdateAvailable = backendUpdateAvailable,
             apkAsset = apkAsset,
             backendAsset = backendAsset,
             nativeToolsNote = "Native ARM64 tools (Node 24, FFmpeg, qpdf, Ghostscript, Poppler) are bundled in APK releases to prevent ABI mismatches."
@@ -190,15 +193,24 @@ object UpdateManager {
     }
 
     fun compareSemver(a: String, b: String): Int {
-        val pa = a.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        val pb = b.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val cleanA = a.trim().removePrefix("v").removePrefix("V")
+        val cleanB = b.trim().removePrefix("v").removePrefix("V")
+        val coreA = cleanA.substringBefore("-")
+        val coreB = cleanB.substringBefore("-")
+        val preA = if (cleanA.contains("-")) cleanA.substringAfter("-") else ""
+        val preB = if (cleanB.contains("-")) cleanB.substringAfter("-") else ""
+
+        val pa = coreA.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val pb = coreB.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
         val len = maxOf(pa.size, pb.size)
         for (i in 0 until len) {
             val va = pa.getOrElse(i) { 0 }
             val vb = pb.getOrElse(i) { 0 }
             if (va != vb) return va.compareTo(vb)
         }
-        return 0
+        if (preA.isEmpty() && preB.isNotEmpty()) return 1
+        if (preA.isNotEmpty() && preB.isEmpty()) return -1
+        return preA.compareTo(preB)
     }
 
     private fun downloadText(urlStr: String): String {
