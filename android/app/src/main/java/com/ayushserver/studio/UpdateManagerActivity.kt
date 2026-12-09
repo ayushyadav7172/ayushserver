@@ -13,6 +13,7 @@ class UpdateManagerActivity : AppCompatActivity() {
     private lateinit var binding: ActivityUpdateManagerBinding
     private var latestResult: UpdateCheckResult? = null
     private var latestTermuxResult: TermuxRepoCheckResult? = null
+    private var latestProjectResult: ProjectCheckResult? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -20,6 +21,7 @@ class UpdateManagerActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         refreshCurrentVersionLabel()
+        refreshProjectSyncLabel()
         refreshInstalledTermuxToolsLabel()
 
         binding.btnBackupDbNow.setOnClickListener {
@@ -29,6 +31,29 @@ class UpdateManagerActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(this, "No database file exists yet to back up.", Toast.LENGTH_SHORT).show()
             }
+        }
+
+        binding.btnCheckProjectSync.setOnClickListener {
+            binding.btnCheckProjectSync.isEnabled = false
+            binding.btnApplyProjectSync.visibility = View.GONE
+            binding.txtProjectSyncStatus.text = "Checking GitHub main branch..."
+            lifecycleScope.launch {
+                try {
+                    val res = ProjectCodeUpdater.checkMainBranch(this@UpdateManagerActivity)
+                    latestProjectResult = res
+                    renderProjectCheckResult(res)
+                } catch (e: Exception) {
+                    binding.txtProjectSyncStatus.text = "Project check failed: ${e.message}"
+                } finally {
+                    binding.btnCheckProjectSync.isEnabled = true
+                }
+            }
+        }
+
+        binding.btnApplyProjectSync.setOnClickListener {
+            val res = latestProjectResult ?: return@setOnClickListener
+            if (!res.updateAvailable) return@setOnClickListener
+            applyProjectSync(res.remoteCommitSha)
         }
 
         binding.btnCheckUpdates.setOnClickListener {
@@ -96,6 +121,94 @@ class UpdateManagerActivity : AppCompatActivity() {
             "Installed APK: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
             "Backend Bundle: v$backendVer\n" +
             "App Source: https://github.com/${prefs.githubRepo}/releases"
+    }
+
+    private fun refreshProjectSyncLabel() {
+        val sha = ProjectCodeUpdater.getLocalCommitSha(this)
+        val shortSha = if (sha.isNotBlank()) sha.take(7) else "bundled"
+        binding.txtProjectSyncStatus.text =
+            "Current Project Commit: $shortSha (branch: main)\n" +
+            "Sync webpages, server.js, pdf-routes.js, and studios directly without reinstalling the APK."
+    }
+
+    private fun renderProjectCheckResult(res: ProjectCheckResult) {
+        val localShort = if (res.localCommitSha.isNotBlank()) res.localCommitSha.take(7) else "unknown"
+        val remoteShort = res.remoteCommitSha.take(7)
+        binding.txtProjectSyncStatus.text = buildString {
+            append("Local: $localShort  |  Latest (main): $remoteShort\n")
+            if (res.commitMessage.isNotBlank()) {
+                append("Commit: ${res.commitMessage}\n")
+            }
+            if (res.updateAvailable) {
+                val filesPreview = res.changedRuntimeFiles.take(8).joinToString(", ")
+                val more = if (res.changedRuntimeFiles.size > 8) " (+${res.changedRuntimeFiles.size - 8} more)" else ""
+                append("\nUpdate available (${res.changedRuntimeFiles.size} project file(s)): $filesPreview$more")
+            } else {
+                append("\n✓ Project code & Web UI are already up to date!")
+            }
+        }
+        binding.btnApplyProjectSync.visibility = if (res.updateAvailable) View.VISIBLE else View.GONE
+        binding.btnApplyProjectSync.isEnabled = res.updateAvailable
+        if (res.updateAvailable) {
+            binding.btnApplyProjectSync.text = "Sync Project Code ($remoteShort) — No APK Reinstall"
+        }
+    }
+
+    private fun applyProjectSync(targetSha: String) {
+        binding.updateProgressBar.visibility = View.VISIBLE
+        binding.updateProgressBar.progress = 0
+        binding.btnApplyProjectSync.isEnabled = false
+        binding.btnCheckProjectSync.isEnabled = false
+
+        lifecycleScope.launch {
+            try {
+                UpdateManager.backupDatabaseBeforeUpdate(this@UpdateManagerActivity)
+                val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                if (wasRunning) {
+                    NodeForegroundService.stopServer(this@UpdateManagerActivity)
+                }
+
+                val syncRes = ProjectCodeUpdater.syncFromMainBranch(
+                    this@UpdateManagerActivity,
+                    targetSha
+                ) { msg, pct ->
+                    runOnUiThread {
+                        binding.updateProgressBar.progress = pct
+                        binding.txtProjectSyncStatus.text = msg
+                    }
+                }
+
+                if (wasRunning) {
+                    NodeForegroundService.startServer(this@UpdateManagerActivity)
+                }
+
+                latestProjectResult = latestProjectResult?.copy(
+                    localCommitSha = syncRes.updatedCommitSha,
+                    changedRuntimeFiles = emptyList(),
+                    updateAvailable = false
+                )
+                binding.btnApplyProjectSync.visibility = View.GONE
+                binding.btnApplyProjectSync.isEnabled = false
+                binding.txtProjectSyncStatus.text = buildString {
+                    append("✓ Synced ${syncRes.filesUpdated} project file(s) to ${syncRes.updatedCommitSha.take(7)}!\n")
+                    append("Database, node_modules, and user files preserved.")
+                    if (syncRes.dependenciesChanged) {
+                        append("\n\nNote: package.json dependencies changed. If new npm modules are required, apply a Backend Bundle (.tgz) update.")
+                    }
+                }
+                Toast.makeText(
+                    this@UpdateManagerActivity,
+                    "Project code updated to ${syncRes.updatedCommitSha.take(7)}!",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (e: Exception) {
+                binding.txtProjectSyncStatus.text = "Project sync failed safely (rolled back): ${e.message}"
+                binding.btnApplyProjectSync.isEnabled = true
+            } finally {
+                binding.updateProgressBar.visibility = View.GONE
+                binding.btnCheckProjectSync.isEnabled = true
+            }
+        }
     }
 
     private fun refreshInstalledTermuxToolsLabel() {

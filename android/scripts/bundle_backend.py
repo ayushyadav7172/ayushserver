@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -95,10 +96,19 @@ def main():
                     tar.add(full, arcname=rel_posix, recursive=False)
                     file_count += 1
 
+    git_commit = ""
+    try:
+        git_commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=str(repo_root), text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except Exception:
+        pass
+
     sha256 = hashlib.sha256(bundle_path.read_bytes()).hexdigest()
     manifest = {
         "name": pkg.get("name", "ayushserver"),
         "version": version,
+        "gitCommit": git_commit,
         "bundleFile": bundle_path.name,
         "fileCount": file_count,
         "sizeBytes": bundle_path.stat().st_size,

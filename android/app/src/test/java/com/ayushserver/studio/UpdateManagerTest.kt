@@ -41,4 +41,13 @@ class UpdateManagerTest {
         assertEquals(listOf("libc++", "libjpeg-turbo", "zlib"), qpdf.depends)
         assertEquals("pool/main/q/qpdf/qpdf_12.4.3_aarch64.deb", qpdf.filename)
     }
+
+    @Test
+    fun projectCodeUpdaterFiltersRuntimeFilesSafely() {
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("server.js"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/media.html"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("database/migrations/001_initial_schema.js"))
+        assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("database/ayushserver.db"))
+        assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("android/app/build.gradle.kts"))
+    }
 }

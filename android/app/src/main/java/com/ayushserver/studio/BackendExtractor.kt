@@ -49,9 +49,11 @@ object BackendExtractor {
         val manifest = JSONObject(manifestJson)
         val bundleSha = manifest.optString("sha256", "")
         val assetVersion = manifest.optString("version", "1.0.0")
+        val assetGitCommit = manifest.optString("gitCommit", "")
 
         val prefs = ServerPreferences(context)
         val stampFile = File(serverDir, ".bundle_sha256")
+        val commitStampFile = File(serverDir, ".project_commit_sha")
         val installedSha = if (stampFile.exists()) stampFile.readText().trim() else ""
         val customStamp = File(serverDir, ".custom_update_active")
         if (customStamp.exists() && UpdateManager.compareSemver(BuildConfig.VERSION_NAME, prefs.backendVersionOverride) > 0) {
@@ -64,7 +66,12 @@ object BackendExtractor {
             ServerStateBus.appendLog("[Extractor] Extracting AyushServer backend v$assetVersion...")
             extractTarGzAsset(context, BUNDLE_ASSET, serverDir)
             stampFile.writeText(bundleSha)
+            if (assetGitCommit.isNotBlank()) {
+                commitStampFile.writeText(assetGitCommit)
+            }
             ServerStateBus.appendLog("[Extractor] Backend extracted to ${serverDir.absolutePath}")
+        } else if (!commitStampFile.exists() && assetGitCommit.isNotBlank()) {
+            commitStampFile.writeText(assetGitCommit)
         }
 
         val shareStamp = File(shareDir, ".share_version")
@@ -117,6 +124,7 @@ object BackendExtractor {
             }
 
             File(serverDir, ".custom_update_active").writeText(newVersion)
+            File(serverDir, ".project_commit_sha").delete()
             ServerPreferences(context).backendVersionOverride = newVersion
             if (backupDir.exists()) backupDir.deleteRecursively()
             true
