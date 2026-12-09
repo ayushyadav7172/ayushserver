@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AyushServer Studio</string>
+    <string name="notif_channel_name">AyushServer Engine</string>
+    <string name="notif_channel_desc">Keeps the local Node.js server and media/PDF/image jobs running reliably</string>
+</resources>

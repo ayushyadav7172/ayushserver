@@ -1,0 +1,371 @@
+package com.ayushserver.studio
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+class NodeForegroundService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.ayushserver.studio.action.START"
+        const val ACTION_STOP = "com.ayushserver.studio.action.STOP"
+        const val ACTION_RESTART = "com.ayushserver.studio.action.RESTART"
+        private const val NOTIFICATION_ID = 1001
+
+        fun startServer(context: Context) {
+            val intent = Intent(context, NodeForegroundService::class.java).setAction(ACTION_START)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stopServer(context: Context) {
+            val intent = Intent(context, NodeForegroundService::class.java).setAction(ACTION_STOP)
+            context.startService(intent)
+        }
+
+        fun restartServer(context: Context) {
+            val intent = Intent(context, NodeForegroundService::class.java).setAction(ACTION_RESTART)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+    }
+
+    private val workerExecutor = Executors.newSingleThreadExecutor()
+    private val ioExecutor = Executors.newCachedThreadPool()
+    private val isStopping = AtomicBoolean(false)
+
+    @Volatile
+    private var nodeProcess: Process? = null
+    private var bridgeServer: AndroidBridgeServer? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action ?: ACTION_START
+
+        if (action == ACTION_STOP) {
+            workerExecutor.execute {
+                stopNodeProcess()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+
+        enterForeground("Starting AyushServer...")
+
+        workerExecutor.execute {
+            if (action == ACTION_RESTART) {
+                ServerStateBus.appendLog("[AndroidService] Restarting AyushServer...")
+                stopNodeProcess()
+                Thread.sleep(400)
+            }
+            if (nodeProcess == null || !isProcessAlive(nodeProcess)) {
+                startNodeProcess()
+            }
+        }
+
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        isStopping.set(true)
+        stopNodeProcess()
+        bridgeServer?.stop()
+        bridgeServer = null
+        workerExecutor.shutdownNow()
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun enterForeground(contentText: String) {
+        val notification = buildNotification(contentText)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun buildNotification(contentText: String): Notification {
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val openBrowserIntent = PendingIntent.getActivity(
+            this,
+            1,
+            Intent(this, WebViewActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, NodeForegroundService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        return NotificationCompat.Builder(this, AyushServerApp.NOTIFICATION_CHANNEL_ID)
+            .setContentTitle("AyushServer Studio")
+            .setContentText(contentText)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setOngoing(true)
+            .setContentIntent(openAppIntent)
+            .addAction(0, "Open Browser", openBrowserIntent)
+            .addAction(0, "Stop", stopIntent)
+            .build()
+    }
+
+    private fun updateNotification(contentText: String) {
+        val mgr = getSystemService(android.app.NotificationManager::class.java)
+        mgr?.notify(NOTIFICATION_ID, buildNotification(contentText))
+    }
+
+    private fun startNodeProcess() {
+        isStopping.set(false)
+        val prefs = ServerPreferences(this)
+        val port = prefs.port
+        val bindHost = prefs.getBindHost()
+        val localUrl = "http://127.0.0.1:$port"
+
+        ServerStateBus.updateState {
+            it.copy(
+                status = ServerStatus.STARTING,
+                statusDetail = "Preparing runtime & native binaries...",
+                localUrl = localUrl,
+                bindHost = bindHost,
+                port = port
+            )
+        }
+
+        try {
+            val envData = BackendExtractor.prepare(this)
+            if (bridgeServer == null) {
+                bridgeServer = AndroidBridgeServer(this, envData.dataDir).apply { start() }
+            }
+            val bridge = bridgeServer!!
+
+            val nativeDir = File(applicationInfo.nativeLibraryDir)
+            val nodeBin = File(nativeDir, "libayush_node.so")
+            if (!nodeBin.exists()) {
+                throw IllegalStateException("Embedded Node.js binary missing in ${nativeDir.absolutePath}")
+            }
+
+            val serverJs = File(envData.serverDir, "server.js")
+            val shareDir = envData.shareDir
+            val gsLib = listOf(
+                File(shareDir, "ghostscript/lib"),
+                File(shareDir, "ghostscript/Resource/Init"),
+                File(shareDir, "ghostscript/Resource/Font"),
+                File(shareDir, "ghostscript/iccprofiles")
+            ).joinToString(":") { it.absolutePath }
+
+            val pb = ProcessBuilder(nodeBin.absolutePath, serverJs.absolutePath)
+            pb.directory(envData.serverDir)
+            pb.redirectErrorStream(true)
+
+            val env = pb.environment()
+            env["PORT"] = port.toString()
+            env["HOST"] = bindHost
+            env["HOME"] = filesDir.absolutePath
+            env["TMPDIR"] = cacheDir.absolutePath
+            env["XDG_CACHE_HOME"] = cacheDir.absolutePath
+            env["LD_LIBRARY_PATH"] = nativeDir.absolutePath
+            env["AYUSHSERVER_ANDROID_APP"] = "1"
+            env["AYUSHSERVER_APP_VERSION"] = BuildConfig.VERSION_NAME
+            env["AYUSHSERVER_BACKEND_VERSION"] = envData.backendVersion
+            env["AYUSHSERVER_DATA_DIR"] = envData.dataDir.absolutePath
+            env["AYUSHSERVER_DB_PATH"] = envData.dbFile.absolutePath
+            env["AYUSHSERVER_BACKUPS_DIR"] = envData.backupsDir.absolutePath
+            env["AYUSHSERVER_NATIVE_BIN_DIR"] = nativeDir.absolutePath
+            env["AYUSHSERVER_BIN_FFMPEG"] = File(nativeDir, "libayush_ffmpeg.so").absolutePath
+            env["AYUSHSERVER_BIN_FFPROBE"] = File(nativeDir, "libayush_ffprobe.so").absolutePath
+            env["AYUSHSERVER_BIN_QPDF"] = File(nativeDir, "libayush_qpdf.so").absolutePath
+            env["AYUSHSERVER_BIN_GS"] = File(nativeDir, "libayush_gs.so").absolutePath
+            env["AYUSHSERVER_BIN_PDFTOPPM"] = File(nativeDir, "libayush_pdftoppm.so").absolutePath
+            env["AYUSHSERVER_BIN_PDFINFO"] = File(nativeDir, "libayush_pdfinfo.so").absolutePath
+            env["AYUSHSERVER_BRIDGE_URL"] = "http://127.0.0.1:${bridge.port}"
+            env["AYUSHSERVER_BRIDGE_TOKEN"] = bridge.token
+            env["GS_LIB"] = gsLib
+            env["FONTCONFIG_FILE"] = File(shareDir, "fontconfig/fonts.conf").absolutePath
+            env["SSL_CERT_FILE"] = File(shareDir, "ssl/cacert.pem").absolutePath
+            env["NODE_EXTRA_CA_CERTS"] = File(shareDir, "ssl/cacert.pem").absolutePath
+
+            ServerStateBus.appendLog("[AndroidService] Starting Node.js (${nodeBin.name}) on $bindHost:$port")
+            val proc = pb.start()
+            nodeProcess = proc
+
+            // Stream process output to live UI log buffer + file
+            val logFile = File(envData.dataDir, "logs/android-server.log")
+            ioExecutor.execute {
+                try {
+                    BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            ServerStateBus.appendLog(line)
+                            try {
+                                if (logFile.length() > 2 * 1024 * 1024) {
+                                    logFile.writeText("")
+                                }
+                                logFile.appendText("$line\n")
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            // Monitor exit asynchronously
+            ioExecutor.execute {
+                val exitCode = try {
+                    proc.waitFor()
+                } catch (_: InterruptedException) {
+                    -1
+                }
+                bridge.forceReleaseWakeLock()
+                if (!isStopping.get()) {
+                    ServerStateBus.appendLog("[AndroidService] Server exited unexpectedly (code=$exitCode)")
+                    ServerStateBus.updateState {
+                        it.copy(
+                            status = ServerStatus.ERROR,
+                            statusDetail = "Server exited with code $exitCode",
+                            startedAtMs = 0L
+                        )
+                    }
+                    updateNotification("Stopped (exit $exitCode)")
+                }
+            }
+
+            // Wait for /api/health/live readiness
+            val ready = waitForServerReady(port, proc)
+            if (ready) {
+                val now = System.currentTimeMillis()
+                ServerStateBus.updateState {
+                    it.copy(
+                        status = ServerStatus.RUNNING,
+                        statusDetail = "Running on $bindHost:$port",
+                        localUrl = localUrl,
+                        bindHost = bindHost,
+                        port = port,
+                        startedAtMs = now
+                    )
+                }
+                updateNotification("Running at $localUrl")
+                ServerStateBus.appendLog("[AndroidService] Ready at $localUrl")
+            } else if (!isStopping.get()) {
+                ServerStateBus.updateState {
+                    it.copy(
+                        status = ServerStatus.ERROR,
+                        statusDetail = "Server failed health probe on port $port"
+                    )
+                }
+                updateNotification("Failed to start on port $port")
+            }
+        } catch (e: Exception) {
+            ServerStateBus.appendLog("[AndroidService] Startup failed: ${e.message}")
+            ServerStateBus.updateState {
+                it.copy(
+                    status = ServerStatus.ERROR,
+                    statusDetail = e.message ?: "Failed to start server",
+                    startedAtMs = 0L
+                )
+            }
+            updateNotification("Error: ${e.message}")
+        }
+    }
+
+    private fun waitForServerReady(port: Int, proc: Process): Boolean {
+        val deadline = System.currentTimeMillis() + 20_000L
+        while (System.currentTimeMillis() < deadline && !isStopping.get() && isProcessAlive(proc)) {
+            try {
+                val conn = (URL("http://127.0.0.1:$port/api/health/live").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 800
+                    readTimeout = 800
+                    requestMethod = "GET"
+                }
+                val code = conn.responseCode
+                conn.disconnect()
+                if (code == 200) return true
+            } catch (_: Exception) {
+            }
+            try {
+                Thread.sleep(300)
+            } catch (_: InterruptedException) {
+                return false
+            }
+        }
+        return false
+    }
+
+    private fun stopNodeProcess() {
+        isStopping.set(true)
+        val proc = nodeProcess
+        nodeProcess = null
+        bridgeServer?.forceReleaseWakeLock()
+
+        if (proc != null && isProcessAlive(proc)) {
+            ServerStateBus.appendLog("[AndroidService] Stopping Node.js server...")
+            proc.destroy()
+            val deadline = System.currentTimeMillis() + 3000L
+            while (isProcessAlive(proc) && System.currentTimeMillis() < deadline) {
+                try {
+                    Thread.sleep(100)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            if (isProcessAlive(proc)) {
+                proc.destroyForcibly()
+            }
+        }
+
+        ServerStateBus.updateState {
+            it.copy(
+                status = ServerStatus.STOPPED,
+                statusDetail = "Server is stopped",
+                startedAtMs = 0L,
+                wakeLockHeld = false
+            )
+        }
+    }
+
+    private fun isProcessAlive(proc: Process?): Boolean {
+        if (proc == null) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            proc.isAlive
+        } else {
+            try {
+                proc.exitValue()
+                false
+            } catch (_: IllegalThreadStateException) {
+                true
+            }
+        }
+    }
+}

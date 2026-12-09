@@ -1,0 +1,210 @@
+package com.ayushserver.studio
+
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.ayushserver.studio.databinding.ActivityWebviewBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+class WebViewActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityWebviewBinding
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+
+    private val filePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val cb = fileChooserCallback
+        fileChooserCallback = null
+        if (cb != null) {
+            cb.onReceiveValue(if (uris.isNullOrEmpty()) null else uris.toTypedArray())
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityWebviewBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        val prefs = ServerPreferences(this)
+        val serverUrl = prefs.getLocalServerUrl()
+
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(binding.webView, true)
+        }
+
+        binding.webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+
+        binding.webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url ?: return false
+                val host = url.host ?: ""
+                if (host == "127.0.0.1" || host == "localhost") {
+                    return false
+                }
+                return false
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                CookieManager.getInstance().flush()
+                binding.txtWebTitle.text = view?.title?.ifBlank { "AyushServer Studio" } ?: "AyushServer Studio"
+            }
+        }
+
+        binding.webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                binding.webProgressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                binding.webProgressBar.progress = newProgress
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = filePathCallback
+                val mimeTypes = fileChooserParams?.acceptTypes
+                    ?.filter { it.isNotBlank() }
+                    ?.toTypedArray()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: arrayOf("*/*")
+                filePickerLauncher.launch(mimeTypes)
+                return true
+            }
+        }
+
+        binding.webView.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
+            downloadFileFromLocalServer(url, userAgent, contentDisposition, mimetype)
+        }
+
+        binding.btnWebBack.setOnClickListener { finish() }
+        binding.btnWebReload.setOnClickListener { binding.webView.reload() }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.webView.canGoBack()) {
+                    binding.webView.goBack()
+                } else {
+                    finish()
+                }
+            }
+        })
+
+        binding.webView.loadUrl(serverUrl)
+    }
+
+    private fun downloadFileFromLocalServer(
+        urlStr: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimetype: String?
+    ) {
+        val fileName = URLUtil.guessFileName(urlStr, contentDisposition, mimetype)
+            .replace(Regex("[/\\\\]"), "_")
+        Toast.makeText(this, "Downloading $fileName...", Toast.LENGTH_SHORT).show()
+
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15_000
+                        readTimeout = 60_000
+                        val cookies = CookieManager.getInstance().getCookie(urlStr)
+                        if (!cookies.isNullOrBlank()) {
+                            setRequestProperty("Cookie", cookies)
+                        }
+                        if (!userAgent.isNullOrBlank()) {
+                            setRequestProperty("User-Agent", userAgent)
+                        }
+                    }
+
+                    val mime = conn.contentType?.substringBefore(';')?.trim()
+                        ?: mimetype
+                        ?: "application/octet-stream"
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                            put(MediaStore.Downloads.MIME_TYPE, mime)
+                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AyushServer")
+                            put(MediaStore.Downloads.IS_PENDING, 1)
+                        }
+                        val resolver = contentResolver
+                        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: throw IllegalStateException("Failed to create Downloads entry")
+                        resolver.openOutputStream(uri)?.use { out ->
+                            conn.inputStream.use { inp -> inp.copyTo(out, 64 * 1024) }
+                        }
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val dir = File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                            "AyushServer"
+                        ).apply { mkdirs() }
+                        val outFile = File(dir, fileName)
+                        FileOutputStream(outFile).use { out ->
+                            conn.inputStream.use { inp -> inp.copyTo(out, 64 * 1024) }
+                        }
+                    }
+                    conn.disconnect()
+                    null
+                } catch (e: Exception) {
+                    e.message ?: "Download failed"
+                }
+            }
+
+            if (result == null) {
+                Toast.makeText(this@WebViewActivity, "Saved to Downloads/AyushServer/$fileName", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this@WebViewActivity, "Download error: $result", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        fileChooserCallback?.onReceiveValue(null)
+        fileChooserCallback = null
+        binding.webView.destroy()
+        super.onDestroy()
+    }
+}

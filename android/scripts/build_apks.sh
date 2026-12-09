@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ANDROID_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$ANDROID_DIR/.." && pwd)"
+DIST_DIR="$ANDROID_DIR/dist"
+
+mkdir -p "$DIST_DIR"
+
+echo "[1/4] Bundling AyushServer production backend..."
+python3 "$SCRIPT_DIR/bundle_backend.py" \
+  --repo-root "$REPO_ROOT" \
+  --output-dir "$ANDROID_DIR/app/src/main/assets"
+
+if [ -d "/data/data/com.termux/files/usr/bin" ] && [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then
+  echo "[1b/4] Packaging Termux ARM64 native tools..."
+  python3 "$SCRIPT_DIR/prepare_native_libs.py" \
+    --jnilibs-dir "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a" \
+    --assets-share-dir "$ANDROID_DIR/app/src/main/assets/native_share"
+fi
+
+# Generate local release signing keystore if missing (not committed to git)
+if [ ! -f "$ANDROID_DIR/keystore.properties" ] && [ ! -f "$ANDROID_DIR/release-keystore.jks" ]; then
+  echo "[2/4] Generating local release signing keystore..."
+  KEYTOOL_BIN="${JAVA_HOME:-/data/data/com.termux/files/usr/lib/jvm/java-17-openjdk}/bin/keytool"
+  if ! command -v "$KEYTOOL_BIN" >/dev/null 2>&1; then
+    KEYTOOL_BIN="keytool"
+  fi
+  "$KEYTOOL_BIN" -genkeypair -v \
+    -keystore "$ANDROID_DIR/release-keystore.jks" \
+    -alias ayushserver \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass ayushserver-local -keypass ayushserver-local \
+    -dname "CN=AyushServer Studio, O=AyushServer, C=IN" >/dev/null 2>&1
+
+  cat > "$ANDROID_DIR/keystore.properties" << 'EOF'
+storeFile=release-keystore.jks
+storePassword=ayushserver-local
+keyAlias=ayushserver
+keyPassword=ayushserver-local
+EOF
+fi
+
+cd "$ANDROID_DIR"
+
+GRADLE_ARGS=(--no-daemon)
+if [ "$(uname -m)" = "aarch64" ] && [ -x "/data/data/com.termux/files/usr/bin/aapt2" ]; then
+  GRADLE_ARGS+=("-Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2")
+fi
+
+if [ -d "/data/data/com.termux/files/usr/lib/jvm/java-17-openjdk" ]; then
+  export JAVA_HOME="/data/data/com.termux/files/usr/lib/jvm/java-17-openjdk"
+fi
+
+GRADLE_CMD="gradle"
+if [ -x "./gradlew" ]; then
+  GRADLE_CMD="./gradlew"
+fi
+
+echo "[3/4] Running Kotlin unit tests & building Debug + Release APKs..."
+"$GRADLE_CMD" "${GRADLE_ARGS[@]}" testDebugUnitTest assembleDebug assembleRelease
+
+cp "$ANDROID_DIR/app/build/outputs/apk/debug/app-debug.apk" "$DIST_DIR/AyushServer-debug.apk"
+cp "$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk" "$DIST_DIR/AyushServer-release.apk"
+cp "$ANDROID_DIR/app/src/main/assets/ayushserver_bundle.tgz" "$DIST_DIR/ayushserver_bundle.tgz"
+
+echo "[4/4] Generating SHA-256 checksums..."
+(
+  cd "$DIST_DIR"
+  rm -f ayushserver_bundle.tar.gz
+  sha256sum AyushServer-debug.apk AyushServer-release.apk ayushserver_bundle.tgz > SHA256SUMS.txt
+  cat SHA256SUMS.txt
+)
+
+echo "[✓] Build complete! Artifacts in $DIST_DIR"
