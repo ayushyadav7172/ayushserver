@@ -158,7 +158,7 @@ class CleanupManager {
     }
 
     for (const entry of entries) {
-      if (entry.name === '.gitkeep') {
+      if (entry.name === '.gitkeep' || entry.name === '.nomedia') {
         continue;
       }
       const fullPath = path.join(dirPath, entry.name);

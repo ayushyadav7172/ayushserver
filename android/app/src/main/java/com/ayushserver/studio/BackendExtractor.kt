@@ -1,6 +1,11 @@
 package com.ayushserver.studio
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Environment
+import androidx.core.content.ContextCompat
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.json.JSONObject
@@ -44,7 +49,27 @@ object BackendExtractor {
         return isNodeInstalled(context) && isServerInstalled(context)
     }
 
+    fun hasAllFilesAccess(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
     fun getRuntimeDataDir(context: Context): File {
+        if (hasAllFilesAccess(context)) {
+            try {
+                val publicRuntime = File(Environment.getExternalStorageDirectory(), "AyushServer/runtime")
+                if (publicRuntime.exists() || publicRuntime.mkdirs()) {
+                    return publicRuntime
+                }
+            } catch (_: Exception) {
+            }
+        }
         val extFiles = try {
             context.getExternalFilesDir(null)
         } catch (_: Exception) {
@@ -60,29 +85,46 @@ object BackendExtractor {
 
     fun ensureRuntimeDirs(context: Context): File {
         val dataRoot = getRuntimeDataDir(context)
+        val uploadsDir = File(dataRoot, "uploads")
+        val tempThumbsDir = File(dataRoot, "temp_thumbs")
         val backupsDir = File(dataRoot, "backups")
         listOf(
             dataRoot,
-            File(dataRoot, "uploads"),
+            uploadsDir,
             File(dataRoot, "processed"),
-            File(dataRoot, "temp_thumbs"),
+            tempThumbsDir,
             File(dataRoot, "logs"),
             backupsDir
         ).forEach { dir ->
             if (!dir.exists()) dir.mkdirs()
         }
+        for (noMediaParent in listOf(uploadsDir, tempThumbsDir)) {
+            val noMedia = File(noMediaParent, ".nomedia")
+            if (!noMedia.exists()) {
+                try { noMedia.createNewFile() } catch (_: Exception) {}
+            }
+        }
 
-        // Migrate any previous internal backups once so existing DB backups remain visible
-        val legacyBackups = File(context.filesDir, "runtime/backups")
-        if (legacyBackups.exists() && legacyBackups.canonicalPath != backupsDir.canonicalPath) {
-            legacyBackups.listFiles()?.forEach { oldFile ->
-                if (oldFile.isFile) {
-                    val dest = File(backupsDir, oldFile.name)
-                    if (!dest.exists()) {
-                        try {
-                            oldFile.copyTo(dest, overwrite = false)
-                            oldFile.delete()
-                        } catch (_: Exception) {
+        // Migrate previous backups from internal or Android/data runtime once
+        val candidateOldRoots = buildList {
+            add(File(context.filesDir, "runtime"))
+            try {
+                context.getExternalFilesDir(null)?.let { add(File(it, "runtime")) }
+            } catch (_: Exception) {
+            }
+        }
+        for (oldRoot in candidateOldRoots) {
+            val oldBackups = File(oldRoot, "backups")
+            if (oldBackups.exists() && oldBackups.canonicalPath != backupsDir.canonicalPath) {
+                oldBackups.listFiles()?.forEach { oldFile ->
+                    if (oldFile.isFile) {
+                        val dest = File(backupsDir, oldFile.name)
+                        if (!dest.exists()) {
+                            try {
+                                oldFile.copyTo(dest, overwrite = false)
+                                oldFile.delete()
+                            } catch (_: Exception) {
+                            }
                         }
                     }
                 }

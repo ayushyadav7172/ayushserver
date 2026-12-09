@@ -174,8 +174,9 @@ class MainActivity : AppCompatActivity() {
                         Manifest.permission.READ_EXTERNAL_STORAGE
                     ) == PackageManager.PERMISSION_GRANTED
                 }
+                val runtimePath = BackendExtractor.getRuntimeDataDir(this@MainActivity).absolutePath
                 val modeTag = if (BuildConfig.IS_ULTRA_LITE) "Ultra-Lite" else "Full"
-                "• Edition: $modeTag\n• Backend Bundle: $backendLabel\n$tools\n• SAF Folders: $safCount granted\n• /sdcard All Files Access: ${if (allFiles) "Granted" else "Not granted (SAF available)"}"
+                "• Edition: $modeTag\n• Backend Bundle: $backendLabel\n$tools\n• Runtime Folder: $runtimePath\n• SAF Folders: $safCount granted\n• /sdcard All Files Access: ${if (allFiles) "Granted" else "Not granted (SAF available)"}"
             }
             binding.txtRuntimeSummary.text = summary
         }
