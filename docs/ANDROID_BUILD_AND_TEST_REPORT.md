@@ -3,15 +3,15 @@
 ## 1. Deliverables Built
 
 - **Android Studio Project**: `android/` (`com.ayushserver.studio`, `minSdk 26`, `targetSdk 35`, `arm64-v8a`)
-- **Debug APK**: `android/dist/AyushServer-debug.apk` (112 MB)
-- **Release APK**: `android/dist/AyushServer-release.apk` (105 MB, APK Signature Scheme v2 verified)
+- **Debug APK**: `android/dist/AyushServer-debug.apk` (7.5 MB, Ultra-Lite default flavor; Full flavor also supported)
+- **Release APK**: `android/dist/AyushServer-release.apk` (6.1 MB, Ultra-Lite default flavor, APK Signature Scheme v2 verified)
 - **Backend Update Bundle**: `android/dist/ayushserver_bundle.tgz` (10.10 MB / 10,587,184 bytes)
 - **GitHub Actions Workflow**: `.github/workflows/android-apk.yml`
 
-### SHA-256 Checksums (`android/dist/SHA256SUMS.txt`, v1.0.4)
+### SHA-256 Checksums (`android/dist/SHA256SUMS.txt`, v1.0.5)
 ```text
-b974e0202a96c3f25f77acb51b868ebff097f6a395b54b0437c96691b0b6f646  AyushServer-debug.apk
-051b4f4011493f4b1de9ff6256f030604bec6a6ceadbdecf61daef47ddd4c847  AyushServer-release.apk
+aeb859f28992e86654b643753b488af71f0eb87838dd663985e9a2a75a7cfc5e  AyushServer-debug.apk
+eac145e25bc2c8a4cd0ac8195d289e7af24c111aedfd47a43308eb9633e08bbe  AyushServer-release.apk
 c38347688091cc293fc6a4d0c6aeb916ede4e360a86cc862c022280346064361  ayushserver_bundle.tgz
 ```
 

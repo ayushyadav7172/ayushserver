@@ -173,15 +173,17 @@ class NodeForegroundService : Service() {
             val nativeDir = File(applicationInfo.nativeLibraryDir)
             val usrDir = TermuxAptUpdater.getUsrDir(this)
 
-            fun resolveTool(usrRel: String, fallbackSo: String): File {
+            fun resolveTool(usrRel: String, fallbackSo: String): File? {
                 val aptBin = File(usrDir, usrRel)
-                return if (aptBin.exists() && aptBin.canExecute()) aptBin else File(nativeDir, fallbackSo)
+                if (aptBin.exists() && aptBin.canExecute()) return aptBin
+                val nativeBin = File(nativeDir, fallbackSo)
+                return if (nativeBin.exists() && nativeBin.canExecute()) nativeBin else null
             }
 
             val nodeBin = resolveTool("bin/node", "libayush_node.so")
-            if (!nodeBin.exists()) {
-                throw IllegalStateException("Embedded Node.js binary missing in ${nativeDir.absolutePath}")
-            }
+                ?: throw IllegalStateException(
+                    "Node.js runtime not installed yet. Open Update Manager and install Core Runtime."
+                )
 
             val serverJs = File(envData.serverDir, "server.js")
             val shareDir = envData.shareDir
@@ -196,7 +198,7 @@ class NodeForegroundService : Service() {
                 File(gsBaseDir, "Resource/Init"),
                 File(gsBaseDir, "Resource/Font"),
                 File(gsBaseDir, "iccprofiles")
-            ).joinToString(":") { it.absolutePath }
+            ).filter { it.exists() }.joinToString(":") { it.absolutePath }
 
             val pb = ProcessBuilder(nodeBin.absolutePath, serverJs.absolutePath)
             pb.directory(envData.serverDir)
@@ -223,18 +225,24 @@ class NodeForegroundService : Service() {
             env["AYUSHSERVER_DB_PATH"] = envData.dbFile.absolutePath
             env["AYUSHSERVER_BACKUPS_DIR"] = envData.backupsDir.absolutePath
             env["AYUSHSERVER_NATIVE_BIN_DIR"] = nativeDir.absolutePath
-            env["AYUSHSERVER_BIN_FFMPEG"] = resolveTool("bin/ffmpeg", "libayush_ffmpeg.so").absolutePath
-            env["AYUSHSERVER_BIN_FFPROBE"] = resolveTool("bin/ffprobe", "libayush_ffprobe.so").absolutePath
-            env["AYUSHSERVER_BIN_QPDF"] = resolveTool("bin/qpdf", "libayush_qpdf.so").absolutePath
-            env["AYUSHSERVER_BIN_GS"] = resolveTool("bin/gs", "libayush_gs.so").absolutePath
-            env["AYUSHSERVER_BIN_PDFTOPPM"] = resolveTool("bin/pdftoppm", "libayush_pdftoppm.so").absolutePath
-            env["AYUSHSERVER_BIN_PDFINFO"] = resolveTool("bin/pdfinfo", "libayush_pdfinfo.so").absolutePath
+            resolveTool("bin/ffmpeg", "libayush_ffmpeg.so")?.let { env["AYUSHSERVER_BIN_FFMPEG"] = it.absolutePath }
+            resolveTool("bin/ffprobe", "libayush_ffprobe.so")?.let { env["AYUSHSERVER_BIN_FFPROBE"] = it.absolutePath }
+            resolveTool("bin/qpdf", "libayush_qpdf.so")?.let { env["AYUSHSERVER_BIN_QPDF"] = it.absolutePath }
+            resolveTool("bin/gs", "libayush_gs.so")?.let { env["AYUSHSERVER_BIN_GS"] = it.absolutePath }
+            resolveTool("bin/pdftoppm", "libayush_pdftoppm.so")?.let { env["AYUSHSERVER_BIN_PDFTOPPM"] = it.absolutePath }
+            resolveTool("bin/pdfinfo", "libayush_pdfinfo.so")?.let { env["AYUSHSERVER_BIN_PDFINFO"] = it.absolutePath }
             env["AYUSHSERVER_BRIDGE_URL"] = "http://127.0.0.1:${bridge.port}"
             env["AYUSHSERVER_BRIDGE_TOKEN"] = bridge.token
-            env["GS_LIB"] = gsLib
-            env["FONTCONFIG_FILE"] = File(shareDir, "fontconfig/fonts.conf").absolutePath
-            env["SSL_CERT_FILE"] = File(shareDir, "ssl/cacert.pem").absolutePath
-            env["NODE_EXTRA_CA_CERTS"] = File(shareDir, "ssl/cacert.pem").absolutePath
+            if (gsLib.isNotBlank()) env["GS_LIB"] = gsLib
+
+            val fontConf = listOf(File(usrDir, "etc/fonts/fonts.conf"), File(shareDir, "fontconfig/fonts.conf")).firstOrNull { it.exists() }
+            if (fontConf != null) env["FONTCONFIG_FILE"] = fontConf.absolutePath
+
+            val caCert = listOf(File(usrDir, "etc/tls/cert.pem"), File(shareDir, "ssl/cacert.pem")).firstOrNull { it.exists() }
+            if (caCert != null) {
+                env["SSL_CERT_FILE"] = caCert.absolutePath
+                env["NODE_EXTRA_CA_CERTS"] = caCert.absolutePath
+            }
 
             ServerStateBus.appendLog("[AndroidService] Starting Node.js (${nodeBin.name}) on $bindHost:$port")
             val proc = pb.start()
