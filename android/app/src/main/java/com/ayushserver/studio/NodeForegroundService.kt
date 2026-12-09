@@ -171,23 +171,43 @@ class NodeForegroundService : Service() {
             val bridge = bridgeServer!!
 
             val nativeDir = File(applicationInfo.nativeLibraryDir)
-            val nodeBin = File(nativeDir, "libayush_node.so")
+            val usrDir = TermuxAptUpdater.getUsrDir(this)
+
+            fun resolveTool(usrRel: String, fallbackSo: String): File {
+                val aptBin = File(usrDir, usrRel)
+                return if (aptBin.exists() && aptBin.canExecute()) aptBin else File(nativeDir, fallbackSo)
+            }
+
+            val nodeBin = resolveTool("bin/node", "libayush_node.so")
             if (!nodeBin.exists()) {
                 throw IllegalStateException("Embedded Node.js binary missing in ${nativeDir.absolutePath}")
             }
 
             val serverJs = File(envData.serverDir, "server.js")
             val shareDir = envData.shareDir
+            val usrGsDir = File(usrDir, "share/ghostscript")
+            val gsBaseDir = if (File(usrDir, "bin/gs").exists() && usrGsDir.exists()) {
+                usrGsDir.listFiles()?.firstOrNull { it.isDirectory } ?: File(shareDir, "ghostscript")
+            } else {
+                File(shareDir, "ghostscript")
+            }
             val gsLib = listOf(
-                File(shareDir, "ghostscript/lib"),
-                File(shareDir, "ghostscript/Resource/Init"),
-                File(shareDir, "ghostscript/Resource/Font"),
-                File(shareDir, "ghostscript/iccprofiles")
+                File(gsBaseDir, "lib"),
+                File(gsBaseDir, "Resource/Init"),
+                File(gsBaseDir, "Resource/Font"),
+                File(gsBaseDir, "iccprofiles")
             ).joinToString(":") { it.absolutePath }
 
             val pb = ProcessBuilder(nodeBin.absolutePath, serverJs.absolutePath)
             pb.directory(envData.serverDir)
             pb.redirectErrorStream(true)
+
+            val usrLibDir = File(usrDir, "lib")
+            val ldLibraryPath = if (usrLibDir.exists()) {
+                "${usrLibDir.absolutePath}:${nativeDir.absolutePath}"
+            } else {
+                nativeDir.absolutePath
+            }
 
             val env = pb.environment()
             env["PORT"] = port.toString()
@@ -195,7 +215,7 @@ class NodeForegroundService : Service() {
             env["HOME"] = filesDir.absolutePath
             env["TMPDIR"] = cacheDir.absolutePath
             env["XDG_CACHE_HOME"] = cacheDir.absolutePath
-            env["LD_LIBRARY_PATH"] = nativeDir.absolutePath
+            env["LD_LIBRARY_PATH"] = ldLibraryPath
             env["AYUSHSERVER_ANDROID_APP"] = "1"
             env["AYUSHSERVER_APP_VERSION"] = BuildConfig.VERSION_NAME
             env["AYUSHSERVER_BACKEND_VERSION"] = envData.backendVersion
@@ -203,12 +223,12 @@ class NodeForegroundService : Service() {
             env["AYUSHSERVER_DB_PATH"] = envData.dbFile.absolutePath
             env["AYUSHSERVER_BACKUPS_DIR"] = envData.backupsDir.absolutePath
             env["AYUSHSERVER_NATIVE_BIN_DIR"] = nativeDir.absolutePath
-            env["AYUSHSERVER_BIN_FFMPEG"] = File(nativeDir, "libayush_ffmpeg.so").absolutePath
-            env["AYUSHSERVER_BIN_FFPROBE"] = File(nativeDir, "libayush_ffprobe.so").absolutePath
-            env["AYUSHSERVER_BIN_QPDF"] = File(nativeDir, "libayush_qpdf.so").absolutePath
-            env["AYUSHSERVER_BIN_GS"] = File(nativeDir, "libayush_gs.so").absolutePath
-            env["AYUSHSERVER_BIN_PDFTOPPM"] = File(nativeDir, "libayush_pdftoppm.so").absolutePath
-            env["AYUSHSERVER_BIN_PDFINFO"] = File(nativeDir, "libayush_pdfinfo.so").absolutePath
+            env["AYUSHSERVER_BIN_FFMPEG"] = resolveTool("bin/ffmpeg", "libayush_ffmpeg.so").absolutePath
+            env["AYUSHSERVER_BIN_FFPROBE"] = resolveTool("bin/ffprobe", "libayush_ffprobe.so").absolutePath
+            env["AYUSHSERVER_BIN_QPDF"] = resolveTool("bin/qpdf", "libayush_qpdf.so").absolutePath
+            env["AYUSHSERVER_BIN_GS"] = resolveTool("bin/gs", "libayush_gs.so").absolutePath
+            env["AYUSHSERVER_BIN_PDFTOPPM"] = resolveTool("bin/pdftoppm", "libayush_pdftoppm.so").absolutePath
+            env["AYUSHSERVER_BIN_PDFINFO"] = resolveTool("bin/pdfinfo", "libayush_pdfinfo.so").absolutePath
             env["AYUSHSERVER_BRIDGE_URL"] = "http://127.0.0.1:${bridge.port}"
             env["AYUSHSERVER_BRIDGE_TOKEN"] = bridge.token
             env["GS_LIB"] = gsLib

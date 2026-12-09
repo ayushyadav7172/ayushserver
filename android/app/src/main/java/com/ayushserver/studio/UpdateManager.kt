@@ -115,7 +115,7 @@ object UpdateManager {
             backendUpdateAvailable = backendUpdateAvailable,
             apkAsset = apkAsset,
             backendAsset = backendAsset,
-            nativeToolsNote = "Native ARM64 tools (Node 24, FFmpeg, qpdf, Ghostscript, Poppler) are bundled in APK releases to prevent ABI mismatches."
+            nativeToolsNote = "Native tools (Node.js, FFmpeg, qpdf, Ghostscript, Poppler) can be updated independently below from the official Termux APT repository."
         )
     }
 

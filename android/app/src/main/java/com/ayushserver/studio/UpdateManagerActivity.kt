@@ -12,6 +12,7 @@ class UpdateManagerActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityUpdateManagerBinding
     private var latestResult: UpdateCheckResult? = null
+    private var latestTermuxResult: TermuxRepoCheckResult? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -19,6 +20,7 @@ class UpdateManagerActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         refreshCurrentVersionLabel()
+        refreshInstalledTermuxToolsLabel()
 
         binding.btnBackupDbNow.setOnClickListener {
             val backup = UpdateManager.backupDatabaseBeforeUpdate(this)
@@ -61,6 +63,30 @@ class UpdateManagerActivity : AppCompatActivity() {
             val tag = res.latestTag.removePrefix("v").removePrefix("V")
             downloadAndApplyBackend(asset, tag)
         }
+
+        binding.btnCheckTermuxTools.setOnClickListener {
+            binding.btnCheckTermuxTools.isEnabled = false
+            binding.btnUpdateTermuxTools.visibility = View.GONE
+            binding.txtTermuxToolsStatus.text = "Fetching Termux APT package index..."
+            lifecycleScope.launch {
+                try {
+                    val res = TermuxAptUpdater.checkTermuxRepo(this@UpdateManagerActivity)
+                    latestTermuxResult = res
+                    renderTermuxCheckResult(res)
+                } catch (e: Exception) {
+                    binding.txtTermuxToolsStatus.text = "Termux repo check failed: ${e.message}"
+                } finally {
+                    binding.btnCheckTermuxTools.isEnabled = true
+                }
+            }
+        }
+
+        binding.btnUpdateTermuxTools.setOnClickListener {
+            val res = latestTermuxResult ?: return@setOnClickListener
+            val targets = res.tools.filter { it.updateAvailable }.map { it.packageName }
+            if (targets.isEmpty()) return@setOnClickListener
+            updateToolsFromTermuxRepo(targets)
+        }
     }
 
     private fun refreshCurrentVersionLabel() {
@@ -69,7 +95,88 @@ class UpdateManagerActivity : AppCompatActivity() {
         binding.txtCurrentVersions.text =
             "Installed APK: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
             "Backend Bundle: v$backendVer\n" +
-            "Source: https://github.com/${prefs.githubRepo}/releases"
+            "App Source: https://github.com/${prefs.githubRepo}/releases"
+    }
+
+    private fun refreshInstalledTermuxToolsLabel() {
+        val installed = TermuxAptUpdater.getInstalledVersions(this)
+        binding.txtTermuxToolsStatus.text = TermuxAptUpdater.MANAGED_TOOLS.joinToString("\n") { (pkg, label) ->
+            val (ver, src) = installed[pkg] ?: ("unknown" to "Bundled APK")
+            "• $label: $ver ($src)"
+        } + "\n\nRepo: https://packages-cf.termux.dev/apt/termux-main"
+    }
+
+    private fun renderTermuxCheckResult(res: TermuxRepoCheckResult) {
+        val updatableCount = res.tools.count { it.updateAvailable }
+        val lines = res.tools.joinToString("\n") { item ->
+            if (item.updateAvailable) {
+                "• ${item.displayName}: ${item.installedVersion} → ${item.latestVersion} (UPDATE)"
+            } else {
+                "• ${item.displayName}: ${item.installedVersion} (Latest, ${item.source})"
+            }
+        }
+        binding.txtTermuxToolsStatus.text = buildString {
+            append("Mirror: ${res.mirrorUrl} (${res.indexPackagesCount} pkgs)\n\n")
+            append(lines)
+            append("\n\n")
+            if (updatableCount > 0) {
+                append("$updatableCount tool update(s) available from Termux APT.")
+            } else {
+                append("✓ All native tools are already on the latest Termux versions.")
+            }
+        }
+
+        binding.btnUpdateTermuxTools.visibility = if (updatableCount > 0) View.VISIBLE else View.GONE
+        binding.btnUpdateTermuxTools.isEnabled = updatableCount > 0
+        if (updatableCount > 0) {
+            binding.btnUpdateTermuxTools.text = "Update $updatableCount Tool(s) from Termux Repo"
+        }
+    }
+
+    private fun updateToolsFromTermuxRepo(targets: List<String>) {
+        binding.updateProgressBar.visibility = View.VISIBLE
+        binding.updateProgressBar.progress = 0
+        binding.btnUpdateTermuxTools.isEnabled = false
+        binding.btnCheckTermuxTools.isEnabled = false
+
+        lifecycleScope.launch {
+            try {
+                UpdateManager.backupDatabaseBeforeUpdate(this@UpdateManagerActivity)
+                val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                if (wasRunning) {
+                    NodeForegroundService.stopServer(this@UpdateManagerActivity)
+                }
+
+                val updated = TermuxAptUpdater.updateToolsFromTermuxRepo(
+                    this@UpdateManagerActivity,
+                    targets
+                ) { msg, pct ->
+                    runOnUiThread {
+                        binding.updateProgressBar.progress = pct
+                        binding.txtTermuxToolsStatus.text = msg
+                    }
+                }
+
+                if (wasRunning) {
+                    NodeForegroundService.startServer(this@UpdateManagerActivity)
+                }
+
+                val summary = updated.entries.joinToString(", ") { "${it.key}=${it.value}" }
+                refreshInstalledTermuxToolsLabel()
+                binding.btnUpdateTermuxTools.visibility = View.GONE
+                binding.btnUpdateTermuxTools.isEnabled = false
+                Toast.makeText(
+                    this@UpdateManagerActivity,
+                    "Updated from Termux APT: $summary",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (e: Exception) {
+                binding.txtTermuxToolsStatus.text = "Termux tool update failed safely (rolled back): ${e.message}"
+            } finally {
+                binding.updateProgressBar.visibility = View.GONE
+                binding.btnCheckTermuxTools.isEnabled = true
+            }
+        }
     }
 
     private fun renderCheckResult(res: UpdateCheckResult) {

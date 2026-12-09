@@ -18,9 +18,10 @@ android {
     defaultConfig {
         applicationId = "com.ayushserver.studio"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        // targetSdk 28 allows executing Termux APT-updated binaries from filesDir/usr/bin (Termux W^X model)
+        targetSdk = 28
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -81,6 +82,10 @@ android {
     androidResources {
         noCompress += listOf("tgz")
     }
+
+    lint {
+        disable += listOf("ExpiredTargetSdkVersion")
+    }
 }
 
 dependencies {
@@ -94,6 +99,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.tukaani:xz:1.10")
 
     testImplementation("junit:junit:4.13.2")
 }

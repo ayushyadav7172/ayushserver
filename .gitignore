@@ -17,6 +17,7 @@ database/*.db*
 backups/*.db*
 !backups/.gitkeep
 android/.gradle/
+android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
