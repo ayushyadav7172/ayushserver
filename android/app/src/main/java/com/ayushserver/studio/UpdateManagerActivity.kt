@@ -53,7 +53,7 @@ class UpdateManagerActivity : AppCompatActivity() {
         binding.btnApplyProjectSync.setOnClickListener {
             val res = latestProjectResult ?: return@setOnClickListener
             if (!res.updateAvailable) return@setOnClickListener
-            applyProjectSync(res.remoteCommitSha)
+            applyProjectSync(res)
         }
 
         binding.btnCheckUpdates.setOnClickListener {
@@ -140,9 +140,11 @@ class UpdateManagerActivity : AppCompatActivity() {
                 append("Commit: ${res.commitMessage}\n")
             }
             if (res.updateAvailable) {
-                val filesPreview = res.changedRuntimeFiles.take(8).joinToString(", ")
-                val more = if (res.changedRuntimeFiles.size > 8) " (+${res.changedRuntimeFiles.size - 8} more)" else ""
-                append("\nUpdate available (${res.changedRuntimeFiles.size} project file(s)): $filesPreview$more")
+                val allNames = res.changedRuntimeFiles + res.removedRuntimeFiles.map { "[-] $it" }
+                val filesPreview = allNames.take(8).joinToString(", ")
+                val more = if (allNames.size > 8) " (+${allNames.size - 8} more)" else ""
+                val modeLabel = if (res.diffMode) "Fast diff sync" else "Full runtime sync (~1.2 MB max)"
+                append("\nUpdate available ($modeLabel, ${allNames.size} file(s)): $filesPreview$more")
             } else {
                 append("\n✓ Project code & Web UI are already up to date!")
             }
@@ -150,11 +152,11 @@ class UpdateManagerActivity : AppCompatActivity() {
         binding.btnApplyProjectSync.visibility = if (res.updateAvailable) View.VISIBLE else View.GONE
         binding.btnApplyProjectSync.isEnabled = res.updateAvailable
         if (res.updateAvailable) {
-            binding.btnApplyProjectSync.text = "Sync Project Code ($remoteShort) — No APK Reinstall"
+            binding.btnApplyProjectSync.text = "Sync Project Code ($remoteShort) — Lightweight"
         }
     }
 
-    private fun applyProjectSync(targetSha: String) {
+    private fun applyProjectSync(checkResult: ProjectCheckResult) {
         binding.updateProgressBar.visibility = View.VISIBLE
         binding.updateProgressBar.progress = 0
         binding.btnApplyProjectSync.isEnabled = false
@@ -170,7 +172,7 @@ class UpdateManagerActivity : AppCompatActivity() {
 
                 val syncRes = ProjectCodeUpdater.syncFromMainBranch(
                     this@UpdateManagerActivity,
-                    targetSha
+                    checkResult
                 ) { msg, pct ->
                     runOnUiThread {
                         binding.updateProgressBar.progress = pct
@@ -182,15 +184,23 @@ class UpdateManagerActivity : AppCompatActivity() {
                     NodeForegroundService.startServer(this@UpdateManagerActivity)
                 }
 
-                latestProjectResult = latestProjectResult?.copy(
+                latestProjectResult = checkResult.copy(
                     localCommitSha = syncRes.updatedCommitSha,
                     changedRuntimeFiles = emptyList(),
+                    removedRuntimeFiles = emptyList(),
                     updateAvailable = false
                 )
                 binding.btnApplyProjectSync.visibility = View.GONE
                 binding.btnApplyProjectSync.isEnabled = false
+                val sizeLabel = if (syncRes.bytesDownloaded >= 1024 * 1024) {
+                    String.format("%.2f MB", syncRes.bytesDownloaded / (1024.0 * 1024.0))
+                } else {
+                    "${(syncRes.bytesDownloaded / 1024.0).coerceAtLeast(1.0).toInt()} KB"
+                }
                 binding.txtProjectSyncStatus.text = buildString {
-                    append("✓ Synced ${syncRes.filesUpdated} project file(s) to ${syncRes.updatedCommitSha.take(7)}!\n")
+                    append("✓ Synced ${syncRes.filesUpdated} updated")
+                    if (syncRes.filesRemoved > 0) append(", ${syncRes.filesRemoved} removed")
+                    append(" file(s) ($sizeLabel) to ${syncRes.updatedCommitSha.take(7)}!\n")
                     append("Database, node_modules, and user files preserved.")
                     if (syncRes.dependenciesChanged) {
                         append("\n\nNote: package.json dependencies changed. If new npm modules are required, apply a Backend Bundle (.tgz) update.")

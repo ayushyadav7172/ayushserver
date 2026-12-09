@@ -3,14 +3,12 @@ package com.ayushserver.studio
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.json.JSONObject
-import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 data class ProjectCheckResult(
     val branch: String,
@@ -19,40 +17,48 @@ data class ProjectCheckResult(
     val commitMessage: String,
     val commitDate: String,
     val changedRuntimeFiles: List<String>,
+    val removedRuntimeFiles: List<String>,
+    val diffMode: Boolean,
     val updateAvailable: Boolean
 )
 
 data class ProjectSyncResult(
     val updatedCommitSha: String,
     val filesUpdated: Int,
-    val dependenciesChanged: Boolean
+    val filesRemoved: Int,
+    val bytesDownloaded: Long,
+    val dependenciesChanged: Boolean,
+    val usedDiffSync: Boolean
 )
 
 object ProjectCodeUpdater {
 
     private const val BRANCH = "main"
+    private const val MAX_DIFF_FILES = 80
 
     private val RUNTIME_FILES = setOf(
         "server.js",
         "pdf-routes.js",
         "wake-lock.js",
         "package.json",
-        "package-lock.json"
+        "package-lock.json",
+        "database/database.js",
+        "docs/openapi.yaml"
     )
 
     private val RUNTIME_DIRS = listOf(
         "public/",
         "services/",
         "utils/",
-        "docs/",
         "database/migrations/"
     )
 
     fun isRuntimeProjectPath(relPath: String): Boolean {
         val clean = relPath.trimStart('/')
-        if (clean in RUNTIME_FILES) return true
-        if (clean == "database/database.js") return true
+        if (clean.isBlank()) return false
+        if (clean.contains("..") || clean.startsWith("android/") || clean.startsWith("node_modules/")) return false
         if (clean.endsWith(".db") || clean.endsWith(".db-wal") || clean.endsWith(".db-shm")) return false
+        if (clean in RUNTIME_FILES) return true
         return RUNTIME_DIRS.any { clean.startsWith(it) }
     }
 
@@ -63,6 +69,8 @@ object ProjectCodeUpdater {
             val v = stamp.readText().trim()
             if (v.isNotBlank()) return v
         }
+        val prefSha = ServerPreferences(context).projectCommitSha
+        if (prefSha.isNotBlank()) return prefSha
         return try {
             val manifestText = context.assets.open("bundle_manifest.json").bufferedReader().use { it.readText() }
             JSONObject(manifestText).optString("gitCommit", "").trim()
@@ -92,7 +100,9 @@ object ProjectCodeUpdater {
                 remoteCommitSha = remoteSha,
                 commitMessage = message,
                 commitDate = date,
-                changedRuntimeFiles = listOf("Full project source"),
+                changedRuntimeFiles = listOf("All project runtime files (~1.2 MB)"),
+                removedRuntimeFiles = emptyList(),
+                diffMode = false,
                 updateAvailable = true
             )
         }
@@ -105,29 +115,52 @@ object ProjectCodeUpdater {
                 commitMessage = message,
                 commitDate = date,
                 changedRuntimeFiles = emptyList(),
+                removedRuntimeFiles = emptyList(),
+                diffMode = true,
                 updateAvailable = false
             )
         }
 
-        // Compare localSha...main to check if any Node.js/web runtime files actually changed
         val changedRuntime = mutableListOf<String>()
+        val removedRuntime = mutableListOf<String>()
         var compareWorked = false
+        var totalCompareFiles = 0
+
         try {
             val cmp = JSONObject(httpGet("https://api.github.com/repos/$repo/compare/$localSha...$BRANCH"))
+            val status = cmp.optString("status", "")
             val filesArr = cmp.optJSONArray("files")
-            if (filesArr != null) {
+            if (filesArr != null && (status == "ahead" || status == "identical")) {
                 compareWorked = true
+                totalCompareFiles = filesArr.length()
                 for (i in 0 until filesArr.length()) {
-                    val fname = filesArr.getJSONObject(i).optString("filename", "")
-                    if (isRuntimeProjectPath(fname)) {
-                        changedRuntime.add(fname)
+                    val f = filesArr.getJSONObject(i)
+                    val fname = f.optString("filename", "")
+                    val fStatus = f.optString("status", "")
+                    if (fStatus == "removed") {
+                        if (isRuntimeProjectPath(fname)) {
+                            removedRuntime.add(fname)
+                        }
+                    } else {
+                        if (isRuntimeProjectPath(fname)) {
+                            changedRuntime.add(fname)
+                        }
+                        if (fStatus == "renamed") {
+                            val prev = f.optString("previous_filename", "")
+                            if (prev.isNotBlank() && isRuntimeProjectPath(prev) && prev != fname) {
+                                removedRuntime.add(prev)
+                            }
+                        }
                     }
                 }
             }
         } catch (_: Exception) {
         }
 
-        val hasUpdate = if (compareWorked) changedRuntime.isNotEmpty() else (localSha != remoteSha)
+        val cleanChanged = changedRuntime.distinct()
+        val cleanRemoved = removedRuntime.distinct().filterNot { it in cleanChanged }
+        val canUseDiff = compareWorked && totalCompareFiles < 250 && (cleanChanged.size + cleanRemoved.size) <= MAX_DIFF_FILES
+        val hasUpdate = if (compareWorked) (cleanChanged.isNotEmpty() || cleanRemoved.isNotEmpty()) else true
 
         ProjectCheckResult(
             branch = BRANCH,
@@ -135,70 +168,100 @@ object ProjectCodeUpdater {
             remoteCommitSha = remoteSha,
             commitMessage = message,
             commitDate = date,
-            changedRuntimeFiles = changedRuntime,
+            changedRuntimeFiles = cleanChanged,
+            removedRuntimeFiles = cleanRemoved,
+            diffMode = canUseDiff,
             updateAvailable = hasUpdate
         )
     }
 
     suspend fun syncFromMainBranch(
         context: Context,
-        targetSha: String,
+        checkResult: ProjectCheckResult,
         onProgress: (String, Int) -> Unit
     ): ProjectSyncResult = withContext(Dispatchers.IO) {
         val repo = ServerPreferences(context).githubRepo
-        val serverDir = File(context.filesDir, "server")
-        if (!File(serverDir, "node_modules").exists()) {
-            BackendExtractor.prepare(context)
-        }
+        val targetSha = checkResult.remoteCommitSha
 
-        val archiveUrl = "https://codeload.github.com/$repo/tar.gz/refs/heads/$BRANCH"
-        val tmpTar = File(context.cacheDir, "project_main_${System.currentTimeMillis()}.tar.gz")
+        // Ensure APK's own bundle extraction has already run cleanly BEFORE layering synced code
+        // so future Start Server calls never overwrite synced runtime files.
+        onProgress("Preparing local runtime baseline...", 5)
+        val prepared = BackendExtractor.prepare(context)
+        val serverDir = prepared.serverDir
+
+        val useDiff = checkResult.diffMode &&
+            (checkResult.changedRuntimeFiles.isNotEmpty() || checkResult.removedRuntimeFiles.isNotEmpty())
+
         val stagingDir = File(context.filesDir, "server_sync_staging_${System.currentTimeMillis()}")
         val rollbackDir = File(context.filesDir, "server_sync_rollback_${System.currentTimeMillis()}")
+        stagingDir.mkdirs()
+
+        var bytesDownloaded = 0L
+        var filesUpdated = 0
+        var filesToDownload: List<String> = emptyList()
+        val filesToDelete = mutableListOf<String>()
 
         try {
-            onProgress("Downloading latest project files from $BRANCH...", 15)
-            downloadFile(archiveUrl, tmpTar)
-
-            onProgress("Extracting web UI & Node.js backend files...", 45)
-            stagingDir.mkdirs()
-            val extractedCount = extractRuntimeFiles(tmpTar, stagingDir)
-            if (extractedCount == 0 || !File(stagingDir, "server.js").exists()) {
-                throw IllegalStateException("Downloaded archive did not contain valid AyushServer files.")
+            filesToDownload = if (useDiff) {
+                filesToDelete.addAll(checkResult.removedRuntimeFiles.filter { isRuntimeProjectPath(it) })
+                checkResult.changedRuntimeFiles.filter { isRuntimeProjectPath(it) }
+            } else {
+                onProgress("Fetching lightweight runtime file list from $BRANCH...", 15)
+                fetchRuntimePathsFromTree(repo, targetSha)
             }
 
-            val depsChanged = dependenciesChanged(
-                File(serverDir, "package.json"),
-                File(stagingDir, "package.json")
-            )
+            if (!useDiff && filesToDownload.isEmpty()) {
+                throw IllegalStateException("GitHub tree did not return valid AyushServer runtime files.")
+            }
 
-            onProgress("Verifying JavaScript syntax...", 70)
+            val totalCount = filesToDownload.size.coerceAtLeast(1)
+            for ((idx, relPath) in filesToDownload.withIndex()) {
+                val pct = 20 + (((idx + 1) * 50) / totalCount)
+                onProgress("Downloading ${relPath.substringAfterLast('/')} (${idx + 1}/$totalCount)...", pct)
+                val dest = safeResolve(stagingDir, relPath)
+                dest.parentFile?.mkdirs()
+                bytesDownloaded += downloadRawFile(repo, targetSha, relPath, dest)
+                filesUpdated++
+            }
+
+            val stagedPkg = File(stagingDir, "package.json")
+            val depsChanged = if (stagedPkg.exists()) {
+                dependenciesChanged(File(serverDir, "package.json"), stagedPkg)
+            } else {
+                false
+            }
+
+            onProgress("Verifying JavaScript syntax...", 78)
             verifyJsSyntax(context, serverDir, stagingDir)
 
-            onProgress("Applying update (preserving DB & node_modules)...", 85)
-            applyStagedRuntimeFiles(stagingDir, serverDir, rollbackDir)
+            onProgress("Applying update (preserving DB & node_modules)...", 90)
+            applyStagedFiles(stagingDir, serverDir, rollbackDir, filesToDownload, filesToDelete, fullRuntimeReplace = !useDiff)
+
             File(serverDir, ".project_commit_sha").writeText(targetSha)
-            File(serverDir, ".custom_update_active").writeText("main:${targetSha.take(7)}")
+            File(serverDir, ".project_sync_active").writeText("main:${targetSha.take(7)}")
+            ServerPreferences(context).projectCommitSha = targetSha
 
             if (rollbackDir.exists()) rollbackDir.deleteRecursively()
-            onProgress("Project updated to ${targetSha.take(7)}!", 100)
+            onProgress("Project synced to ${targetSha.take(7)}!", 100)
 
             ProjectSyncResult(
                 updatedCommitSha = targetSha,
-                filesUpdated = extractedCount,
-                dependenciesChanged = depsChanged
+                filesUpdated = filesUpdated,
+                filesRemoved = filesToDelete.size,
+                bytesDownloaded = bytesDownloaded,
+                dependenciesChanged = depsChanged,
+                usedDiffSync = useDiff
             )
         } catch (e: Exception) {
             if (rollbackDir.exists()) {
                 try {
-                    restoreRollback(rollbackDir, serverDir)
+                    restoreRollback(rollbackDir, serverDir, filesToDownload + filesToDelete)
                 } catch (_: Exception) {
                 }
                 rollbackDir.deleteRecursively()
             }
             throw e
         } finally {
-            tmpTar.delete()
             stagingDir.deleteRecursively()
         }
     }
@@ -214,42 +277,63 @@ object ProjectCodeUpdater {
         }
     }
 
-    private fun extractRuntimeFiles(tarGzFile: File, stagingDir: File): Int {
-        val canonicalRoot = stagingDir.canonicalPath
-        var count = 0
-        BufferedInputStream(tarGzFile.inputStream(), 64 * 1024).use { bis ->
-            GzipCompressorInputStream(bis).use { gzis ->
-                TarArchiveInputStream(gzis).use { tis ->
-                    var entry = tis.nextEntry
-                    val buf = ByteArray(32 * 1024)
-                    while (entry != null) {
-                        val rawName = entry.name
-                        val slashIdx = rawName.indexOf('/')
-                        if (slashIdx > 0 && slashIdx < rawName.length - 1) {
-                            val relPath = rawName.substring(slashIdx + 1)
-                            if (!entry.isDirectory && !entry.isSymbolicLink && isRuntimeProjectPath(relPath)) {
-                                val outFile = File(stagingDir, relPath)
-                                val canonicalOut = outFile.canonicalPath
-                                if (!canonicalOut.startsWith(canonicalRoot + File.separator)) {
-                                    throw SecurityException("Blocked unsafe tar path: $relPath")
-                                }
-                                outFile.parentFile?.mkdirs()
-                                FileOutputStream(outFile).use { fos ->
-                                    while (true) {
-                                        val r = tis.read(buf)
-                                        if (r == -1) break
-                                        fos.write(buf, 0, r)
-                                    }
-                                }
-                                count++
-                            }
-                        }
-                        entry = tis.nextEntry
-                    }
+    private fun fetchRuntimePathsFromTree(repo: String, targetSha: String): List<String> {
+        val treeJson = JSONObject(httpGet("https://api.github.com/repos/$repo/git/trees/$targetSha?recursive=1"))
+        val treeArr = treeJson.optJSONArray("tree") ?: return emptyList()
+        val paths = mutableListOf<String>()
+        for (i in 0 until treeArr.length()) {
+            val item = treeArr.getJSONObject(i)
+            if (item.optString("type") == "blob") {
+                val path = item.optString("path", "")
+                if (isRuntimeProjectPath(path)) {
+                    paths.add(path)
                 }
             }
         }
-        return count
+        return paths
+    }
+
+    private fun downloadRawFile(repo: String, commitSha: String, relPath: String, outFile: File): Long {
+        val encodedPath = relPath.split("/").joinToString("/") { segment ->
+            URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+        }
+        val rawUrl = "https://raw.githubusercontent.com/$repo/$commitSha/$encodedPath"
+        val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "AyushServer-ProjectSync/${BuildConfig.VERSION_NAME}")
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            conn.disconnect()
+            throw IllegalStateException("Download HTTP $code for $relPath")
+        }
+        var total = 0L
+        val buf = ByteArray(16 * 1024)
+        conn.inputStream.use { inp ->
+            FileOutputStream(outFile).use { out ->
+                while (true) {
+                    val r = inp.read(buf)
+                    if (r == -1) break
+                    out.write(buf, 0, r)
+                    total += r
+                }
+            }
+        }
+        conn.disconnect()
+        return total
+    }
+
+    private fun safeResolve(root: File, relPath: String): File {
+        val clean = relPath.trimStart('/')
+        val out = File(root, clean)
+        val canonicalRoot = root.canonicalPath
+        val canonicalOut = out.canonicalPath
+        if (!canonicalOut.startsWith(canonicalRoot + File.separator)) {
+            throw SecurityException("Blocked unsafe path: $relPath")
+        }
+        return out
     }
 
     private fun verifyJsSyntax(context: Context, serverDir: File, stagingDir: File) {
@@ -261,9 +345,11 @@ object ProjectCodeUpdater {
         val usrLib = File(TermuxAptUpdater.getUsrDir(context), "lib")
         val ldPath = if (usrLib.exists()) "${usrLib.absolutePath}:${nativeDir.absolutePath}" else nativeDir.absolutePath
 
-        for (jsFile in listOf("server.js", "pdf-routes.js", "wake-lock.js")) {
-            val target = File(stagingDir, jsFile)
-            if (!target.exists()) continue
+        val jsFiles = stagingDir.walkTopDown()
+            .filter { it.isFile && it.extension.equals("js", ignoreCase = true) }
+            .toList()
+
+        for (target in jsFiles) {
             val pb = ProcessBuilder(nodeBin.absolutePath, "-c", target.absolutePath)
             pb.directory(serverDir)
             pb.redirectErrorStream(true)
@@ -271,73 +357,85 @@ object ProjectCodeUpdater {
             val proc = pb.start()
             val out = proc.inputStream.bufferedReader().readText()
             if (proc.waitFor() != 0) {
-                throw IllegalStateException("Syntax verification failed for $jsFile: ${out.take(300)}")
+                throw IllegalStateException("Syntax check failed for ${target.name}: ${out.take(300)}")
             }
         }
     }
 
-    private fun applyStagedRuntimeFiles(stagingDir: File, serverDir: File, rollbackDir: File) {
+    private fun applyStagedFiles(
+        stagingDir: File,
+        serverDir: File,
+        rollbackDir: File,
+        updatedPaths: List<String>,
+        removedPaths: List<String>,
+        fullRuntimeReplace: Boolean
+    ) {
         rollbackDir.mkdirs()
 
-        // 1. Backup existing runtime targets
-        for (fileName in RUNTIME_FILES) {
-            val cur = File(serverDir, fileName)
-            if (cur.exists()) cur.copyTo(File(rollbackDir, fileName), overwrite = true)
-        }
-        val curDbJs = File(serverDir, "database/database.js")
-        if (curDbJs.exists()) {
-            File(rollbackDir, "database").mkdirs()
-            curDbJs.copyTo(File(rollbackDir, "database/database.js"), overwrite = true)
-        }
-        for (dirRel in RUNTIME_DIRS) {
-            val cleanDir = dirRel.trimEnd('/')
-            val curDir = File(serverDir, cleanDir)
-            if (curDir.exists()) {
-                curDir.copyRecursively(File(rollbackDir, cleanDir), overwrite = true)
+        // 1. Back up affected files cleanly
+        for (relPath in (updatedPaths + removedPaths).distinct()) {
+            val cur = safeResolve(serverDir, relPath)
+            if (cur.exists() && cur.isFile) {
+                val bk = safeResolve(rollbackDir, relPath)
+                bk.parentFile?.mkdirs()
+                cur.copyTo(bk, overwrite = true)
             }
         }
 
-        // 2. Replace with staged files (never touching node_modules or *.db)
-        for (fileName in RUNTIME_FILES) {
-            val staged = File(stagingDir, fileName)
-            if (staged.exists()) {
-                staged.copyTo(File(serverDir, fileName), overwrite = true)
+        // 2. If full tree sync, remove stale files in RUNTIME_DIRS not present in target tree
+        if (fullRuntimeReplace) {
+            val expectedSet = updatedPaths.toSet()
+            for (dirRel in RUNTIME_DIRS) {
+                val cleanDir = dirRel.trimEnd('/')
+                val curDir = File(serverDir, cleanDir)
+                if (curDir.exists()) {
+                    curDir.walkBottomUp().forEach { f ->
+                        if (f.isFile) {
+                            val rel = f.relativeTo(serverDir).path.replace(File.separatorChar, '/')
+                            if (rel !in expectedSet) {
+                                val bk = safeResolve(rollbackDir, rel)
+                                bk.parentFile?.mkdirs()
+                                f.copyTo(bk, overwrite = true)
+                                f.delete()
+                            }
+                        }
+                    }
+                }
             }
         }
-        val stagedDbJs = File(stagingDir, "database/database.js")
-        if (stagedDbJs.exists()) {
-            File(serverDir, "database").mkdirs()
-            stagedDbJs.copyTo(File(serverDir, "database/database.js"), overwrite = true)
+
+        // 3. Apply staged files and explicit deletions
+        for (relPath in updatedPaths) {
+            val staged = safeResolve(stagingDir, relPath)
+            if (staged.exists() && staged.isFile) {
+                val dest = safeResolve(serverDir, relPath)
+                dest.parentFile?.mkdirs()
+                staged.copyTo(dest, overwrite = true)
+            }
         }
-        for (dirRel in RUNTIME_DIRS) {
-            val cleanDir = dirRel.trimEnd('/')
-            val stagedDir = File(stagingDir, cleanDir)
-            val destDir = File(serverDir, cleanDir)
-            if (stagedDir.exists()) {
-                if (destDir.exists()) destDir.deleteRecursively()
-                stagedDir.copyRecursively(destDir, overwrite = true)
+
+        for (relPath in removedPaths) {
+            val target = safeResolve(serverDir, relPath)
+            if (target.exists() && target.isFile) {
+                target.delete()
             }
         }
     }
 
-    private fun restoreRollback(rollbackDir: File, serverDir: File) {
-        for (fileName in RUNTIME_FILES) {
-            val bk = File(rollbackDir, fileName)
-            if (bk.exists()) bk.copyTo(File(serverDir, fileName), overwrite = true)
-        }
-        val bkDbJs = File(rollbackDir, "database/database.js")
-        if (bkDbJs.exists()) {
-            File(serverDir, "database").mkdirs()
-            bkDbJs.copyTo(File(serverDir, "database/database.js"), overwrite = true)
-        }
-        for (dirRel in RUNTIME_DIRS) {
-            val cleanDir = dirRel.trimEnd('/')
-            val bkDir = File(rollbackDir, cleanDir)
-            val destDir = File(serverDir, cleanDir)
-            if (bkDir.exists()) {
-                if (destDir.exists()) destDir.deleteRecursively()
-                bkDir.copyRecursively(destDir, overwrite = true)
+    private fun restoreRollback(rollbackDir: File, serverDir: File, touchedPaths: List<String>) {
+        // Delete newly added files that didn't exist before
+        for (relPath in touchedPaths) {
+            val bk = safeResolve(rollbackDir, relPath)
+            val dest = safeResolve(serverDir, relPath)
+            if (!bk.exists() && dest.exists()) {
+                dest.delete()
             }
+        }
+        rollbackDir.walkTopDown().filter { it.isFile }.forEach { bk ->
+            val rel = bk.relativeTo(rollbackDir).path.replace(File.separatorChar, '/')
+            val dest = safeResolve(serverDir, rel)
+            dest.parentFile?.mkdirs()
+            bk.copyTo(dest, overwrite = true)
         }
     }
 
@@ -357,25 +455,5 @@ object ProjectCodeUpdater {
             throw IllegalStateException("GitHub API HTTP $code")
         }
         return text
-    }
-
-    private fun downloadFile(urlStr: String, outFile: File) {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "AyushServer-ProjectSync/${BuildConfig.VERSION_NAME}")
-        }
-        if (conn.responseCode !in 200..299) {
-            val code = conn.responseCode
-            conn.disconnect()
-            throw IllegalStateException("Archive download HTTP $code")
-        }
-        conn.inputStream.use { inp ->
-            FileOutputStream(outFile).use { out ->
-                inp.copyTo(out, 32 * 1024)
-            }
-        }
-        conn.disconnect()
     }
 }

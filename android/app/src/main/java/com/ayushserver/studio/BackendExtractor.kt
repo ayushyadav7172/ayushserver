@@ -54,24 +54,42 @@ object BackendExtractor {
         val prefs = ServerPreferences(context)
         val stampFile = File(serverDir, ".bundle_sha256")
         val commitStampFile = File(serverDir, ".project_commit_sha")
+        val projectSyncStamp = File(serverDir, ".project_sync_active")
         val installedSha = if (stampFile.exists()) stampFile.readText().trim() else ""
         val customStamp = File(serverDir, ".custom_update_active")
-        if (customStamp.exists() && UpdateManager.compareSemver(BuildConfig.VERSION_NAME, prefs.backendVersionOverride) > 0) {
+        if (customStamp.exists() &&
+            prefs.backendVersionOverride.isNotBlank() &&
+            UpdateManager.compareSemver(BuildConfig.VERSION_NAME, prefs.backendVersionOverride) > 0
+        ) {
             customStamp.delete()
             prefs.backendVersionOverride = ""
         }
 
+        val apkUpgraded = prefs.lastExtractedVersionCode > 0 && BuildConfig.VERSION_CODE > prefs.lastExtractedVersionCode
+        val hasBundleOverride = customStamp.exists() && prefs.backendVersionOverride.isNotBlank()
         val serverJs = File(serverDir, "server.js")
-        if (!serverJs.exists() || (!customStamp.exists() && installedSha != bundleSha)) {
+        if (!serverJs.exists() || (!hasBundleOverride && (installedSha != bundleSha || apkUpgraded))) {
             ServerStateBus.appendLog("[Extractor] Extracting AyushServer backend v$assetVersion...")
             extractTarGzAsset(context, BUNDLE_ASSET, serverDir)
             stampFile.writeText(bundleSha)
+            prefs.lastExtractedVersionCode = BuildConfig.VERSION_CODE
+            if (projectSyncStamp.exists()) projectSyncStamp.delete()
             if (assetGitCommit.isNotBlank()) {
                 commitStampFile.writeText(assetGitCommit)
+                prefs.projectCommitSha = assetGitCommit
             }
             ServerStateBus.appendLog("[Extractor] Backend extracted to ${serverDir.absolutePath}")
-        } else if (!commitStampFile.exists() && assetGitCommit.isNotBlank()) {
-            commitStampFile.writeText(assetGitCommit)
+        } else {
+            if (prefs.lastExtractedVersionCode != BuildConfig.VERSION_CODE) {
+                prefs.lastExtractedVersionCode = BuildConfig.VERSION_CODE
+            }
+            if (!commitStampFile.exists()) {
+                val fallbackSha = prefs.projectCommitSha.ifBlank { assetGitCommit }
+                if (fallbackSha.isNotBlank()) {
+                    commitStampFile.writeText(fallbackSha)
+                    prefs.projectCommitSha = fallbackSha
+                }
+            }
         }
 
         val shareStamp = File(shareDir, ".share_version")
@@ -125,7 +143,11 @@ object BackendExtractor {
 
             File(serverDir, ".custom_update_active").writeText(newVersion)
             File(serverDir, ".project_commit_sha").delete()
-            ServerPreferences(context).backendVersionOverride = newVersion
+            File(serverDir, ".project_sync_active").delete()
+            ServerPreferences(context).apply {
+                backendVersionOverride = newVersion
+                projectCommitSha = ""
+            }
             if (backupDir.exists()) backupDir.deleteRecursively()
             true
         } catch (e: Exception) {

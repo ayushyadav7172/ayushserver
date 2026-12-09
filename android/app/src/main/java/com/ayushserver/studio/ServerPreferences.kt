@@ -41,6 +41,14 @@ class ServerPreferences(context: Context) {
         get() = prefs.getString("backend_version_override", "") ?: ""
         set(value) = prefs.edit().putString("backend_version_override", value).apply()
 
+    var projectCommitSha: String
+        get() = prefs.getString("project_commit_sha", "") ?: ""
+        set(value) = prefs.edit().putString("project_commit_sha", value.trim()).apply()
+
+    var lastExtractedVersionCode: Int
+        get() = prefs.getInt("last_extracted_version_code", 0)
+        set(value) = prefs.edit().putInt("last_extracted_version_code", value).apply()
+
     fun getBindHost(): String = if (allowNetworkAccess) "0.0.0.0" else "127.0.0.1"
 
     fun getLocalServerUrl(): String = "http://127.0.0.1:$port"

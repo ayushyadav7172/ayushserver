@@ -46,8 +46,11 @@ class UpdateManagerTest {
     fun projectCodeUpdaterFiltersRuntimeFilesSafely() {
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("server.js"))
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/media.html"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("docs/openapi.yaml"))
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("database/migrations/001_initial_schema.js"))
+        assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("docs/ANDROID_BUILD_AND_TEST_REPORT.md"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("database/ayushserver.db"))
+        assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("node_modules/express/index.js"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("android/app/build.gradle.kts"))
     }
 }
