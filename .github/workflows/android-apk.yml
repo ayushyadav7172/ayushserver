@@ -3,7 +3,11 @@ name: Android APK Build
 on:
   push:
     branches: [ feature/android-apk ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -56,3 +60,10 @@ jobs:
         with:
           name: AyushServer-Android-ARM64
           path: dist-artifacts/*
+
+      - name: Publish GitHub Release on Tag Push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-artifacts/*
+          generate_release_notes: true
