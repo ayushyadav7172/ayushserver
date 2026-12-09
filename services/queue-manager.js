@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { jobManager, parseTimeToSeconds, formatTime, calculateEtaSeconds } = require('./job-manager');
 const { databaseManager } = require('../database/database');
+const { resolveToolExecutable } = require('../utils/nativeTools');
 let wakeLockManager = null;
 try {
   wakeLockManager = require('../wake-lock').wakeLockManager;
@@ -198,10 +199,11 @@ class QueueManager extends EventEmitter {
       ? path.dirname(job.inputPaths[0])
       : process.cwd());
 
-    const executable = job.executable || 'ffmpeg';
+    const executableName = job.executable || 'ffmpeg';
+    const executable = resolveToolExecutable(executableName);
     const execArgs = Array.isArray(job.execArgs) ? job.execArgs : [];
 
-    console.log(`[QueueManager] Starting job ${job.id}: ${executable} in ${workingDir}`);
+    console.log(`[QueueManager] Starting job ${job.id}: ${executableName} (${executable}) in ${workingDir}`);
 
     const jobContext = {
       job,

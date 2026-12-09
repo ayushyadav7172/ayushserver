@@ -13,7 +13,10 @@ const DEFAULT_RETENTION_MS = 30 * 60 * 1000; // 30 minutes
 
 class CleanupManager {
   constructor(options = {}) {
-    this.rootDir = options.rootDir || path.resolve(__dirname, '..');
+    const defaultRoot = process.env.AYUSHSERVER_DATA_DIR
+      ? path.resolve(process.env.AYUSHSERVER_DATA_DIR)
+      : path.resolve(__dirname, '..');
+    this.rootDir = options.rootDir || defaultRoot;
     this.uploadsDir = options.uploadsDir || options.tempUploadsDir || path.join(this.rootDir, 'uploads');
     this.tempUploadsDir = this.uploadsDir; // alias for backwards compatibility
     this.processedDir = options.processedDir || path.join(this.rootDir, 'processed');

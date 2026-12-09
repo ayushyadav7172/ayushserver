@@ -816,7 +816,8 @@
     // 3. System Metrics Panel
     const platformEl = document.getElementById('metricPlatform');
     if (platformEl && data.server) {
-      platformEl.textContent = `${data.server.platform || 'Linux'} ${data.server.isTermux ? '(Termux)' : ''}`;
+      const envTag = data.server.isAndroidApp ? '(Android App)' : (data.server.isTermux ? '(Termux)' : '');
+      platformEl.textContent = `${data.server.platform || 'Linux'} ${envTag}`.trim();
     }
 
     const nodeEl = document.getElementById('metricNodeVersion');
@@ -976,8 +977,53 @@
     }
   }
 
+  async function refreshCapabilities() {
+    const grid = document.getElementById('capabilitiesGrid');
+    const badge = document.getElementById('capabilitiesSummaryBadge');
+    if (!grid) return;
+    try {
+      const res = await fetch('/api/system/capabilities', { credentials: 'include' });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.capabilities) return;
+      const caps = data.capabilities;
+      const entries = [
+        ['Node.js', caps.nodejs],
+        ['SQLite (WAL)', caps.sqlite],
+        ['FFmpeg', caps.ffmpeg],
+        ['FFprobe', caps.ffprobe],
+        ['qpdf', caps.qpdf],
+        ['Ghostscript', caps.ghostscript],
+        ['Poppler', caps.poppler],
+        ['pdftoppm', caps.pdftoppm],
+        ['pdfinfo', caps.pdfinfo],
+        ['Sharp', caps.sharp],
+        ['Sharp WASM', caps.sharpWasm]
+      ];
+      const availableCount = entries.filter(([, item]) => item && item.available).length;
+      if (badge) {
+        badge.textContent = `${availableCount}/${entries.length} Ready`;
+        badge.className = availableCount === entries.length ? 'status-badge status-healthy' : 'status-badge status-warning';
+      }
+      grid.innerHTML = entries.map(([label, item]) => {
+        const ok = Boolean(item && item.available);
+        const ver = item?.version ? `v${String(item.version).replace(/^v/, '')}` : (ok ? 'Available' : 'Unavailable');
+        const detail = !ok && item?.error ? `<div style="font-size:10px; color:var(--dash-danger); margin-top:2px;">${escapeHtml(item.error)}</div>` : '';
+        return `
+          <div class="metric-item" style="border:1px solid var(--dash-border); border-radius:8px; padding:8px 10px;">
+            <div>
+              <span class="metric-label">${escapeHtml(label)}</span>
+              ${detail}
+            </div>
+            <span class="metric-value" style="color:${ok ? 'var(--dash-success)' : 'var(--dash-danger)'}; font-size:12px;">${ok ? '✓ ' : '✕ '}${escapeHtml(ver)}</span>
+          </div>
+        `;
+      }).join('');
+    } catch (_) {}
+  }
+
   // Initial load and start timer
   const initialMs = refreshIntervalSelect ? parseInt(refreshIntervalSelect.value, 10) : 10000;
   triggerRefresh(false);
+  refreshCapabilities();
   setupAutoRefresh(initialMs);
 })();

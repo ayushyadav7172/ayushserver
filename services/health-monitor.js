@@ -7,6 +7,8 @@ const execFileAsync = promisify(execFile);
 const { databaseManager } = require('../database/database');
 const { queueManager } = require('./queue-manager');
 const { cleanupManager } = require('./cleanup-manager');
+const { resolveToolExecutable } = require('../utils/nativeTools');
+const { getAndroidBatteryStatus, isAndroidAppMode } = require('../utils/androidBridge');
 
 const MEMORY_WARNING_THRESHOLD_BYTES = parseInt(process.env.MEMORY_WARNING_THRESHOLD_MB, 10) * 1024 * 1024 || 512 * 1024 * 1024; // 512 MB
 const DISK_LOW_THRESHOLD_BYTES = 500 * 1024 * 1024; // 500 MB
@@ -30,8 +32,14 @@ class HealthMonitor {
     }
 
     try {
-      const { stdout } = await execFileAsync('termux-battery-status', [], { timeout: 2000 });
-      const data = JSON.parse(String(stdout || '{}'));
+      let data = null;
+      if (isAndroidAppMode()) {
+        data = await getAndroidBatteryStatus();
+      }
+      if (!data) {
+        const { stdout } = await execFileAsync('termux-battery-status', [], { timeout: 2000 });
+        data = JSON.parse(String(stdout || '{}'));
+      }
       const percentage = typeof data.percentage === 'number' ? data.percentage : null;
       const temperatureC = typeof data.temperature === 'number' ? Math.round(data.temperature * 10) / 10 : null;
       this._cachedBattery = {
@@ -104,7 +112,8 @@ class HealthMonitor {
     }
 
     try {
-      const { stdout } = await execFileAsync('ffmpeg', ['-version'], { timeout: 3000 });
+      const ffmpegBin = resolveToolExecutable('ffmpeg');
+      const { stdout } = await execFileAsync(ffmpegBin, ['-version'], { timeout: 3000 });
       const firstLine = String(stdout || '').split('\n')[0] || '';
       const versionMatch = firstLine.match(/ffmpeg version\s+([^\s]+)/i);
       const version = versionMatch ? versionMatch[1] : 'installed';
@@ -124,7 +133,8 @@ class HealthMonitor {
     }
 
     try {
-      const output = execSync('ffmpeg -version 2>/dev/null', { timeout: 3000 }).toString();
+      const ffmpegBin = resolveToolExecutable('ffmpeg');
+      const output = execSync(`"${ffmpegBin}" -version 2>/dev/null`, { timeout: 3000 }).toString();
       const firstLine = output.split('\n')[0] || '';
       const versionMatch = firstLine.match(/ffmpeg version\s+([^\s]+)/i);
       const version = versionMatch ? versionMatch[1] : 'installed';
@@ -214,7 +224,8 @@ class HealthMonitor {
         os: process.platform,
         arch: process.arch,
         nodeVersion: process.version,
-        isTermux: Boolean(process.env.TERMUX_VERSION || process.env.PREFIX?.includes('com.termux'))
+        isTermux: Boolean(process.env.TERMUX_VERSION || process.env.PREFIX?.includes('com.termux')),
+        isAndroidApp: isAndroidAppMode()
       },
       database: dbStatus,
       ffmpeg: ffmpegStatus,
@@ -295,7 +306,8 @@ class HealthMonitor {
         os: process.platform,
         arch: process.arch,
         nodeVersion: process.version,
-        isTermux: Boolean(process.env.TERMUX_VERSION || process.env.PREFIX?.includes('com.termux'))
+        isTermux: Boolean(process.env.TERMUX_VERSION || process.env.PREFIX?.includes('com.termux')),
+        isAndroidApp: isAndroidAppMode()
       },
       database: dbStatus,
       ffmpeg: ffmpegStatus,

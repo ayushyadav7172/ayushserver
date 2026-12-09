@@ -7,6 +7,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { PDFDocument, degrees, StandardFonts, rgb } = require('pdf-lib');
 const { buildZipFromFiles } = require('./utils/zipBuilder');
+const { findExecutable, resolveToolExecutable } = require('./utils/nativeTools');
 const {
   acquireGuestJobSlot,
   assertGuestFileSizeAllowed,
@@ -55,26 +56,16 @@ const COMPRESSION_PRESETS = {
   strong: 'screen'
 };
 
-const UPLOAD_TEMP_DIR = path.join(__dirname, 'uploads');
-const UPLOAD_OUTPUT_DIR = path.join(__dirname, 'processed');
+const DATA_ROOT = process.env.AYUSHSERVER_DATA_DIR
+  ? path.resolve(process.env.AYUSHSERVER_DATA_DIR)
+  : __dirname;
+const UPLOAD_TEMP_DIR = path.join(DATA_ROOT, 'uploads');
+const UPLOAD_OUTPUT_DIR = path.join(DATA_ROOT, 'processed');
 
 function isMemoryFailure(err) {
   if (!err) return false;
   const message = String(err.message || '');
   return err.code === 'ENOMEM' || /out of memory|heap out of memory|array buffer allocation failed|cannot allocate memory|enomem/i.test(message);
-}
-
-function findExecutable(command) {
-  const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
-    const candidate = path.join(dir, command);
-    try {
-      if (!fs.statSync(candidate).isFile()) continue;
-      fs.accessSync(candidate, fs.constants.X_OK);
-      return candidate;
-    } catch (err) {}
-  }
-  return null;
 }
 
 for (const dir of [UPLOAD_TEMP_DIR, UPLOAD_OUTPUT_DIR]) {
@@ -86,6 +77,7 @@ for (const dir of [UPLOAD_TEMP_DIR, UPLOAD_OUTPUT_DIR]) {
 function createPdfRouter(deps) {
   const {
     assertPathAllowed,
+    resolveInputPathWithSaf,
     formatBytes,
     createHttpError,
     concurrencyLock,
@@ -297,7 +289,7 @@ function createPdfRouter(deps) {
     return ext;
   }
 
-  function resolveInputFile(rawPath, allowed, label) {
+  async function resolveInputFile(rawPath, allowed, label, req = null) {
     if (typeof rawPath !== 'string' || !rawPath.trim()) {
       throw createHttpError(400, `${label} path is required.`);
     }
@@ -305,7 +297,9 @@ function createPdfRouter(deps) {
     if (cleaned.startsWith('~')) {
       cleaned = cleaned.replace(/^~(?=$|\/|\\)/, process.env.HOME || os.homedir());
     }
-    const resolved = assertPathAllowed(cleaned, label);
+    const resolved = typeof resolveInputPathWithSaf === 'function'
+      ? await resolveInputPathWithSaf(cleaned, label, req)
+      : assertPathAllowed(cleaned, label);
     if (!fs.existsSync(resolved)) {
       throw createHttpError(404, `${label} was not found: ${rawPath}`);
     }
@@ -449,7 +443,8 @@ function createPdfRouter(deps) {
         return reject(createHttpError(401, 'Guest session forcefully ended by administrator.'));
       }
       try {
-        const child = spawn(command, args, {
+        const resolvedCmd = resolveToolExecutable(command);
+        const child = spawn(resolvedCmd, args, {
           windowsHide: true
         });
 
@@ -699,7 +694,7 @@ function createPdfRouter(deps) {
     return direct ? path.dirname(direct.path) : EFFECTIVE_OUTPUT_DIR;
   }
 
-  function collectPdfSources(req, body, opts) {
+  async function collectPdfSources(req, body, opts) {
     const field = opts.field || 'files';
     const minCount = opts.minCount || 1;
     const pathsField = opts.pathsField || 'inputPaths';
@@ -709,7 +704,7 @@ function createPdfRouter(deps) {
     const sources = [];
 
     for (const rawPath of directValues) {
-      const resolved = resolveInputFile(rawPath, PDF_EXTS, opts.label || 'PDF file');
+      const resolved = await resolveInputFile(rawPath, PDF_EXTS, opts.label || 'PDF file', req);
       sources.push({ kind: 'direct', path: resolved, ext: '.pdf' });
     }
 
@@ -732,7 +727,7 @@ function createPdfRouter(deps) {
     return sources;
   }
 
-  function collectImageSources(req, body, opts) {
+  async function collectImageSources(req, body, opts) {
     const field = opts.field || 'images';
     const pathsField = opts.pathsField || 'imagePaths';
     const minCount = opts.minCount || 1;
@@ -742,7 +737,7 @@ function createPdfRouter(deps) {
     const sources = [];
 
     for (const rawPath of directValues) {
-      const resolved = resolveInputFile(rawPath, IMAGE_EXTS, 'Image');
+      const resolved = await resolveInputFile(rawPath, IMAGE_EXTS, 'Image', req);
       sources.push({
         kind: 'direct',
         path: resolved,
@@ -836,7 +831,7 @@ function createPdfRouter(deps) {
   async function resolveSinglePdfSource(req, body) {
     const directPath = getBodyValue(body, 'inputPath') || getBodyValue(body, 'filePath');
     if (directPath) {
-      const resolved = resolveInputFile(directPath, PDF_EXTS, 'PDF file');
+      const resolved = await resolveInputFile(directPath, PDF_EXTS, 'PDF file', req);
       if (req.user && req.user.role === 'guest') {
         assertGuestFileSizeAllowed(req, fs.statSync(resolved).size, path.basename(resolved));
         trackGuestFile(req, resolved);
@@ -989,7 +984,9 @@ function createPdfRouter(deps) {
       tools: {
         qpdf: Boolean(findExecutable('qpdf')),
         ghostscript: Boolean(findExecutable('gs')),
-        poppler: Boolean(findExecutable('pdftoppm'))
+        poppler: Boolean(findExecutable('pdftoppm')),
+        pdftoppm: Boolean(findExecutable('pdftoppm')),
+        pdfinfo: Boolean(findExecutable('pdfinfo'))
       },
       limits: {
         upload: MAX_UPLOAD_BYTES,
@@ -1005,7 +1002,7 @@ function createPdfRouter(deps) {
     const body = req.body || {};
     const directPath = getBodyValue(body, 'inputPath') || getBodyValue(body, 'filePath');
     const uploadFile = getFirstUpload(req, 'file');
-    let sourcePath = directPath ? resolveInputFile(directPath, PDF_EXTS, 'PDF file') : null;
+    let sourcePath = directPath ? await resolveInputFile(directPath, PDF_EXTS, 'PDF file', req) : null;
     let sourceName = sourcePath ? path.basename(sourcePath) : '';
 
     if (!sourcePath) {
@@ -1067,7 +1064,7 @@ function createPdfRouter(deps) {
 
   router.post('/merge', pdfConcurrencyMiddleware('PDF Merge'), upload, asyncRoute(async (req, res) => {
     const body = req.body || {};
-    const sources = collectPdfSources(req, body, {
+    const sources = await collectPdfSources(req, body, {
       field: 'files',
       pathsField: 'inputPaths',
       minCount: 2,
@@ -1457,7 +1454,7 @@ function createPdfRouter(deps) {
 
   router.post('/images-to-pdf', pdfConcurrencyMiddleware('Images to PDF'), upload, asyncRoute(async (req, res) => {
     const body = req.body || {};
-    const sources = collectImageSources(req, body, {
+    const sources = await collectImageSources(req, body, {
       field: 'images',
       pathsField: 'imagePaths',
       minCount: 1
@@ -1553,7 +1550,7 @@ function createPdfRouter(deps) {
     const body = req.body || {};
     const directPath = getBodyValue(body, 'inputPath') || getBodyValue(body, 'filePath');
     const uploadFile = getFirstUpload(req, 'file');
-    let sourcePath = directPath ? resolveInputFile(directPath, PDF_EXTS, 'PDF file') : null;
+    let sourcePath = directPath ? await resolveInputFile(directPath, PDF_EXTS, 'PDF file', req) : null;
     let sourceName = sourcePath ? path.basename(sourcePath) : '';
 
     if (!sourcePath) {
@@ -1599,7 +1596,8 @@ function createPdfRouter(deps) {
       }
 
       await new Promise((resolve, reject) => {
-        const proc = spawn('pdftoppm', args, {
+        const pdftoppmCmd = resolveToolExecutable('pdftoppm');
+        const proc = spawn(pdftoppmCmd, args, {
           windowsHide: true
         });
 

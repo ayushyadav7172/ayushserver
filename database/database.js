@@ -6,7 +6,9 @@ const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 const DEFAULT_DB_DIR = path.join(__dirname);
-const DEFAULT_DB_PATH = path.join(DEFAULT_DB_DIR, 'ayushserver.db');
+const DEFAULT_DB_PATH = process.env.AYUSHSERVER_DB_PATH
+  ? path.resolve(process.env.AYUSHSERVER_DB_PATH)
+  : path.join(DEFAULT_DB_DIR, 'ayushserver.db');
 
 class DatabaseManager {
   constructor(dbPath = DEFAULT_DB_PATH) {

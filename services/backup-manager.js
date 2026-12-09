@@ -6,7 +6,11 @@ const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { databaseManager } = require('../database/database');
 
-const DEFAULT_BACKUPS_DIR = path.resolve(__dirname, '..', 'backups');
+const DEFAULT_BACKUPS_DIR = process.env.AYUSHSERVER_BACKUPS_DIR
+  ? path.resolve(process.env.AYUSHSERVER_BACKUPS_DIR)
+  : (process.env.AYUSHSERVER_DATA_DIR
+    ? path.join(path.resolve(process.env.AYUSHSERVER_DATA_DIR), 'backups')
+    : path.resolve(__dirname, '..', 'backups'));
 const DEFAULT_RETENTION_COUNT = 7;
 const DEFAULT_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 

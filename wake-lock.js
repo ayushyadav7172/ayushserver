@@ -1,4 +1,5 @@
 const { exec, execSync } = require('child_process');
+const { getBridgeConfig, setAndroidWakeLock } = require('./utils/androidBridge');
 
 /**
  * WakeLockManager
@@ -118,6 +119,25 @@ class WakeLockManager {
     }
 
     this.isSystemLockHeld = shouldBeLocked;
+    const bridgeCfg = getBridgeConfig();
+    if (bridgeCfg) {
+      const tag = shouldBeLocked ? 'AyushServer:ActiveJob' : 'AyushServer:Idle';
+      this._queue = this._queue
+        .then(async () => {
+          if (this.isDestroyed) return;
+          try {
+            await setAndroidWakeLock(shouldBeLocked, tag);
+            console.log(`[Wake Lock] Android Bridge ${shouldBeLocked ? 'acquired' : 'released'} wake-lock.`);
+          } catch (err) {
+            console.warn('[Wake Lock] Android Bridge warning:', err.message);
+          }
+        })
+        .catch((err) => {
+          console.warn('[Wake Lock] Queue execution warning:', err.message);
+        });
+      return;
+    }
+
     const cmd = shouldBeLocked ? 'termux-wake-lock' : 'termux-wake-unlock';
 
     this._queue = this._queue
@@ -155,8 +175,13 @@ class WakeLockManager {
       if (this.activeTasks.size > 0 || this.isSystemLockHeld) {
         this.activeTasks.clear();
         this.isSystemLockHeld = false;
-        execSync('termux-wake-unlock', { stdio: 'ignore', timeout: 2000 });
-        console.log('[Wake Lock] Exit cleanup: executed termux-wake-unlock.');
+        if (getBridgeConfig()) {
+          setAndroidWakeLock(false, 'shutdown').catch(() => {});
+          console.log('[Wake Lock] Exit cleanup: requested Android Bridge wake-lock release.');
+        } else {
+          execSync('termux-wake-unlock', { stdio: 'ignore', timeout: 2000 });
+          console.log('[Wake Lock] Exit cleanup: executed termux-wake-unlock.');
+        }
       }
     } catch (e) {
       // Command may not be present or already unlocked

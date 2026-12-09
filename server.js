@@ -48,6 +48,16 @@ const {
   resetLoginRateLimit
 } = require('./utils/loginRateLimit');
 const { buildZipFromFiles } = require('./utils/zipBuilder');
+const {
+  resolveToolExecutable,
+  getSystemCapabilitiesAsync
+} = require('./utils/nativeTools');
+const {
+  isAndroidAppMode,
+  browseSafDirectory,
+  stageSafFile,
+  exportFileToSaf
+} = require('./utils/androidBridge');
 
 const app = express();
 app.disable('x-powered-by');
@@ -55,10 +65,13 @@ const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
 // Directories - Unified 2-folder system (uploads for all inputs, processed for all outputs)
+const DATA_ROOT = process.env.AYUSHSERVER_DATA_DIR
+  ? path.resolve(process.env.AYUSHSERVER_DATA_DIR)
+  : __dirname;
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const THUMBS_DIR = path.join(__dirname, 'temp_thumbs');
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
-const PROCESSED_DIR = path.join(__dirname, 'processed');
+const THUMBS_DIR = path.join(DATA_ROOT, 'temp_thumbs');
+const UPLOADS_DIR = path.join(DATA_ROOT, 'uploads');
+const PROCESSED_DIR = path.join(DATA_ROOT, 'processed');
 
 // Compatibility aliases
 const TEMP_UPLOADS_DIR = UPLOADS_DIR;
@@ -73,7 +86,7 @@ for (const d of [PUBLIC_DIR, THUMBS_DIR, UPLOADS_DIR, PROCESSED_DIR]) {
 
 // ======================== PATH SAFETY (ALLOWLIST) ========================
 // Only media under phone storage or the Termux home directory may be accessed.
-const ALLOWED_ROOTS = ['/sdcard', '/storage', process.env.HOME || os.homedir(), __dirname, UPLOADS_DIR, PROCESSED_DIR, THUMBS_DIR]
+const ALLOWED_ROOTS = ['/sdcard', '/storage', process.env.HOME || os.homedir(), DATA_ROOT, __dirname, UPLOADS_DIR, PROCESSED_DIR, THUMBS_DIR]
   .filter(Boolean);
 
 // Resolve symlinks and canonicalize target paths with traversal and loop protection
@@ -206,10 +219,41 @@ function getAllowedParent(dirPath) {
   return isPathAllowed(parent) ? parent : null;
 }
 
+function isSafVirtualPath(targetPath) {
+  if (!targetPath || typeof targetPath !== 'string') return false;
+  const clean = targetPath.trim();
+  if (clean.includes('\0') || /[\x00-\x1f\x7f]/.test(clean)) return false;
+  if (clean !== '/saf' && !clean.startsWith('/saf/')) return false;
+  const segments = clean.split('/').filter(Boolean);
+  return !segments.some(seg => seg === '.' || seg === '..' || seg.includes('\\'));
+}
+
+async function resolveInputPathWithSaf(rawPath, label = 'Path', req = null) {
+  const clean = String(rawPath || '').trim();
+  if (isSafVirtualPath(clean)) {
+    if (!isAndroidAppMode()) {
+      throw createHttpError(403, 'SAF virtual storage is only available inside the Android app.');
+    }
+    if (req && req.user && req.user.role === 'guest') {
+      throw createHttpError(403, 'Access denied: Guests cannot access local phone storage.');
+    }
+    const staged = await stageSafFile(clean, UPLOADS_DIR);
+    if (!staged || !staged.localPath) {
+      throw createHttpError(404, `${label} could not be accessed from Android SAF storage.`);
+    }
+    return assertPathAllowed(staged.localPath, label);
+  }
+  return assertPathAllowed(clean, label);
+}
+
 function getAllowedRootsForUi() {
-  return ALLOWED_ROOTS.filter(root => {
+  const roots = ALLOWED_ROOTS.filter(root => {
     try { return fs.existsSync(root); } catch (e) { return false; }
   });
+  if (isAndroidAppMode() && !roots.includes('/saf')) {
+    roots.unshift('/saf');
+  }
+  return roots;
 }
 
 // Termux Wake Lock: Acquired on-demand ONLY when heavy tasks (FFmpeg, qpdf, sharp)
@@ -1171,7 +1215,7 @@ function parseFps(fpsStr) {
 // Helper: Get exact video duration using ffprobe
 function getVideoDuration(filePath) {
   return new Promise((resolve) => {
-    execFile('ffprobe', [
+    execFile(resolveToolExecutable('ffprobe'), [
       '-v', 'error',
       '-show_entries', 'format=duration:stream=duration',
       '-of', 'default=noprint_wrappers=1:nokey=1',
@@ -1229,7 +1273,7 @@ function tokenizeArgs(cmdString) {
 // Media metadata probe using ffprobe
 function probeMedia(filePath) {
   return new Promise((resolve) => {
-    execFile('ffprobe', [
+    execFile(resolveToolExecutable('ffprobe'), [
       '-v', 'quiet',
       '-print_format', 'json',
       '-show_format',
@@ -1337,7 +1381,7 @@ const LANGUAGE_NAMES = {
 // Auto-Detect & Analyze Media Details using ffprobe JSON output
 function analyzeMedia(filePath) {
   return new Promise((resolve, reject) => {
-    execFile('ffprobe', [
+    execFile(resolveToolExecutable('ffprobe'), [
       '-v', 'quiet',
       '-print_format', 'json',
       '-show_format',
@@ -2395,12 +2439,13 @@ function _executeJobInternal(job) {
       ? path.dirname(job.inputPaths[0])
       : process.cwd();
 
-    const executable = job.executable || 'ffmpeg';
+    const executableName = job.executable || 'ffmpeg';
+    const executable = resolveToolExecutable(executableName);
     const execArgs = Array.isArray(job.execArgs)
       ? job.execArgs
       : (Array.isArray(job.ffmpegArgs) ? job.ffmpegArgs : []);
     const jobWorkingDir = job.workingDir || workingDir;
-    const displayCommand = job.commandString || buildSafeFfmpegCommand(execArgs, job.inputPaths?.[0], job.outputPath, executable);
+    const displayCommand = job.commandString || buildSafeFfmpegCommand(execArgs, job.inputPaths?.[0], job.outputPath, executableName);
 
     console.log(`[FFmpeg Execution] Spawning ${executable} (shell: false): ${displayCommand}`);
 
@@ -2841,6 +2886,7 @@ function _executeJobInternal(job) {
 // PDF & Document Studio API (isolated from FFmpeg routes)
 app.use('/api/pdf', createPdfRouter({
   assertPathAllowed,
+  resolveInputPathWithSaf,
   formatBytes,
   createHttpError,
   concurrencyLock,
@@ -3661,7 +3707,7 @@ imageRouter.post('/inspect', imageAsyncRoute(async (req, res) => {
   for (const rawPath of rawPaths) {
     const label = path.basename(String(rawPath || '')) || 'Image';
     try {
-      const resolved = assertPathAllowed(rawPath, 'Image file');
+      const resolved = await resolveInputPathWithSaf(rawPath, 'Image file', req);
       if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
         throw createHttpError(404, 'Image was not found.');
       }
@@ -3734,7 +3780,7 @@ imageRouter.post('/process', imageAsyncRoute(async (req, res) => {
       }
       const label = path.basename(String(rawPath || '')) || 'Image';
       try {
-        const resolved = assertPathAllowed(rawPath, 'Image file');
+        const resolved = await resolveInputPathWithSaf(rawPath, 'Image file', req);
         if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
           throw createHttpError(404, 'Image was not found.');
         }
@@ -4345,8 +4391,8 @@ app.get('/api/download/:filename', (req, res) => {
 
 // 2. System Info
 app.get('/api/info', (req, res) => {
-  execFile('ffmpeg', ['-version'], (err, stdout) => {
-    const versionLine = stdout ? stdout.split('\n')[0] : 'FFmpeg (Termux)';
+  execFile(resolveToolExecutable('ffmpeg'), ['-version'], (err, stdout) => {
+    const versionLine = stdout ? stdout.split('\n')[0] : 'FFmpeg';
     let storagePermission = false;
     try {
       if (fs.existsSync('/sdcard')) {
@@ -4371,12 +4417,49 @@ app.get('/api/info', (req, res) => {
 
 // 3. Server-Side File Explorer API
 // GET /api/browse?dir=/sdcard/
-app.get('/api/browse', requireAdminAccess(), (req, res) => {
+app.get('/api/browse', requireAdminAccess(), async (req, res) => {
   try {
     const rawDir = (req.query.dir || req.query.path) ? String(req.query.dir || req.query.path).trim() : '/sdcard';
     const requestedKind = String(req.query.kind || 'media').toLowerCase();
     const activeKind = BROWSE_FILTERS[requestedKind] ? requestedKind : 'media';
     const allowedExtensions = BROWSE_FILTERS[activeKind];
+
+    // Android Storage Access Framework (SAF) virtual browse path: /saf or /saf/<treeId>/...
+    if (isSafVirtualPath(rawDir) && isAndroidAppMode()) {
+      const safData = await browseSafDirectory(rawDir);
+      const rawItems = Array.isArray(safData?.items) ? safData.items : [];
+      const filteredItems = [];
+      for (const entry of rawItems) {
+        if (entry.isDirectory) {
+          filteredItems.push(entry);
+        } else {
+          const ext = path.extname(String(entry.name || '')).toLowerCase();
+          if (allowedExtensions.has(ext)) {
+            filteredItems.push({
+              ...entry,
+              sizeFormatted: entry.sizeFormatted || formatBytes(entry.size || 0),
+              ext: ext.replace('.', '').toUpperCase(),
+              fileKind: PDF_EXTS.has(ext) ? 'pdf' : (IMAGE_STUDIO_EXTS.has(ext) ? 'image' : 'media')
+            });
+          }
+        }
+      }
+      filteredItems.sort((a, b) => {
+        if (a.isDirectory && !b.isDirectory) return -1;
+        if (!a.isDirectory && b.isDirectory) return 1;
+        return String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' });
+      });
+      return res.json({
+        success: true,
+        kind: activeKind,
+        currentDir: safData?.currentDir || rawDir,
+        parentDir: safData?.parentDir ?? null,
+        allowedRoots: getAllowedRootsForUi(),
+        items: filteredItems,
+        error: safData?.error || undefined
+      });
+    }
+
     let targetDir;
     try {
       targetDir = assertPathAllowed(rawDir, 'Directory');
@@ -4507,7 +4590,7 @@ app.get('/api/analyze-media', async (req, res) => {
       return res.status(400).json({ error: 'path query parameter is required (e.g. /api/analyze-media?path=/sdcard/movie.mkv)' });
     }
 
-    const resolved = assertPathAllowed(String(rawPath).trim(), 'Media file');
+    const resolved = await resolveInputPathWithSaf(String(rawPath).trim(), 'Media file', req);
 
     if (req.user && req.user.role === 'guest') {
       const isAllowedForGuest = isPathInside(resolved, UPLOADS_DIR) || isPathInside(resolved, PROCESSED_DIR);
@@ -4542,7 +4625,7 @@ app.post('/api/probe-file', async (req, res) => {
       return res.status(400).json({ error: 'filePath is required' });
     }
 
-    const resolved = assertPathAllowed(filePath, 'Media file');
+    const resolved = await resolveInputPathWithSaf(filePath, 'Media file', req);
 
     if (req.user && req.user.role === 'guest') {
       const isAllowedForGuest = isPathInside(resolved, UPLOADS_DIR) || isPathInside(resolved, PROCESSED_DIR);
@@ -4589,7 +4672,7 @@ function generateThumbnailFile(resolvedPath, thumbFile) {
   }
 
   const runExec = (args) => new Promise((resolve, reject) => {
-    execFile('ffmpeg', args, { timeout: 10000 }, (err) => {
+    execFile(resolveToolExecutable('ffmpeg'), args, { timeout: 10000 }, (err) => {
       if (err) return reject(err);
       resolve();
     });
@@ -4647,7 +4730,7 @@ app.get('/api/get-thumbnail', async (req, res) => {
   try {
     const rawPath = req.query.path || req.query.filePath;
     if (!rawPath) return res.status(400).send('Missing path parameter');
-    const resolvedPath = assertPathAllowed(String(rawPath).trim(), 'Media file');
+    const resolvedPath = await resolveInputPathWithSaf(String(rawPath).trim(), 'Media file', req);
 
     if (req.user && req.user.role === 'guest') {
       const isAllowedForGuest = isPathInside(resolvedPath, UPLOADS_DIR) || isPathInside(resolvedPath, PROCESSED_DIR);
@@ -4716,7 +4799,7 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
       return res.status(400).json({ error: 'Absolute file path is required' });
     }
 
-    resolvedPath = assertPathAllowed(filePath, 'Media file');
+    resolvedPath = await resolveInputPathWithSaf(filePath, 'Media file', req);
 
     // Guest protection: Guests cannot process files from local server storage
     if (req.user && req.user.role === 'guest') {
@@ -6129,10 +6212,11 @@ function getToolVersion(binName, versionArg = '-version', regex = /version\s+([^
 
 async function getSystemToolsInfoAsync() {
   const { execSync } = require('child_process');
-  const ffmpegInfo = getToolVersion('ffmpeg', '-version', /ffmpeg version\s+([^\s]+)/i);
-  const ffprobeInfo = getToolVersion('ffprobe', '-version', /ffprobe version\s+([^\s]+)/i);
-  const qpdfInfo = getToolVersion('qpdf', '--version', /qpdf version\s+([^\s]+)/i);
-  const gsInfo = getToolVersion('gs', '--version', /^([0-9.]+)/i);
+  const capabilities = await getSystemCapabilitiesAsync();
+  const ffmpegInfo = capabilities.ffmpeg;
+  const ffprobeInfo = capabilities.ffprobe;
+  const qpdfInfo = capabilities.qpdf;
+  const gsInfo = capabilities.ghostscript;
 
   let gitBranch = 'unknown';
   let gitCommit = 'unknown';
@@ -6145,6 +6229,7 @@ async function getSystemToolsInfoAsync() {
   let sdcardStatus = { accessible: false, writable: false, path: '/sdcard' };
   try {
     if (fs.existsSync('/sdcard')) {
+      fs.readdirSync('/sdcard');
       sdcardStatus.accessible = true;
       try {
         const testFile = path.join('/sdcard', `.ayush_test_${Date.now()}`);
@@ -6157,7 +6242,8 @@ async function getSystemToolsInfoAsync() {
     }
   } catch (_) {}
 
-  const isTermux = Boolean(process.env.TERMUX_VERSION || fs.existsSync('/data/data/com.termux'));
+  const isAndroidApp = isAndroidAppMode();
+  const isTermux = !isAndroidApp && Boolean(process.env.TERMUX_VERSION || fs.existsSync('/data/data/com.termux'));
 
   return {
     success: true,
@@ -6165,7 +6251,13 @@ async function getSystemToolsInfoAsync() {
       ffmpeg: ffmpegInfo,
       ffprobe: ffprobeInfo,
       qpdf: qpdfInfo,
-      ghostscript: gsInfo
+      ghostscript: gsInfo,
+      pdftoppm: capabilities.pdftoppm,
+      pdfinfo: capabilities.pdfinfo,
+      poppler: capabilities.poppler,
+      sharp: capabilities.sharp,
+      sharpWasm: capabilities.sharpWasm,
+      sqlite: capabilities.sqlite
     },
     system: {
       node: process.version,
@@ -6179,11 +6271,12 @@ async function getSystemToolsInfoAsync() {
         freeMemMb: Math.round(os.freemem() / 1024 / 1024)
       },
       isTermux,
+      isAndroidApp,
       canUpdateToolsViaPkg: isTermux && fs.existsSync('/data/data/com.termux/files/usr/bin/pkg')
     },
     app: {
       name: 'ayushserver',
-      version: '1.0.0',
+      version: process.env.AYUSHSERVER_APP_VERSION || '1.0.0',
       gitBranch,
       gitCommit
     },
@@ -6243,6 +6336,12 @@ async function checkSystemUpdatesAsync() {
 
 async function runToolsUpdateAsync(target = 'ffmpeg') {
   const { spawn } = require('child_process');
+  if (isAndroidAppMode()) {
+    return {
+      success: false,
+      error: 'Standalone Android APK uses bundled native tools. Use the in-app Android Update Manager to check and install updates.'
+    };
+  }
   const isTermux = Boolean(process.env.TERMUX_VERSION || fs.existsSync('/data/data/com.termux'));
 
   return new Promise((resolve) => {
@@ -6305,6 +6404,63 @@ async function runToolsUpdateAsync(target = 'ffmpeg') {
     });
   });
 }
+
+app.get('/api/system/capabilities', async (req, res) => {
+  try {
+    const capabilities = await getSystemCapabilitiesAsync();
+    const isAndroidApp = isAndroidAppMode();
+    const isTermux = !isAndroidApp && Boolean(process.env.TERMUX_VERSION || fs.existsSync('/data/data/com.termux'));
+    let sdcardAccessible = false;
+    try {
+      if (fs.existsSync('/sdcard')) {
+        fs.readdirSync('/sdcard');
+        sdcardAccessible = true;
+      }
+    } catch (_) {}
+
+    res.json({
+      success: true,
+      timestamp: Date.now(),
+      environment: {
+        isAndroidApp,
+        isTermux,
+        platform: process.platform,
+        arch: process.arch
+      },
+      capabilities,
+      storage: {
+        sdcardAccessible,
+        safBridgeAvailable: isAndroidApp
+      },
+      wakeLock: {
+        mode: isAndroidApp ? 'android-bridge' : (isTermux ? 'termux' : 'unavailable')
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/saf/export', requireAdminAccess(), async (req, res) => {
+  try {
+    if (!isAndroidAppMode()) {
+      return res.status(400).json({ success: false, error: 'SAF export is only available in Android APK mode.' });
+    }
+    const localPath = assertPathAllowed(req.body?.localPath, 'Source file');
+    if (!fs.existsSync(localPath) || !fs.statSync(localPath).isFile()) {
+      return res.status(404).json({ success: false, error: 'Source file not found.' });
+    }
+    const targetSafDir = String(req.body?.targetSafDir || '').trim();
+    if (!isSafVirtualPath(targetSafDir)) {
+      return res.status(400).json({ success: false, error: 'A valid /saf/... destination folder is required.' });
+    }
+    const filename = req.body?.filename ? String(req.body.filename).trim() : path.basename(localPath);
+    const result = await exportFileToSaf(localPath, targetSafDir, filename);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
 
 app.get('/api/system/tools-info', async (req, res) => {
   try {

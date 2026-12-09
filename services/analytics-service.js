@@ -6,6 +6,7 @@ const { queueManager } = require('./queue-manager');
 const { cleanupManager } = require('./cleanup-manager');
 const { getGuestLimitsSnapshot, getAdminSessionLimitsSnapshot, getServerStorageQuotaConfig } = require('../utils/guestLimits');
 const { healthMonitor } = require('./health-monitor');
+const { isAndroidAppMode } = require('../utils/androidBridge');
 
 class AnalyticsService {
   constructor(options = {}) {
@@ -47,6 +48,7 @@ class AnalyticsService {
       nodeVersion: process.version,
       platform: `${process.platform} (${process.arch})`,
       isTermux: Boolean(process.env.TERMUX_VERSION || process.env.PREFIX?.includes('com.termux')),
+      isAndroidApp: isAndroidAppMode(),
       loadAverage: loadAvg,
       cpuCount: os.cpus() ? os.cpus().length : 1,
       processMemory: {
