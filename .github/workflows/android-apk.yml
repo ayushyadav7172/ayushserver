@@ -2,7 +2,7 @@ name: Android APK Build
 
 on:
   push:
-    branches: [ feature/android-apk ]
+    branches: [ main, feature/android-apk ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
