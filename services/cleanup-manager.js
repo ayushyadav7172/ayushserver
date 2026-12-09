@@ -34,6 +34,16 @@ class CleanupManager {
   init(activeJobChecker = null) {
     this.activeJobChecker = activeJobChecker;
     this.startScheduler();
+    // Sweep expired (>retention) temp files shortly after server start so apps
+    // stopped before the 30-minute interval still clean up old session artifacts.
+    const startupTimer = setTimeout(() => {
+      this.runCleanup({ removeEmptyDirs: true }).catch(err => {
+        console.error('[CleanupManager] Startup cleanup error:', err.message);
+      });
+    }, 3000);
+    if (startupTimer && startupTimer.unref) {
+      startupTimer.unref();
+    }
     console.log(`[CleanupManager] Initialized with ${Math.round(this.cleanupIntervalMs / 60000)}m interval and ${Math.round(this.retentionMs / 60000)}m retention.`);
     return this;
   }

@@ -23,6 +23,27 @@ object BackendExtractor {
     private const val MANIFEST_ASSET = "bundle_manifest.json"
     private const val NATIVE_SHARE_ASSET = "native_share"
 
+    fun hasBundledArchive(context: Context): Boolean {
+        return try {
+            context.assets.list("")?.contains(BUNDLE_ASSET) == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isServerInstalled(context: Context): Boolean {
+        val serverDir = File(context.filesDir, "server")
+        return File(serverDir, "server.js").exists() && File(serverDir, "node_modules").exists()
+    }
+
+    fun isNodeInstalled(context: Context): Boolean {
+        return TermuxAptUpdater.isToolInstalled(context, "nodejs-lts")
+    }
+
+    fun isRuntimeReady(context: Context): Boolean {
+        return isNodeInstalled(context) && isServerInstalled(context)
+    }
+
     fun prepare(context: Context): ExtractedEnvironment {
         val filesDir = context.filesDir
         val serverDir = File(filesDir, "server")
@@ -67,8 +88,26 @@ object BackendExtractor {
 
         val apkUpgraded = prefs.lastExtractedVersionCode > 0 && BuildConfig.VERSION_CODE > prefs.lastExtractedVersionCode
         val hasBundleOverride = customStamp.exists() && prefs.backendVersionOverride.isNotBlank()
-        val serverJs = File(serverDir, "server.js")
-        if (!serverJs.exists() || (!hasBundleOverride && (installedSha != bundleSha || apkUpgraded))) {
+        val hasBundled = hasBundledArchive(context)
+        val serverReady = isServerInstalled(context)
+
+        if (!hasBundled) {
+            if (!serverReady) {
+                throw IllegalStateException(
+                    "Ultra-Lite runtime not installed yet. Open Update Manager and tap 'Install Core Runtime'."
+                )
+            }
+            if (prefs.lastExtractedVersionCode != BuildConfig.VERSION_CODE) {
+                prefs.lastExtractedVersionCode = BuildConfig.VERSION_CODE
+            }
+            if (!commitStampFile.exists()) {
+                val fallbackSha = prefs.projectCommitSha.ifBlank { assetGitCommit }
+                if (fallbackSha.isNotBlank()) {
+                    commitStampFile.writeText(fallbackSha)
+                    prefs.projectCommitSha = fallbackSha
+                }
+            }
+        } else if (!serverReady || (!hasBundleOverride && (installedSha != bundleSha || apkUpgraded))) {
             ServerStateBus.appendLog("[Extractor] Extracting AyushServer backend v$assetVersion...")
             extractTarGzAsset(context, BUNDLE_ASSET, serverDir)
             stampFile.writeText(bundleSha)

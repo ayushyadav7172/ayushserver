@@ -74,8 +74,41 @@ object TermuxAptUpdater {
 
     fun getInstalledStateFile(context: Context): File = File(getUsrDir(context), ".apt_installed.json")
 
+    private fun binRelForPackage(pkg: String): String = when (pkg) {
+        "nodejs-lts" -> "bin/node"
+        "ffmpeg" -> "bin/ffmpeg"
+        "qpdf" -> "bin/qpdf"
+        "ghostscript" -> "bin/gs"
+        "poppler" -> "bin/pdftoppm"
+        else -> ""
+    }
+
+    private fun bundledSoForPackage(pkg: String): String = when (pkg) {
+        "nodejs-lts" -> "libayush_node.so"
+        "ffmpeg" -> "libayush_ffmpeg.so"
+        "qpdf" -> "libayush_qpdf.so"
+        "ghostscript" -> "libayush_gs.so"
+        "poppler" -> "libayush_pdftoppm.so"
+        else -> ""
+    }
+
+    fun isToolInstalled(context: Context, pkg: String): Boolean {
+        val binRel = binRelForPackage(pkg)
+        if (binRel.isNotEmpty()) {
+            val aptBin = File(getUsrDir(context), binRel)
+            if (aptBin.exists() && aptBin.canExecute()) return true
+        }
+        val bundledSo = bundledSoForPackage(pkg)
+        if (bundledSo.isNotEmpty()) {
+            val nativeBin = File(context.applicationInfo.nativeLibraryDir, bundledSo)
+            if (nativeBin.exists() && nativeBin.canExecute()) return true
+        }
+        return false
+    }
+
     fun getInstalledVersions(context: Context): Map<String, Pair<String, String>> {
         val usrDir = getUsrDir(context)
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
         val stateFile = getInstalledStateFile(context)
         val saved = if (stateFile.exists()) {
             try {
@@ -89,20 +122,16 @@ object TermuxAptUpdater {
 
         val result = mutableMapOf<String, Pair<String, String>>()
         for ((pkg, _) in MANAGED_TOOLS) {
-            val binRel = when (pkg) {
-                "nodejs-lts" -> "bin/node"
-                "ffmpeg" -> "bin/ffmpeg"
-                "qpdf" -> "bin/qpdf"
-                "ghostscript" -> "bin/gs"
-                "poppler" -> "bin/pdftoppm"
-                else -> ""
-            }
+            val binRel = binRelForPackage(pkg)
             val aptInstalled = binRel.isNotEmpty() && File(usrDir, binRel).let { it.exists() && it.canExecute() }
+            val bundledSo = bundledSoForPackage(pkg)
+            val bundledInstalled = bundledSo.isNotEmpty() && File(nativeDir, bundledSo).let { it.exists() && it.canExecute() }
             val savedVer = saved.optString(pkg, "")
-            if (aptInstalled && savedVer.isNotBlank()) {
-                result[pkg] = savedVer to "Termux APT"
-            } else {
-                result[pkg] = (BUNDLED_BASE_VERSIONS[pkg] ?: "1.0.0") to "Bundled APK"
+            when {
+                aptInstalled && savedVer.isNotBlank() -> result[pkg] = savedVer to "Termux APT"
+                aptInstalled -> result[pkg] = (BUNDLED_BASE_VERSIONS[pkg] ?: "installed") to "Termux APT"
+                bundledInstalled -> result[pkg] = (BUNDLED_BASE_VERSIONS[pkg] ?: "1.0.0") to "Bundled APK"
+                else -> result[pkg] = "Not installed" to "Not installed"
             }
         }
         return result
@@ -113,10 +142,14 @@ object TermuxAptUpdater {
         val installed = getInstalledVersions(context)
 
         val statuses = MANAGED_TOOLS.map { (pkg, label) ->
-            val (curVer, source) = installed[pkg] ?: ("0" to "Bundled APK")
+            val (curVer, source) = installed[pkg] ?: ("Not installed" to "Not installed")
             val remote = index[pkg]
             val remoteVer = remote?.version ?: curVer
-            val hasUpdate = remote != null && compareDebVersions(remoteVer, curVer) > 0
+            val hasUpdate = if (source == "Not installed") {
+                remote != null
+            } else {
+                remote != null && compareDebVersions(remoteVer, curVer) > 0
+            }
             ToolUpdateStatus(
                 packageName = pkg,
                 displayName = label,
@@ -401,7 +434,13 @@ object TermuxAptUpdater {
                         entry.isSymbolicLink -> {
                             dest.parentFile?.mkdirs()
                             if (dest.exists() || isSymlink(dest)) dest.delete()
-                            Os.symlink(entry.linkName, dest.absolutePath)
+                            val targetUsr = File(usrDir.parentFile, "usr")
+                            val linkTarget = if (entry.linkName.startsWith("/data/data/com.termux/files/usr/")) {
+                                File(targetUsr, entry.linkName.removePrefix("/data/data/com.termux/files/usr/")).absolutePath
+                            } else {
+                                entry.linkName
+                            }
+                            Os.symlink(linkTarget, dest.absolutePath)
                         }
                         entry.isFile -> {
                             dest.parentFile?.mkdirs()
@@ -443,10 +482,25 @@ object TermuxAptUpdater {
             val pb = ProcessBuilder(binFile.absolutePath, cmdPair.second)
             pb.redirectErrorStream(true)
             val env = pb.environment()
+            val emptyOsslDir = File(context.cacheDir, "ossl_empty").apply { mkdirs() }
             env["LD_LIBRARY_PATH"] = ldPath
             env["HOME"] = context.filesDir.absolutePath
+            env["SHELL"] = "/system/bin/sh"
             env["TMPDIR"] = context.cacheDir.absolutePath
+            env["SQLITE_TMPDIR"] = context.cacheDir.absolutePath
             env["XDG_CACHE_HOME"] = context.cacheDir.absolutePath
+            val osslConf = listOf(
+                File(stagingDir, "etc/tls/openssl.cnf"),
+                File(context.filesDir, "native_share/ssl/openssl.cnf")
+            ).firstOrNull { it.exists() }
+            if (osslConf != null) env["OPENSSL_CONF"] = osslConf.absolutePath
+            env["OPENSSL_MODULES"] = File(stagingDir, "lib/ossl-modules").takeIf { it.exists() }?.absolutePath ?: emptyOsslDir.absolutePath
+            env["OPENSSL_ENGINES"] = File(stagingDir, "lib/engines-3").takeIf { it.exists() }?.absolutePath ?: emptyOsslDir.absolutePath
+            val fontConf = listOf(
+                File(stagingDir, "etc/fonts/fonts.conf"),
+                File(context.filesDir, "native_share/fontconfig/fonts.conf")
+            ).firstOrNull { it.exists() }
+            if (fontConf != null) env["FONTCONFIG_FILE"] = fontConf.absolutePath
             val gsShare = File(stagingDir, "share/ghostscript")
             if (gsShare.exists()) {
                 val gsSub = gsShare.listFiles()?.firstOrNull { it.isDirectory }

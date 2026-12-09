@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import java.io.File
 
 class AyushServerApp : Application() {
 
@@ -14,6 +15,36 @@ class AyushServerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        pruneStaleCacheInBackground()
+    }
+
+    private fun pruneStaleCacheInBackground() {
+        Thread {
+            try {
+                val now = System.currentTimeMillis()
+                val staleAgeMs = 60 * 60 * 1000L // 1 hour
+                for (dirName in listOf("updates", "apt_debs")) {
+                    val dir = File(cacheDir, dirName)
+                    if (!dir.exists()) continue
+                    dir.listFiles()?.forEach { f ->
+                        if (now - f.lastModified() > staleAgeMs) {
+                            f.deleteRecursively()
+                        }
+                    }
+                }
+                filesDir.listFiles()?.forEach { f ->
+                    if (f.isDirectory &&
+                        (f.name.startsWith("usr_staging_") ||
+                            f.name.startsWith("server_sync_staging_") ||
+                            f.name.startsWith("server_sync_rollback_")) &&
+                        now - f.lastModified() > staleAgeMs
+                    ) {
+                        f.deleteRecursively()
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     private fun createNotificationChannel() {

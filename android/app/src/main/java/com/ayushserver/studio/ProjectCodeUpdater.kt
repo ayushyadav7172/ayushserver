@@ -349,11 +349,23 @@ object ProjectCodeUpdater {
             .filter { it.isFile && it.extension.equals("js", ignoreCase = true) }
             .toList()
 
+        val openSslConf = listOf(
+            File(TermuxAptUpdater.getUsrDir(context), "etc/tls/openssl.cnf"),
+            File(context.filesDir, "native_share/ssl/openssl.cnf")
+        ).firstOrNull { it.exists() }
+        val emptyOsslDir = File(context.cacheDir, "ossl_empty").apply { mkdirs() }
+
         for (target in jsFiles) {
             val pb = ProcessBuilder(nodeBin.absolutePath, "-c", target.absolutePath)
             pb.directory(serverDir)
             pb.redirectErrorStream(true)
-            pb.environment()["LD_LIBRARY_PATH"] = ldPath
+            val env = pb.environment()
+            env["LD_LIBRARY_PATH"] = ldPath
+            env["HOME"] = context.filesDir.absolutePath
+            env["TMPDIR"] = context.cacheDir.absolutePath
+            if (openSslConf != null) env["OPENSSL_CONF"] = openSslConf.absolutePath
+            env["OPENSSL_MODULES"] = emptyOsslDir.absolutePath
+            env["OPENSSL_ENGINES"] = emptyOsslDir.absolutePath
             val proc = pb.start()
             val out = proc.inputStream.bufferedReader().readText()
             if (proc.waitFor() != 0) {

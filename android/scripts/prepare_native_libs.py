@@ -100,6 +100,9 @@ def copy_native_share(assets_share_dir: Path):
         if cert.exists():
             shutil.copy2(cert, ssl_dir / "cacert.pem")
             break
+    openssl_cnf = TERMUX_PREFIX / "etc" / "tls" / "openssl.cnf"
+    if openssl_cnf.exists():
+        shutil.copy2(openssl_cnf, ssl_dir / "openssl.cnf")
 
     # 3. Android Fontconfig configuration pointing to system fonts
     fc_dir = assets_share_dir / "fontconfig"

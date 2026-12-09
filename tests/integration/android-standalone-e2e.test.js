@@ -69,7 +69,9 @@ describe('Android Standalone Runtime End-to-End Suite', { skip: !HAS_ANDROID_ART
     return {
       PATH: JNILIB_DIR,
       HOME: sandboxDir,
+      SHELL: '/system/bin/sh',
       TMPDIR: cacheDir,
+      SQLITE_TMPDIR: cacheDir,
       XDG_CACHE_HOME: cacheDir,
       LD_LIBRARY_PATH: JNILIB_DIR,
       PORT: String(serverPort),
@@ -90,6 +92,7 @@ describe('Android Standalone Runtime End-to-End Suite', { skip: !HAS_ANDROID_ART
       AYUSHSERVER_BRIDGE_TOKEN: bridgeToken,
       GS_LIB: gsLib,
       FONTCONFIG_FILE: path.join(SHARE_DIR, 'fontconfig/fonts.conf'),
+      OPENSSL_CONF: path.join(SHARE_DIR, 'ssl/openssl.cnf'),
       SSL_CERT_FILE: path.join(SHARE_DIR, 'ssl/cacert.pem'),
       NODE_EXTRA_CA_CERTS: path.join(SHARE_DIR, 'ssl/cacert.pem')
     };
