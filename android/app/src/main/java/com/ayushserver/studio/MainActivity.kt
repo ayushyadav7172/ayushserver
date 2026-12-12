@@ -1,28 +1,36 @@
 package com.ayushserver.studio
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.view.LayoutInflater
+import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.ayushserver.studio.databinding.ActivityMainBinding
+import com.ayushserver.studio.databinding.DialogQrCodeBinding
+import com.ayushserver.studio.databinding.ItemServerAddressBinding
+import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.Inet4Address
-import java.net.NetworkInterface
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: ServerPreferences
+    private var latestAddresses: List<ServerAddressEntry> = emptyList()
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -60,6 +68,24 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, UpdateManagerActivity::class.java))
         }
 
+        binding.btnCopyPrimaryUrl.setOnClickListener {
+            copyUrlToClipboard(binding.txtLocalUrl.text.toString())
+        }
+
+        binding.btnQrPrimaryUrl.setOnClickListener {
+            val addresses = latestAddresses.ifEmpty { NetworkAddressHelper.getAllIpv4Addresses(prefs.port) }
+            val defaultEntry = if (prefs.allowNetworkAccess) {
+                addresses.firstOrNull { !it.isLoopback } ?: addresses.first()
+            } else {
+                addresses.first()
+            }
+            showQrDialog(defaultEntry, addresses)
+        }
+
+        binding.btnRefreshIps.setOnClickListener {
+            refreshIpv4Addresses(showToast = true)
+        }
+
         lifecycleScope.launch {
             ServerStateBus.state.collect { state ->
                 renderServerState(state)
@@ -77,6 +103,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshRuntimeSummary()
+        refreshIpv4Addresses(showToast = false)
     }
 
     private fun startServerWithNotificationCheck() {
@@ -114,16 +141,7 @@ class MainActivity : AppCompatActivity() {
         val localUrl = "http://127.0.0.1:$port"
         binding.txtLocalUrl.text = localUrl
 
-        if (prefs.allowNetworkAccess) {
-            val lanIp = findLanIpv4()
-            binding.txtNetworkHint.text = if (lanIp != null) {
-                "LAN enabled: http://$lanIp:$port (and 127.0.0.1:$port)"
-            } else {
-                "LAN enabled (0.0.0.0:$port)"
-            }
-        } else {
-            binding.txtNetworkHint.text = "Loopback 127.0.0.1:$port (Cloudflare Tunnel compatible)"
-        }
+        refreshIpv4Addresses(showToast = false)
 
         binding.txtWakeLockBadge.text = if (state.wakeLockHeld) "WakeLock: Active" else "WakeLock: Idle"
         binding.btnStartServer.isEnabled = state.status == ServerStatus.STOPPED || state.status == ServerStatus.ERROR
@@ -182,20 +200,134 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun findLanIpv4(): String? {
-        return try {
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-            for (intf in interfaces) {
-                if (!intf.isUp || intf.isLoopback) continue
-                for (addr in intf.inetAddresses) {
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        return addr.hostAddress
+    private fun refreshIpv4Addresses(showToast: Boolean) {
+        val port = prefs.port
+        val allowLan = prefs.allowNetworkAccess
+        lifecycleScope.launch {
+            val addresses = withContext(Dispatchers.IO) {
+                NetworkAddressHelper.getAllIpv4Addresses(port)
+            }
+            latestAddresses = addresses
+
+            val lanEntry = addresses.firstOrNull { !it.isLoopback }
+            binding.txtNetworkHint.text = if (allowLan) {
+                if (lanEntry != null) {
+                    "LAN enabled: ${lanEntry.url} (${lanEntry.networkType})"
+                } else {
+                    "LAN enabled (0.0.0.0:$port)"
+                }
+            } else {
+                "Loopback 127.0.0.1:$port (Cloudflare Tunnel compatible)"
+            }
+
+            renderIpv4AddressList(addresses, allowLan)
+            if (showToast) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Found ${addresses.size} IPv4 address(es).",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun renderIpv4AddressList(addresses: List<ServerAddressEntry>, allowLan: Boolean) {
+        val container = binding.containerIpv4Addresses
+        container.removeAllViews()
+        val inflater = LayoutInflater.from(this)
+
+        for (entry in addresses) {
+            val itemBinding = ItemServerAddressBinding.inflate(inflater, container, false)
+            itemBinding.txtAddressNetworkType.text = entry.networkType
+            itemBinding.txtAddressUrl.text = entry.url
+
+            val reachable = entry.isLoopback || allowLan
+            if (reachable) {
+                itemBinding.txtAddressReachable.text = if (entry.isLoopback) "Local / Tunnel" else "LAN Active"
+                itemBinding.txtAddressReachable.setTextColor(ContextCompat.getColor(this, R.color.status_green))
+            } else {
+                itemBinding.txtAddressReachable.text = "LAN OFF in Settings"
+                itemBinding.txtAddressReachable.setTextColor(ContextCompat.getColor(this, R.color.status_amber))
+            }
+
+            itemBinding.btnCopyAddress.setOnClickListener {
+                copyUrlToClipboard(entry.url)
+            }
+            itemBinding.btnQrAddress.setOnClickListener {
+                showQrDialog(entry, addresses)
+            }
+            container.addView(itemBinding.root)
+        }
+    }
+
+    private fun copyUrlToClipboard(url: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("AyushServer URL", url))
+        Toast.makeText(this, "Copied: $url", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showQrDialog(initialEntry: ServerAddressEntry, addresses: List<ServerAddressEntry>) {
+        val dialogBinding = DialogQrCodeBinding.inflate(layoutInflater)
+        val allowLan = prefs.allowNetworkAccess
+        var currentEntry = initialEntry
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogBinding.root)
+            .create()
+
+        fun renderSelected(entry: ServerAddressEntry) {
+            currentEntry = entry
+            dialogBinding.txtQrNetworkType.text = entry.networkType
+            dialogBinding.txtQrUrl.text = entry.url
+            val showLanWarn = !entry.isLoopback && !allowLan
+            dialogBinding.txtQrLanWarning.visibility = if (showLanWarn) View.VISIBLE else View.GONE
+            try {
+                dialogBinding.imgQrCode.setImageBitmap(NetworkAddressHelper.generateQrBitmap(entry.url))
+            } catch (e: Exception) {
+                Toast.makeText(this, "QR generation failed: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val switchButtons = mutableListOf<Pair<ServerAddressEntry, MaterialButton>>()
+        dialogBinding.qrAddressListContainer.removeAllViews()
+        for (entry in addresses) {
+            val btn = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle
+            ).apply {
+                text = "${entry.networkType} — ${entry.ip}"
+                textSize = 12f
+                isAllCaps = false
+                setOnClickListener {
+                    renderSelected(entry)
+                    switchButtons.forEach { (item, b) ->
+                        b.strokeColor = ContextCompat.getColorStateList(
+                            this@MainActivity,
+                            if (item.ip == entry.ip) R.color.accent_blue else R.color.stroke_subtle
+                        )
                     }
                 }
             }
-            null
-        } catch (_: Exception) {
-            null
+            switchButtons.add(entry to btn)
+            dialogBinding.qrAddressListContainer.addView(btn)
         }
+
+        renderSelected(initialEntry)
+        switchButtons.forEach { (item, b) ->
+            b.strokeColor = ContextCompat.getColorStateList(
+                this@MainActivity,
+                if (item.ip == initialEntry.ip) R.color.accent_blue else R.color.stroke_subtle
+            )
+        }
+
+        dialogBinding.btnQrCopyUrl.setOnClickListener {
+            copyUrlToClipboard(currentEntry.url)
+        }
+        dialogBinding.btnQrClose.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        dialog.show()
     }
 }
