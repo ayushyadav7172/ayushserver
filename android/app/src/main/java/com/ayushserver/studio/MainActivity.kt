@@ -11,6 +11,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.BaseAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -19,8 +22,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.ayushserver.studio.databinding.ActivityMainBinding
 import com.ayushserver.studio.databinding.DialogQrCodeBinding
-import com.ayushserver.studio.databinding.ItemServerAddressBinding
-import com.google.android.material.button.MaterialButton
+import com.ayushserver.studio.databinding.ItemAddressSpinnerDropdownBinding
+import com.ayushserver.studio.databinding.ItemAddressSpinnerSelectedBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,6 +34,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: ServerPreferences
     private var latestAddresses: List<ServerAddressEntry> = emptyList()
+    private var selectedIp: String = "127.0.0.1"
+    private var suppressSpinnerCallback: Boolean = false
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -68,18 +73,25 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, UpdateManagerActivity::class.java))
         }
 
+        binding.spinnerAddressSelector.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (suppressSpinnerCallback) return
+                val entry = latestAddresses.getOrNull(position) ?: return
+                selectedIp = entry.ip
+                updateNetworkHint(entry)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
         binding.btnCopyPrimaryUrl.setOnClickListener {
-            copyUrlToClipboard(binding.txtLocalUrl.text.toString())
+            val entry = getSelectedAddress()
+            copyUrlToClipboard(entry.url)
         }
 
         binding.btnQrPrimaryUrl.setOnClickListener {
             val addresses = latestAddresses.ifEmpty { NetworkAddressHelper.getAllIpv4Addresses(prefs.port) }
-            val defaultEntry = if (prefs.allowNetworkAccess) {
-                addresses.firstOrNull { !it.isLoopback } ?: addresses.first()
-            } else {
-                addresses.first()
-            }
-            showQrDialog(defaultEntry, addresses)
+            showQrDialog(getSelectedAddress(addresses), addresses)
         }
 
         binding.btnRefreshIps.setOnClickListener {
@@ -136,10 +148,6 @@ class MainActivity : AppCompatActivity() {
         binding.statusDot.setBackgroundColor(dotColor)
         binding.txtStatusTitle.text = title
         binding.txtStatusDetail.text = state.statusDetail
-
-        val port = prefs.port
-        val localUrl = "http://127.0.0.1:$port"
-        binding.txtLocalUrl.text = localUrl
 
         refreshIpv4Addresses(showToast = false)
 
@@ -209,18 +217,15 @@ class MainActivity : AppCompatActivity() {
             }
             latestAddresses = addresses
 
-            val lanEntry = addresses.firstOrNull { !it.isLoopback }
-            binding.txtNetworkHint.text = if (allowLan) {
-                if (lanEntry != null) {
-                    "LAN enabled: ${lanEntry.url} (${lanEntry.networkType})"
-                } else {
-                    "LAN enabled (0.0.0.0:$port)"
-                }
-            } else {
-                "Loopback 127.0.0.1:$port (Cloudflare Tunnel compatible)"
-            }
+            val selectedIdx = addresses.indexOfFirst { it.ip == selectedIp }.takeIf { it >= 0 } ?: 0
+            selectedIp = addresses[selectedIdx].ip
 
-            renderIpv4AddressList(addresses, allowLan)
+            suppressSpinnerCallback = true
+            binding.spinnerAddressSelector.adapter = AddressSpinnerAdapter(addresses, allowLan)
+            binding.spinnerAddressSelector.setSelection(selectedIdx, false)
+            suppressSpinnerCallback = false
+
+            updateNetworkHint(addresses[selectedIdx])
             if (showToast) {
                 Toast.makeText(
                     this@MainActivity,
@@ -231,32 +236,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderIpv4AddressList(addresses: List<ServerAddressEntry>, allowLan: Boolean) {
-        val container = binding.containerIpv4Addresses
-        container.removeAllViews()
-        val inflater = LayoutInflater.from(this)
+    private fun getSelectedAddress(fallbackList: List<ServerAddressEntry> = latestAddresses): ServerAddressEntry {
+        val list = fallbackList.ifEmpty { NetworkAddressHelper.getAllIpv4Addresses(prefs.port) }
+        val pos = binding.spinnerAddressSelector.selectedItemPosition
+        return list.getOrNull(pos) ?: list.firstOrNull { it.ip == selectedIp } ?: list.first()
+    }
 
-        for (entry in addresses) {
-            val itemBinding = ItemServerAddressBinding.inflate(inflater, container, false)
-            itemBinding.txtAddressNetworkType.text = entry.networkType
-            itemBinding.txtAddressUrl.text = entry.url
-
-            val reachable = entry.isLoopback || allowLan
-            if (reachable) {
-                itemBinding.txtAddressReachable.text = if (entry.isLoopback) "Local / Tunnel" else "LAN Active"
-                itemBinding.txtAddressReachable.setTextColor(ContextCompat.getColor(this, R.color.status_green))
-            } else {
-                itemBinding.txtAddressReachable.text = "LAN OFF in Settings"
-                itemBinding.txtAddressReachable.setTextColor(ContextCompat.getColor(this, R.color.status_amber))
-            }
-
-            itemBinding.btnCopyAddress.setOnClickListener {
-                copyUrlToClipboard(entry.url)
-            }
-            itemBinding.btnQrAddress.setOnClickListener {
-                showQrDialog(entry, addresses)
-            }
-            container.addView(itemBinding.root)
+    private fun updateNetworkHint(entry: ServerAddressEntry) {
+        val allowLan = prefs.allowNetworkAccess
+        val port = prefs.port
+        binding.txtNetworkHint.text = when {
+            !entry.isLoopback && !allowLan ->
+                "LAN access is OFF in Settings — enable it to reach ${entry.ip}:$port from other devices"
+            allowLan ->
+                "LAN enabled (0.0.0.0:$port) • ${latestAddresses.size} IPv4 address(es) available"
+            else ->
+                "Loopback 127.0.0.1:$port (Cloudflare Tunnel compatible) • ${latestAddresses.size} IPv4 detected"
         }
     }
 
@@ -277,7 +272,6 @@ class MainActivity : AppCompatActivity() {
 
         fun renderSelected(entry: ServerAddressEntry) {
             currentEntry = entry
-            dialogBinding.txtQrNetworkType.text = entry.networkType
             dialogBinding.txtQrUrl.text = entry.url
             val showLanWarn = !entry.isLoopback && !allowLan
             dialogBinding.txtQrLanWarning.visibility = if (showLanWarn) View.VISIBLE else View.GONE
@@ -288,38 +282,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val switchButtons = mutableListOf<Pair<ServerAddressEntry, MaterialButton>>()
-        dialogBinding.qrAddressListContainer.removeAllViews()
-        for (entry in addresses) {
-            val btn = MaterialButton(
-                this,
-                null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle
-            ).apply {
-                text = "${entry.networkType} — ${entry.ip}"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener {
-                    renderSelected(entry)
-                    switchButtons.forEach { (item, b) ->
-                        b.strokeColor = ContextCompat.getColorStateList(
-                            this@MainActivity,
-                            if (item.ip == entry.ip) R.color.accent_blue else R.color.stroke_subtle
-                        )
-                    }
-                }
+        val initialIndex = addresses.indexOfFirst { it.ip == initialEntry.ip }.takeIf { it >= 0 } ?: 0
+        dialogBinding.spinnerQrAddress.adapter = AddressSpinnerAdapter(addresses, allowLan)
+        dialogBinding.spinnerQrAddress.setSelection(initialIndex, false)
+        dialogBinding.spinnerQrAddress.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = addresses.getOrNull(position) ?: return
+                renderSelected(chosen)
             }
-            switchButtons.add(entry to btn)
-            dialogBinding.qrAddressListContainer.addView(btn)
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        renderSelected(initialEntry)
-        switchButtons.forEach { (item, b) ->
-            b.strokeColor = ContextCompat.getColorStateList(
-                this@MainActivity,
-                if (item.ip == initialEntry.ip) R.color.accent_blue else R.color.stroke_subtle
-            )
-        }
+        renderSelected(addresses[initialIndex])
 
         dialogBinding.btnQrCopyUrl.setOnClickListener {
             copyUrlToClipboard(currentEntry.url)
@@ -329,5 +304,55 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
+    }
+
+    private inner class AddressSpinnerAdapter(
+        private val items: List<ServerAddressEntry>,
+        private val allowLan: Boolean
+    ) : BaseAdapter() {
+
+        private val inflater = LayoutInflater.from(this@MainActivity)
+
+        override fun getCount(): Int = items.size
+        override fun getItem(position: Int): ServerAddressEntry = items[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val viewBinding = if (convertView == null) {
+                ItemAddressSpinnerSelectedBinding.inflate(inflater, parent, false)
+            } else {
+                ItemAddressSpinnerSelectedBinding.bind(convertView)
+            }
+            val item = items[position]
+            viewBinding.txtSelectedNetworkType.text = item.networkType
+            viewBinding.txtSelectedUrl.text = item.url
+            val (label, colorRes) = reachabilityLabel(item)
+            viewBinding.txtSelectedReachable.text = label
+            viewBinding.txtSelectedReachable.setTextColor(ContextCompat.getColor(this@MainActivity, colorRes))
+            return viewBinding.root
+        }
+
+        override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val viewBinding = if (convertView == null) {
+                ItemAddressSpinnerDropdownBinding.inflate(inflater, parent, false)
+            } else {
+                ItemAddressSpinnerDropdownBinding.bind(convertView)
+            }
+            val item = items[position]
+            viewBinding.txtDropNetworkType.text = item.networkType
+            viewBinding.txtDropUrl.text = item.url
+            val (label, colorRes) = reachabilityLabel(item)
+            viewBinding.txtDropReachable.text = label
+            viewBinding.txtDropReachable.setTextColor(ContextCompat.getColor(this@MainActivity, colorRes))
+            return viewBinding.root
+        }
+
+        private fun reachabilityLabel(item: ServerAddressEntry): Pair<String, Int> {
+            return when {
+                item.isLoopback -> "Local / Tunnel" to R.color.status_green
+                allowLan -> "LAN Active" to R.color.status_green
+                else -> "LAN OFF" to R.color.status_amber
+            }
+        }
     }
 }

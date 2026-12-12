@@ -21,32 +21,29 @@
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/txtQrNetworkType"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Wi-Fi (LAN • wlan0)"
+            android:layout_marginTop="10dp"
+            android:text="Select IPv4 Address:"
             android:textColor="@color/text_secondary"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/txtQrUrl"
+        <Spinner
+            android:id="@+id/spinnerQrAddress"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:fontFamily="monospace"
-            android:text="http://192.168.1.10:3000"
-            android:textColor="@color/accent_blue"
-            android:textIsSelectable="true"
-            android:textSize="14sp" />
+            android:background="@color/bg_elevated"
+            android:popupBackground="@color/bg_elevated"
+            android:spinnerMode="dropdown" />
 
         <TextView
             android:id="@+id/txtQrLanWarning"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Note: Enable 'Allow Network / LAN Access' in Settings so other devices can open this LAN IP."
+            android:layout_marginTop="8dp"
+            android:text="Note: Enable 'Allow Network / LAN Access' in Settings so other devices can open this IP."
             android:textColor="@color/status_amber"
             android:textSize="12sp"
             android:visibility="gone" />
@@ -67,25 +64,21 @@
         </FrameLayout>
 
         <TextView
+            android:id="@+id/txtQrUrl"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Switch IPv4 Address:"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:id="@+id/qrAddressListContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="vertical" />
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="http://127.0.0.1:3000"
+            android:textColor="@color/accent_blue"
+            android:textIsSelectable="true"
+            android:textSize="13sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
