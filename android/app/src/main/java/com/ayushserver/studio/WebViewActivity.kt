@@ -33,6 +33,11 @@ import java.net.URL
 
 class WebViewActivity : AppCompatActivity() {
 
+    companion object {
+        const val EXTRA_URL = "target_url"
+        const val EXTRA_TITLE = "target_title"
+    }
+
     private lateinit var binding: ActivityWebviewBinding
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
 
@@ -53,7 +58,9 @@ class WebViewActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         val prefs = ServerPreferences(this)
-        val serverUrl = prefs.getLocalServerUrl()
+        val serverUrl = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotBlank() } ?: prefs.getLocalServerUrl()
+        val initialTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "AyushServer Studio"
+        binding.txtWebTitle.text = initialTitle
         binding.webView.setBackgroundColor(ContextCompat.getColor(this, R.color.bg_primary))
 
         CookieManager.getInstance().apply {

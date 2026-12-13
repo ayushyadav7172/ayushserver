@@ -3,20 +3,98 @@ package com.ayushserver.studio
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import android.os.Build
+import android.os.Environment
+import com.phlox.server.utils.SHTTPSLoggerProxy
+import com.phlox.simpleserver.SHTTPSApp
+import com.phlox.simpleserver.SHTTPSConfigAndroid
+import com.phlox.simpleserver.database.DatabaseFabricAndroid
+import com.phlox.simpleserver.utils.AndroidLogger
+import com.phlox.simpleserver.utils.PlatformUtilsAndroid
 import java.io.File
 
 class AyushServerApp : Application() {
 
     companion object {
         const val NOTIFICATION_CHANNEL_ID = "ayushserver_engine_channel"
+        private const val SHTTPS_PREFS_NAME = "shttps_prefs"
+        private const val KEY_SHTTPS_INITIALIZED = "ayush_shttps_initialized"
+
+        @Volatile
+        private var shttpsConfig: SHTTPSConfigAndroid? = null
+
+        @Volatile
+        private var shttpsPlatformUtils: PlatformUtilsAndroid? = null
+
+        init {
+            val level = SHTTPSLoggerProxy.Logger.INFO or
+                SHTTPSLoggerProxy.Logger.WARNING or
+                SHTTPSLoggerProxy.Logger.ERROR
+            SHTTPSLoggerProxy.setFactory { tag -> AndroidLogger(tag, level) }
+        }
+
+        fun getShttpsConfig(context: Context): SHTTPSConfigAndroid {
+            val existing = shttpsConfig
+            if (existing != null) return existing
+            val appCtx = context.applicationContext
+            val utils = shttpsPlatformUtils ?: PlatformUtilsAndroid(appCtx).also { shttpsPlatformUtils = it }
+            return SHTTPSConfigAndroid(appCtx, SHTTPS_PREFS_NAME, utils).also { shttpsConfig = it }
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
         ServerPreferences(this).applySavedTheme()
         createNotificationChannel()
+        initEmbeddedSimpleServer()
         pruneStaleCacheInBackground()
+    }
+
+    private fun initEmbeddedSimpleServer() {
+        try {
+            val utils = PlatformUtilsAndroid(this)
+            shttpsPlatformUtils = utils
+            val config = SHTTPSConfigAndroid(this, SHTTPS_PREFS_NAME, utils)
+            shttpsConfig = config
+
+            val rawPrefs = getSharedPreferences(SHTTPS_PREFS_NAME, Context.MODE_PRIVATE)
+            val appPrefs = ServerPreferences(this)
+            if (!rawPrefs.getBoolean(KEY_SHTTPS_INITIALIZED, false)) {
+                config.port = 5000
+                config.allowEditing = true
+                config.renderFolders = true
+                config.redirectToIndex = false
+                config.webDavSupport = true
+                config.isDatabaseEnabled = true
+                config.isAllowDatabaseTableDataEditingApi = true
+                val defaultRoot = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()) {
+                    Environment.getExternalStorageDirectory().absolutePath
+                } else {
+                    filesDir.absolutePath
+                }
+                config.setRootDir(defaultRoot)
+                config.setAllowedNetworkInterfaces(if (appPrefs.simpleServerAllowLan) null else arrayOf("lo"))
+                rawPrefs.edit().putBoolean(KEY_SHTTPS_INITIALIZED, true).apply()
+            } else if (config.rootDir == null) {
+                config.setRootDir(filesDir.absolutePath)
+            }
+
+            val databaseFabric = DatabaseFabricAndroid(this, utils)
+            SHTTPSApp.init(config, utils, databaseFabric)
+
+            SimpleServerStateBus.updateState {
+                it.copy(
+                    port = config.port,
+                    allowLan = appPrefs.simpleServerAllowLan,
+                    rootDirLabel = config.rootDir?.uri ?: filesDir.absolutePath,
+                    allowEditing = config.allowEditing,
+                    authMode = config.authMode.name
+                )
+            }
+        } catch (e: Exception) {
+            ServerStateBus.appendLog("[SimpleServer] Init error: ${e.message}")
+        }
     }
 
     private fun pruneStaleCacheInBackground() {

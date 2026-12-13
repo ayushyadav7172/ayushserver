@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <link rel="manifest" href="/manifest.json">
+  <title>Simple HTTP Server — AyushServer Studio</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ffstudio-theme');
+        var theme = (saved === 'light' || saved === 'dark') ? saved : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .shttps-workspace {
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 64px);
+      min-height: 520px;
+      padding: 14px 18px 18px;
+      gap: 12px;
+    }
+    .shttps-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .shttps-toolbar-left,
+    .shttps-toolbar-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .shttps-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .shttps-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #f59e0b;
+      display: inline-block;
+    }
+    .shttps-dot.online { background: #22c55e; }
+    .shttps-dot.offline { background: #ef4444; }
+    .shttps-frame-wrap {
+      flex: 1;
+      min-height: 420px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .shttps-frame {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: none;
+      background: #fff;
+    }
+    .shttps-frame.ready {
+      display: block;
+    }
+    .shttps-empty {
+      max-width: 480px;
+      padding: 28px 24px;
+      text-align: center;
+    }
+    .shttps-empty h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+    }
+    .shttps-empty p {
+      margin: 0 0 16px;
+      color: var(--text-muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    @media (max-width: 720px) {
+      .shttps-workspace { padding: 10px; height: calc(100vh - 58px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <header class="topbar">
+      <a class="brand brand-link" href="/" title="Back to studio selector">
+        <span class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+            <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+            <line x1="6" y1="6" x2="6.01" y2="6"></line>
+            <line x1="6" y1="18" x2="6.01" y2="18"></line>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>Simple Server</strong>
+          <small>Java SHTTPS</small>
+        </span>
+      </a>
+
+      <nav class="stepper pdf-tool-nav" id="simpleToolNav" aria-label="Studio navigation">
+        <a class="nav-item" href="/media"><span class="step-label">Media Studio</span></a>
+        <a class="nav-item" href="/image"><span class="step-label">Image Studio</span></a>
+        <a class="nav-item" href="/pdf"><span class="step-label">PDF Studio</span></a>
+        <a class="nav-item active" href="/simple-server"><span class="step-label">Simple Server</span></a>
+      </nav>
+
+      <div class="topbar-actions">
+        <a class="btn btn-secondary btn-sm nav-link-home" href="/" title="Back to home">
+          <span class="btn-text-desktop">Home</span>
+        </a>
+        <a class="btn btn-ghost btn-sm nav-link-dash" href="/dashboard" title="Open Dashboard">
+          <span class="btn-text-desktop">Dashboard</span>
+        </a>
+        <button id="themeToggle" class="icon-btn" type="button" title="Toggle light / dark theme" aria-label="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <button id="btnMobileMenu" class="icon-btn nav-toggle" type="button" aria-label="Toggle navigation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="shttps-workspace">
+      <div class="shttps-toolbar">
+        <div class="shttps-toolbar-left">
+          <span class="shttps-status-pill">
+            <span id="shttpsDot" class="shttps-dot"></span>
+            <span id="shttpsStatusText">Checking Simple HTTP Server...</span>
+          </span>
+          <span id="shttpsMetaText" style="font-size:12px; color:var(--text-muted); font-family:monospace;">Port 5000</span>
+        </div>
+        <div class="shttps-toolbar-right">
+          <button id="btnStartSimple" class="btn btn-primary btn-sm" type="button" style="display:none;">Start Server</button>
+          <button id="btnStopSimple" class="btn btn-secondary btn-sm" type="button" style="display:none;">Stop</button>
+          <button id="btnReloadSimple" class="btn btn-ghost btn-sm" type="button">Reload</button>
+          <a id="linkOpenExternalSimple" class="btn btn-secondary btn-sm" href="http://127.0.0.1:5000/" target="_blank" rel="noopener noreferrer">Open Fullscreen</a>
+        </div>
+      </div>
+
+      <div class="shttps-frame-wrap">
+        <iframe id="simpleServerFrame" class="shttps-frame" title="Simple HTTP Server Web UI"></iframe>
+        <div id="simpleServerEmpty" class="shttps-empty">
+          <h2 id="shttpsEmptyTitle">Simple HTTP Server (SHTTPS)</h2>
+          <p id="shttpsEmptyDesc">
+            Embedded Java HTTP server (File Browser, Upload/Download, ZIP, Text Editor, SQLite DB Browser, WebDAV).
+            Start it below or from <strong>More Apps → Simple HTTP Server</strong> inside the Android app.
+          </p>
+          <button id="btnStartSimpleHero" class="btn btn-primary" type="button" style="display:none;">Start Simple HTTP Server</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/auth.js?v=7"></script>
+  <script src="/simple-server.js?v=1"></script>
+</body>
+</html>

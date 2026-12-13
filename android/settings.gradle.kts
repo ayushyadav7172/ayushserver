@@ -18,3 +18,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "AyushServerAndroid"
 include(":app")
+include(":shttps-server-lib")
+include(":shttps-common")
+include(":shttps-android-common")

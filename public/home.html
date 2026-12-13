@@ -203,7 +203,7 @@
             </div>
           </a>
 
-          <a id="simpleServerCard" class="studio-card studio-simpleserver" href="http://localhost:5000" target="_blank" rel="noopener noreferrer" style="border-color: rgba(245, 158, 11, 0.25);">
+          <a id="simpleServerCard" class="studio-card studio-simpleserver" href="/simple-server" style="border-color: rgba(245, 158, 11, 0.25);">
             <span class="studio-glow" aria-hidden="true"></span>
             <div class="studio-card-top">
               <span class="studio-icon" style="color: #f59e0b; background: rgba(245, 158, 11, 0.1);">
@@ -396,19 +396,20 @@
         }
       }
 
-      // 1. Fixed Simple HTTP Server (:5000) Card
+      // 1. Embedded Simple HTTP Server (opens /simple-server inside the app workspace)
       var serverCard = document.getElementById('simpleServerCard');
       var statusBadge = document.getElementById('simpleServerStatus');
       var ctaText = document.getElementById('simpleServerCtaText');
       if (serverCard) {
-        var applySimpleTarget = function (target) {
-          serverCard.href = target.url;
-          if (ctaText) ctaText.textContent = target.label;
-        };
-        var initialSimpleTarget = resolvePortTarget(5000, 'app', null);
-        applySimpleTarget(initialSimpleTarget);
-        probePortStatus('/api/simpleserver-status', initialSimpleTarget.url, statusBadge, 5000, function (data) {
-          applySimpleTarget(resolvePortTarget(5000, data.subdomain || 'app', data.publicUrl));
+        serverCard.href = '/simple-server';
+        if (ctaText) ctaText.textContent = 'Open Simple Server';
+        probePortStatus('/api/simpleserver-status', '/simple-server', statusBadge, 5000, function (data) {
+          var p = Number(data.port) || 5000;
+          if (statusBadge && data.online) {
+            statusBadge.textContent = 'Port ' + p + ' • Running';
+          } else if (statusBadge) {
+            statusBadge.textContent = 'Port ' + p + ' • ' + (data.embedded ? 'Ready (Stopped)' : 'Offline');
+          }
         });
       }
 

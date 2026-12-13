@@ -194,6 +194,31 @@ class AndroidBridgeServer(
                         val filename = bodyJson.optString("filename", "")
                         writeJson(output, 200, exportSafFile(localPath, targetSafDir, filename))
                     }
+                    method == "GET" && path == "/bridge/simpleserver/status" -> {
+                        val st = SimpleServerStateBus.state.value
+                        val cfg = AyushServerApp.getShttpsConfig(context)
+                        writeJson(
+                            output,
+                            200,
+                            JSONObject()
+                                .put("running", st.status == ServerStatus.RUNNING)
+                                .put("status", st.status.name.lowercase())
+                                .put("port", cfg.port)
+                                .put("allowLan", ServerPreferences(context).simpleServerAllowLan)
+                                .put("rootDir", cfg.rootDir?.uri ?: "")
+                                .put("allowEditing", cfg.allowEditing)
+                                .put("authMode", cfg.authMode.name)
+                        )
+                    }
+                    method == "POST" && path == "/bridge/simpleserver/start" -> {
+                        SimpleServerService.startServer(context)
+                        val cfg = AyushServerApp.getShttpsConfig(context)
+                        writeJson(output, 200, JSONObject().put("success", true).put("port", cfg.port))
+                    }
+                    method == "POST" && path == "/bridge/simpleserver/stop" -> {
+                        SimpleServerService.stopServer(context)
+                        writeJson(output, 200, JSONObject().put("success", true))
+                    }
                     else -> {
                         writeJson(output, 404, JSONObject().put("error", "Unknown bridge route"))
                     }

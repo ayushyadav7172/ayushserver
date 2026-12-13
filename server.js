@@ -57,7 +57,10 @@ const {
   isAndroidAppMode,
   browseSafDirectory,
   stageSafFile,
-  exportFileToSaf
+  exportFileToSaf,
+  getAndroidSimpleServerStatus,
+  startAndroidSimpleServer,
+  stopAndroidSimpleServer
 } = require('./utils/androidBridge');
 
 const app = express();
@@ -559,6 +562,10 @@ app.get(['/pdf', '/pdf/', '/pdf.html'], (req, res) => {
 
 app.get(['/image', '/image/', '/image.html'], (req, res) => {
   sendNoCacheHtml(res, 'image.html');
+});
+
+app.get(['/simple-server', '/simple-server/', '/simple-server.html'], (req, res) => {
+  sendNoCacheHtml(res, 'simple-server.html');
 });
 
 app.get('/index.html', (req, res) => {
@@ -5745,16 +5752,62 @@ function checkLocalPortOpen(port, timeoutMs = 1000) {
 }
 
 app.get('/api/simpleserver-status', async (req, res) => {
-  const port = 5000;
-  const online = await checkLocalPortOpen(port, 1000);
+  let port = 5000;
+  let androidEmbedded = false;
+  let bridgeInfo = null;
+  if (isAndroidAppMode()) {
+    try {
+      bridgeInfo = await getAndroidSimpleServerStatus();
+      if (bridgeInfo && Number.isInteger(bridgeInfo.port) && bridgeInfo.port > 0) {
+        port = bridgeInfo.port;
+      }
+      androidEmbedded = true;
+    } catch (_) {}
+  }
+  const online = Boolean(bridgeInfo?.running) || await checkLocalPortOpen(port, 1000);
   const subdomain = String(process.env.SIMPLE_SERVER_SUBDOMAIN || 'app').trim() || 'app';
   const publicUrl = process.env.SIMPLE_SERVER_URL ? String(process.env.SIMPLE_SERVER_URL).trim() : null;
   res.json({
     online,
     port,
     subdomain,
-    publicUrl
+    publicUrl,
+    embedded: androidEmbedded,
+    allowLan: bridgeInfo ? Boolean(bridgeInfo.allowLan) : null,
+    rootDir: bridgeInfo?.rootDir || null,
+    allowEditing: bridgeInfo ? Boolean(bridgeInfo.allowEditing) : null,
+    authMode: bridgeInfo?.authMode || null
   });
+});
+
+app.post('/api/simpleserver/start', requireAdminAccess(), async (req, res) => {
+  if (!isAndroidAppMode()) {
+    return res.status(503).json({
+      success: false,
+      error: 'Embedded Simple HTTP Server is available inside AyushServer Studio Android App.'
+    });
+  }
+  try {
+    const result = await startAndroidSimpleServer();
+    res.json({ success: true, ...(result || {}) });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/simpleserver/stop', requireAdminAccess(), async (req, res) => {
+  if (!isAndroidAppMode()) {
+    return res.status(503).json({
+      success: false,
+      error: 'Embedded Simple HTTP Server is available inside AyushServer Studio Android App.'
+    });
+  }
+  try {
+    const result = await stopAndroidSimpleServer();
+    res.json({ success: true, ...(result || {}) });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
 });
 
 app.get('/api/port-status/:port', requireAdminAccess(), async (req, res) => {

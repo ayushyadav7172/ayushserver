@@ -61,6 +61,14 @@
             android:name=".UpdateManagerActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".MoreAppsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".SimpleServerActivity"
+            android:exported="false" />
+
         <service
             android:name=".NodeForegroundService"
             android:enabled="true"
@@ -69,6 +77,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local Node.js media, PDF, and image processing server" />
+        </service>
+
+        <service
+            android:name=".SimpleServerService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Embedded Java Simple HTTP Server (SHTTPS) for local file sharing and web hosting" />
         </service>
 
         <receiver

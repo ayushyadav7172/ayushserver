@@ -108,6 +108,11 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
     const mediaHtml = await (await fetch(`${baseUrl}/media`, { headers: { Cookie: adminCookie, Connection: 'close' } })).text();
     assert.ok(mediaHtml.includes('id="btnQuickPresetWhatsapp"'));
     assert.ok(mediaHtml.includes('id="btnQuickPresetMp3"'));
+    assert.ok(mediaHtml.includes('/simple-server'));
+
+    const simpleHtml = await (await fetch(`${baseUrl}/simple-server`, { headers: { Cookie: adminCookie, Connection: 'close' } })).text();
+    assert.ok(simpleHtml.includes('id="simpleServerFrame"'));
+    assert.ok(simpleHtml.includes('/simple-server.js'));
   });
 
   test('login brute-force rate limit locks out after 5 failed attempts and resets on clear', async () => {

@@ -113,6 +113,21 @@ async function exportFileToSaf(localPath, targetSafDir, filename = null) {
   return bridgeRequest('POST', '/bridge/saf/export', { localPath, targetSafDir, filename }, 120000);
 }
 
+async function getAndroidSimpleServerStatus() {
+  if (!getBridgeConfig()) return null;
+  return bridgeRequest('GET', '/bridge/simpleserver/status', null, 2500);
+}
+
+async function startAndroidSimpleServer() {
+  if (!getBridgeConfig()) return null;
+  return bridgeRequest('POST', '/bridge/simpleserver/start', {}, 5000);
+}
+
+async function stopAndroidSimpleServer() {
+  if (!getBridgeConfig()) return null;
+  return bridgeRequest('POST', '/bridge/simpleserver/stop', {}, 5000);
+}
+
 module.exports = {
   isAndroidAppMode,
   getBridgeConfig,
@@ -122,5 +137,8 @@ module.exports = {
   getSafRoots,
   browseSafDirectory,
   stageSafFile,
-  exportFileToSaf
+  exportFileToSaf,
+  getAndroidSimpleServerStatus,
+  startAndroidSimpleServer,
+  stopAndroidSimpleServer
 };

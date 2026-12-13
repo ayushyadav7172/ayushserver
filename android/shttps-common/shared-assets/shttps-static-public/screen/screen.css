@@ -1,0 +1,366 @@
+.header {
+    display: flex;
+    align-items: center;
+    padding: 15px 15px 0 15px;
+}
+
+.header #path {
+    flex: 1;
+    font-size: 1.5em;
+    font-weight: 600;
+    color: #e0e0e0;
+    margin-left: 10px;
+}
+
+.menu-button {
+    background: none;
+    border: none;
+    color: white;
+    font-size: 1.5em;
+    padding: 5px 10px;
+    cursor: pointer;
+    margin-right: 5px;
+    user-select: none;
+}
+
+.menu-button:hover {
+    color: #306477;
+}
+
+.connection-state {
+    font-size: 0.9em;
+    color: #b0b0b0;
+    white-space: nowrap;
+    padding-left: 10px;
+}
+
+.connection-state::before {
+    content: "\25CF";
+    color: #b0b0b0;
+    margin-right: 6px;
+}
+
+.connection-state.state-live::before {
+    color: #6fbf73;
+}
+
+.connection-state.state-error::before {
+    color: #d47474;
+}
+
+#screen-container {
+    position: relative;
+    margin: 15px;
+    background: #000000;
+    border: 1px solid #3a3a3a;
+    border-radius: 8px;
+    overflow: hidden;
+    /* leave room for the header and the toolbar so the picture never pushes them off screen */
+    height: calc(100vh - 180px);
+    min-height: 200px;
+}
+
+#screen-container:fullscreen {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 0;
+}
+
+#screen-video.hidden,
+#screen-canvas.hidden {
+    display: none;
+}
+
+#screen-video,
+#screen-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* the device screen keeps its aspect ratio inside whatever shape the browser window has */
+    object-fit: contain;
+    background: #000000;
+}
+
+.screen-input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    /* the browser must not scroll, zoom or select while a finger is driving the device */
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: crosshair;
+}
+
+.screen-input.hidden {
+    display: none;
+}
+
+/* gdigrab draws the remote cursor into the picture itself, so a local one on top of it gives two
+   pointers chasing each other across the screen. A touch screen has no cursor of its own to draw,
+   which is why the crosshair above stays for that case. */
+.screen-input.mouse-mode {
+    cursor: none;
+}
+
+/* The remote pointer when it is not in the picture: placed by screen-cursor.js, which also gives
+   the input layer above a cursor of its own in that case, overriding the rule above. Never in the
+   way of the pointer events the layer underneath is there to catch. */
+.remote-cursor {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+}
+
+.remote-cursor.hidden {
+    display: none;
+}
+
+/* the one thing on the video itself: a phone has no other obvious way to reach #control-text,
+   so this floats over the picture rather than waiting to be found in the toolbar below it */
+.screen-keyboard-toggle {
+    position: absolute;
+    bottom: 16px;
+    right: 16px;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(45, 45, 45, 0.85);
+    color: #e0e0e0;
+    border: 1px solid #3a3a3a;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.screen-keyboard-toggle:active {
+    background: rgba(48, 100, 119, 0.85);
+    border-color: #3a6b7f;
+}
+
+.screen-keyboard-toggle.hidden {
+    display: none;
+}
+
+.control-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.control-buttons.hidden {
+    display: none;
+}
+
+.desktop-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.desktop-controls.hidden {
+    display: none;
+}
+
+/* unmistakable, because while it is on this page stops responding to its own shortcuts - and
+   with no banner over the picture, this is the only thing saying so */
+#keyboard-capture.active {
+    background: #b34a4a;
+    border-color: #b34a4a;
+    color: #ffffff;
+}
+
+/* directly behind .screen-keyboard-toggle, same spot and size - never seen or tapped itself
+   (the button sits on top and owns every tap; this only takes focus() to raise the on-screen
+   keyboard), but real enough in the layout - not display:none, a non-zero size - for a mobile
+   browser to treat a focus() call on it as genuine */
+.control-text {
+    position: absolute;
+    bottom: 16px;
+    right: 16px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
+    color: transparent;
+    caret-color: transparent;
+    opacity: 0.01;
+    pointer-events: none;
+}
+
+.control-text.hidden {
+    display: none;
+}
+
+.screen-message {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+    gap: 10px;
+    background: rgba(26, 26, 26, 0.92);
+}
+
+.screen-message.hidden {
+    display: none;
+}
+
+.screen-message-title {
+    font-size: 1.2em;
+    font-weight: 600;
+    color: #e0e0e0;
+}
+
+.screen-message-text {
+    font-size: 0.95em;
+    color: #b0b0b0;
+    max-width: 420px;
+}
+
+.screen-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 0 15px 15px 15px;
+}
+
+.screen-button {
+    background: #2d2d2d;
+    color: #e0e0e0;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 0.9em;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+}
+
+.screen-button:hover {
+    background: #306477;
+    border-color: #3a6b7f;
+}
+
+.screen-button:active {
+    background: #264f5e;
+}
+
+.screen-button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.screen-button:disabled:hover {
+    background: #2d2d2d;
+    border-color: #3a3a3a;
+}
+
+/* the recorder shows two of its four controls at most, so the toolbar keeps its height */
+.record-control.hidden {
+    display: none;
+}
+
+/* an icon on its own needs no room for a label next to it */
+.record-discard {
+    padding: 8px 10px;
+    line-height: 0;
+}
+
+.record-discard:hover {
+    background: #7a3a3a;
+    border-color: #8f4545;
+}
+
+.record-time {
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+    color: #e0e0e0;
+    white-space: nowrap;
+}
+
+.record-time.hidden {
+    display: none;
+}
+
+.record-time::before {
+    content: "\25CF";
+    color: #e05c5c;
+    margin-right: 6px;
+    animation: record-blink 1.6s step-end infinite;
+}
+
+@keyframes record-blink {
+    50% {
+        opacity: 0.15;
+    }
+}
+
+.control-hint {
+    font-size: 0.85em;
+    color: #d0a24c;
+    /* let a long hint be cut short rather than wrap the toolbar and push the video off screen */
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.screen-select {
+    background: #2d2d2d;
+    color: #e0e0e0;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 0.9em;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.screen-select.hidden {
+    display: none;
+}
+
+.screen-stats {
+    flex: 1;
+    text-align: right;
+    font-size: 0.85em;
+    color: #808080;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+    #screen-container {
+        margin: 10px;
+        height: calc(100vh - 200px);
+    }
+
+    .screen-toolbar {
+        margin: 0 10px 10px 10px;
+    }
+
+    .screen-stats {
+        flex: 1 0 100%;
+        text-align: left;
+    }
+}

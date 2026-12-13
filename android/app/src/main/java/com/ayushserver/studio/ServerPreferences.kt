@@ -34,6 +34,14 @@ class ServerPreferences(context: Context) {
         get() = prefs.getBoolean("start_on_boot", false)
         set(value) = prefs.edit().putBoolean("start_on_boot", value).apply()
 
+    var simpleServerAllowLan: Boolean
+        get() = prefs.getBoolean("simple_server_allow_lan", false)
+        set(value) = prefs.edit().putBoolean("simple_server_allow_lan", value).apply()
+
+    var simpleServerAutoStart: Boolean
+        get() = prefs.getBoolean("simple_server_auto_start", false)
+        set(value) = prefs.edit().putBoolean("simple_server_auto_start", value).apply()
+
     var githubRepo: String
         get() = prefs.getString("github_repo", "ayushyadav7172/ayushserver") ?: "ayushyadav7172/ayushserver"
         set(value) = prefs.edit().putString("github_repo", value.trim().ifEmpty { "ayushyadav7172/ayushserver" }).apply()

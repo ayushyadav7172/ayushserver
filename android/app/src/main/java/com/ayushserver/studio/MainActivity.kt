@@ -1,31 +1,21 @@
 package com.ayushserver.studio
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.AdapterView
-import android.widget.BaseAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import com.ayushserver.studio.databinding.ActivityMainBinding
-import com.ayushserver.studio.databinding.DialogQrCodeBinding
-import com.ayushserver.studio.databinding.ItemAddressSpinnerDropdownBinding
-import com.ayushserver.studio.databinding.ItemAddressSpinnerSelectedBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,6 +61,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnAppSettings.setOnClickListener {
             startActivity(Intent(this, AppSettingsActivity::class.java))
         }
+        binding.btnMoreApps.setOnClickListener {
+            startActivity(Intent(this, MoreAppsActivity::class.java))
+        }
 
         binding.spinnerAddressSelector.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -85,12 +78,18 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnCopyPrimaryUrl.setOnClickListener {
             val entry = getSelectedAddress()
-            copyUrlToClipboard(entry.url)
+            AddressUiHelper.copyUrlToClipboard(this, entry.url)
         }
 
         binding.btnQrPrimaryUrl.setOnClickListener {
             val addresses = latestAddresses.ifEmpty { NetworkAddressHelper.getAllIpv4Addresses(prefs.port) }
-            showQrDialog(getSelectedAddress(addresses), addresses)
+            AddressUiHelper.showQrDialog(
+                context = this,
+                layoutInflater = layoutInflater,
+                initialEntry = getSelectedAddress(addresses),
+                addresses = addresses,
+                allowLan = prefs.allowNetworkAccess
+            )
         }
 
         binding.btnRefreshIps.setOnClickListener {
@@ -227,7 +226,7 @@ class MainActivity : AppCompatActivity() {
             selectedIp = addresses[selectedIdx].ip
 
             suppressSpinnerCallback = true
-            binding.spinnerAddressSelector.adapter = AddressSpinnerAdapter(addresses, allowLan)
+            binding.spinnerAddressSelector.adapter = AddressSpinnerAdapter(this@MainActivity, layoutInflater, addresses, allowLan)
             binding.spinnerAddressSelector.setSelection(selectedIdx, false)
             suppressSpinnerCallback = false
 
@@ -258,108 +257,6 @@ class MainActivity : AppCompatActivity() {
                 "LAN enabled (0.0.0.0:$port) • ${latestAddresses.size} IPv4 address(es) available"
             else ->
                 "Loopback 127.0.0.1:$port (Cloudflare Tunnel compatible) • ${latestAddresses.size} IPv4 detected"
-        }
-    }
-
-    private fun copyUrlToClipboard(url: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("AyushServer URL", url))
-        Toast.makeText(this, "Copied: $url", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun showQrDialog(initialEntry: ServerAddressEntry, addresses: List<ServerAddressEntry>) {
-        val dialogBinding = DialogQrCodeBinding.inflate(layoutInflater)
-        val allowLan = prefs.allowNetworkAccess
-        var currentEntry = initialEntry
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogBinding.root)
-            .create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        fun renderSelected(entry: ServerAddressEntry) {
-            currentEntry = entry
-            dialogBinding.txtQrUrl.text = entry.url
-            val showLanWarn = !entry.isLoopback && !allowLan
-            dialogBinding.txtQrLanWarning.visibility = if (showLanWarn) View.VISIBLE else View.GONE
-            try {
-                dialogBinding.imgQrCode.setImageBitmap(NetworkAddressHelper.generateQrBitmap(entry.url))
-            } catch (e: Exception) {
-                Toast.makeText(this, "QR generation failed: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        val initialIndex = addresses.indexOfFirst { it.ip == initialEntry.ip }.takeIf { it >= 0 } ?: 0
-        dialogBinding.spinnerQrAddress.adapter = AddressSpinnerAdapter(addresses, allowLan)
-        dialogBinding.spinnerQrAddress.setSelection(initialIndex, false)
-        dialogBinding.spinnerQrAddress.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val chosen = addresses.getOrNull(position) ?: return
-                renderSelected(chosen)
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        renderSelected(addresses[initialIndex])
-
-        dialogBinding.btnQrCopyUrl.setOnClickListener {
-            copyUrlToClipboard(currentEntry.url)
-        }
-        dialogBinding.btnQrClose.setOnClickListener {
-            dialog.dismiss()
-        }
-
-        dialog.show()
-    }
-
-    private inner class AddressSpinnerAdapter(
-        private val items: List<ServerAddressEntry>,
-        private val allowLan: Boolean
-    ) : BaseAdapter() {
-
-        private val inflater = LayoutInflater.from(this@MainActivity)
-
-        override fun getCount(): Int = items.size
-        override fun getItem(position: Int): ServerAddressEntry = items[position]
-        override fun getItemId(position: Int): Long = position.toLong()
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val viewBinding = if (convertView == null) {
-                ItemAddressSpinnerSelectedBinding.inflate(inflater, parent, false)
-            } else {
-                ItemAddressSpinnerSelectedBinding.bind(convertView)
-            }
-            val item = items[position]
-            viewBinding.txtSelectedNetworkType.text = item.networkType
-            viewBinding.txtSelectedUrl.text = item.url
-            val (label, colorRes) = reachabilityLabel(item)
-            viewBinding.txtSelectedReachable.text = label
-            viewBinding.txtSelectedReachable.setTextColor(ContextCompat.getColor(this@MainActivity, colorRes))
-            return viewBinding.root
-        }
-
-        override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val viewBinding = if (convertView == null) {
-                ItemAddressSpinnerDropdownBinding.inflate(inflater, parent, false)
-            } else {
-                ItemAddressSpinnerDropdownBinding.bind(convertView)
-            }
-            val item = items[position]
-            viewBinding.txtDropNetworkType.text = item.networkType
-            viewBinding.txtDropUrl.text = item.url
-            val (label, colorRes) = reachabilityLabel(item)
-            viewBinding.txtDropReachable.text = label
-            viewBinding.txtDropReachable.setTextColor(ContextCompat.getColor(this@MainActivity, colorRes))
-            return viewBinding.root
-        }
-
-        private fun reachabilityLabel(item: ServerAddressEntry): Pair<String, Int> {
-            return when {
-                item.isLoopback -> "Local / Tunnel" to R.color.status_green
-                allowLan -> "LAN Active" to R.color.status_green
-                else -> "LAN OFF" to R.color.status_amber
-            }
         }
     }
 }

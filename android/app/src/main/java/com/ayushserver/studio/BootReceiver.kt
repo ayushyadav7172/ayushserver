@@ -12,6 +12,10 @@ class BootReceiver : BroadcastReceiver() {
                 ServerStateBus.appendLog("[BootReceiver] Starting AyushServer after device boot...")
                 NodeForegroundService.startServer(context)
             }
+            if (prefs.simpleServerAutoStart) {
+                ServerStateBus.appendLog("[BootReceiver] Starting Simple HTTP Server after device boot...")
+                SimpleServerService.startServer(context)
+            }
         }
     }
 }
