@@ -223,6 +223,30 @@
       background: rgba(255, 255, 255, 0.1);
       border-color: rgba(255, 255, 255, 0.2);
     }
+    .force-logout-box {
+      display: none;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+    .force-logout-box.show {
+      display: block;
+    }
+    .force-logout-desc {
+      margin: 0 0 10px 0;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #fca5a5;
+    }
+    .btn-force-logout-auth {
+      background: #dc2626;
+      color: #fff;
+    }
+    .btn-force-logout-auth:hover {
+      background: #b91c1c;
+    }
     .auth-divider {
       display: flex;
       align-items: center;
@@ -358,6 +382,15 @@
           </button>
         </form>
 
+        <div id="forceLogoutBox" class="force-logout-box">
+          <p id="forceLogoutDesc" class="force-logout-desc">
+            Active admin session limit reached. Log out other device(s) to sign in here.
+          </p>
+          <button type="button" id="btnForceLogoutAndLogin" class="btn-block btn-force-logout-auth">
+            <span>Logout Other Devices &amp; Sign In Here</span>
+          </button>
+        </div>
+
         <div class="auth-divider"><span>or</span></div>
 
         <button type="button" id="btnGuestFromLogin" class="btn-block btn-guest-auth">
@@ -380,6 +413,6 @@
     </div>
   </div>
 
-  <script src="/login.js?v=5"></script>
+  <script src="/login.js?v=6"></script>
 </body>
 </html>

@@ -3921,7 +3921,7 @@ app.post('/api/auth/register-admin', (req, res) => {
       });
     }
 
-    const { username, password } = req.body || {};
+    const { username, password, forceLogoutOthers } = req.body || {};
     if (!username || typeof username !== 'string' || username.trim().length < 3) {
       return res.status(400).json({
         success: false,
@@ -3980,7 +3980,7 @@ app.post('/api/auth/login', (req, res) => {
       });
     }
 
-    const { username, password } = req.body || {};
+    const { username, password, forceLogoutOthers } = req.body || {};
     if (!username || !password || typeof username !== 'string' || typeof password !== 'string') {
       return res.status(400).json({
         success: false,
@@ -4024,6 +4024,7 @@ app.post('/api/auth/login', (req, res) => {
 
     resetLoginRateLimit(req);
 
+    let forceRevokedCount = 0;
     if (user.role === 'admin') {
       // Replace caller's own existing admin session token so re-logging in on same browser doesn't double-count
       if (req.authSession && req.authSession.role === 'admin' && req.authSession.token) {
@@ -4033,12 +4034,19 @@ app.post('/api/auth/login', (req, res) => {
       if (!adminLimitCfg.isUnlimited && adminLimitCfg.maxAdminSessions > 0) {
         const activeCount = databaseManager.getActiveAdminSessionCount();
         if (activeCount >= adminLimitCfg.maxAdminSessions) {
-          return res.status(429).json({
-            success: false,
-            error: `Maximum concurrent admin logins reached (${activeCount}/${adminLimitCfg.maxAdminSessions}). Log out another device or use Force Logout Admins in Dashboard.`,
-            activeAdminSessions: activeCount,
-            maxAdminSessions: adminLimitCfg.maxAdminSessions
-          });
+          if (forceLogoutOthers === true) {
+            const revoked = databaseManager.revokeAllAdminSessions();
+            forceRevokedCount = revoked.count || 0;
+          } else {
+            return res.status(429).json({
+              success: false,
+              code: 'MAX_ADMIN_SESSIONS_REACHED',
+              canForceLogoutOthers: true,
+              error: `Maximum concurrent admin logins reached (${activeCount}/${adminLimitCfg.maxAdminSessions}). Log out another device or use Logout Other Devices below.`,
+              activeAdminSessions: activeCount,
+              maxAdminSessions: adminLimitCfg.maxAdminSessions
+            });
+          }
         }
       }
     }
@@ -4056,7 +4064,8 @@ app.post('/api/auth/login', (req, res) => {
 
     res.json({
       success: true,
-      message: 'Login successful.',
+      message: forceLogoutOthers === true ? 'Other admin sessions logged out. Login successful.' : 'Login successful.',
+      forceRevokedCount,
       token: session.token,
       user: { id: user.id, username: user.username, role: user.role },
       expiresAt: session.expires_at

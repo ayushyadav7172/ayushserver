@@ -19,6 +19,9 @@
 
   const btnGuestFromReg = document.getElementById('btnGuestFromReg');
   const btnGuestFromLogin = document.getElementById('btnGuestFromLogin');
+  const forceLogoutBox = document.getElementById('forceLogoutBox');
+  const forceLogoutDesc = document.getElementById('forceLogoutDesc');
+  const btnForceLogoutAndLogin = document.getElementById('btnForceLogoutAndLogin');
 
   function showAlert(message, type = 'error') {
     if (!authAlert) return;
@@ -31,6 +34,22 @@
     if (!authAlert) return;
     authAlert.className = 'auth-alert';
     authAlert.textContent = '';
+  }
+
+  function showForceLogoutOption(activeCount, maxCount) {
+    if (!forceLogoutBox) return;
+    if (forceLogoutDesc) {
+      const countText = Number.isFinite(activeCount) && Number.isFinite(maxCount)
+        ? ` (${activeCount}/${maxCount} active)`
+        : '';
+      forceLogoutDesc.textContent = `Maximum concurrent admin logins reached${countText}. Log out the other active device(s) and sign in on this device?`;
+    }
+    forceLogoutBox.classList.add('show');
+  }
+
+  function hideForceLogoutOption() {
+    if (!forceLogoutBox) return;
+    forceLogoutBox.classList.remove('show');
   }
 
   function getRedirectUrl() {
@@ -170,50 +189,88 @@
     });
   }
 
+  async function submitAdminLogin(username, password, forceLogoutOthers = false) {
+    hideAlert();
+    if (!forceLogoutOthers) {
+      hideForceLogoutOption();
+    }
+
+    if (!username || !password) {
+      showAlert('Please enter both username and password.', 'error');
+      return;
+    }
+
+    btnLoginSubmit.disabled = true;
+    if (btnForceLogoutAndLogin) btnForceLogoutAndLogin.disabled = true;
+    btnLoginSubmit.innerHTML = forceLogoutOthers
+      ? '<span class="spinner-sm"></span> Logging out other devices…'
+      : '<span class="spinner-sm"></span> Signing in…';
+    if (forceLogoutOthers && btnForceLogoutAndLogin) {
+      btnForceLogoutAndLogin.innerHTML = '<span class="spinner-sm"></span> Logging out others &amp; signing in…';
+    }
+
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ username, password, forceLogoutOthers })
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.success) {
+        if (res.status === 429 && (data.code === 'MAX_ADMIN_SESSIONS_REACHED' || data.canForceLogoutOthers)) {
+          showForceLogoutOption(data.activeAdminSessions, data.maxAdminSessions);
+          showAlert(data.error || 'Maximum concurrent admin logins reached.', 'warning');
+          btnLoginSubmit.disabled = false;
+          btnLoginSubmit.innerHTML = '<span>Sign In as Admin</span>';
+          if (btnForceLogoutAndLogin) {
+            btnForceLogoutAndLogin.disabled = false;
+            btnForceLogoutAndLogin.innerHTML = '<span>Logout Other Devices &amp; Sign In Here</span>';
+          }
+          return;
+        }
+        throw new Error(data.error || 'Invalid credentials.');
+      }
+
+      hideForceLogoutOption();
+      if (data.token) {
+        try { localStorage.setItem('ayush_session_token', data.token); } catch (e) {}
+      }
+      showAlert(data.message || 'Login successful! Redirecting…', 'success');
+      setTimeout(() => {
+        window.location.replace(getRedirectUrl());
+      }, 400);
+    } catch (err) {
+      hideForceLogoutOption();
+      showAlert(err.message, 'error');
+      btnLoginSubmit.disabled = false;
+      btnLoginSubmit.innerHTML = '<span>Sign In as Admin</span>';
+      if (btnForceLogoutAndLogin) {
+        btnForceLogoutAndLogin.disabled = false;
+        btnForceLogoutAndLogin.innerHTML = '<span>Logout Other Devices &amp; Sign In Here</span>';
+      }
+    }
+  }
+
   // Handle Admin Login
   if (loginForm) {
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      hideAlert();
-
-      const username = loginUsername.value.trim();
-      const password = loginPassword.value;
-
-      if (!username || !password) {
-        showAlert('Please enter both username and password.', 'error');
-        return;
-      }
-
-      btnLoginSubmit.disabled = true;
-      btnLoginSubmit.innerHTML = '<span class="spinner-sm"></span> Signing in…';
-
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({ username, password })
-        });
-        const data = await res.json().catch(() => ({}));
-
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || 'Invalid credentials.');
-        }
-
-        if (data.token) {
-          try { localStorage.setItem('ayush_session_token', data.token); } catch (e) {}
-        }
-        showAlert('Login successful! Redirecting…', 'success');
-        setTimeout(() => {
-          window.location.replace(getRedirectUrl());
-        }, 400);
-      } catch (err) {
-        showAlert(err.message, 'error');
-        btnLoginSubmit.disabled = false;
-        btnLoginSubmit.innerHTML = '<span>Sign In as Admin</span>';
-      }
+      await submitAdminLogin(loginUsername.value.trim(), loginPassword.value, false);
     });
   }
+
+  if (btnForceLogoutAndLogin) {
+    btnForceLogoutAndLogin.addEventListener('click', async () => {
+      await submitAdminLogin(loginUsername.value.trim(), loginPassword.value, true);
+    });
+  }
+
+  [loginUsername, loginPassword].forEach((inputEl) => {
+    if (!inputEl) return;
+    inputEl.addEventListener('input', () => hideForceLogoutOption());
+  });
 
   // Handle Continue as Guest
   async function handleGuestLogin(btn) {

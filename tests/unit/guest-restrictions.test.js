@@ -536,6 +536,19 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
       // 3rd separate device blocked (429) while 2/2 active
       const r5 = await loginAdmin();
       assert.equal(r5.status, 429);
+      const r5Data = await r5.json();
+      assert.equal(r5Data.code, 'MAX_ADMIN_SESSIONS_REACHED');
+      assert.equal(r5Data.canForceLogoutOthers, true);
+
+      // Force logout with WRONG password must fail (401) and keep active admin sessions intact
+      const wrongForceRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Connection': 'close' },
+        body: JSON.stringify({ username: tempUsername, password: 'WrongPassword!', forceLogoutOthers: true })
+      });
+      assert.equal(wrongForceRes.status, 401);
+      assert.ok(databaseManager.getAuthSession(d1.token));
+      assert.ok(databaseManager.getAuthSession(d4.token));
 
       // Same browser re-login with existing active token replaces its own slot smoothly (still 2/2)
       const rSameBrowser = await loginAdmin({ 'X-Auth-Token': d4.token });
@@ -544,6 +557,23 @@ describe('Dynamic Guest Restrictions & Dashboard Quota Controls', () => {
       assert.equal(databaseManager.getAuthSession(d4.token), null);
       assert.ok(databaseManager.getAuthSession(d4Replaced.token));
       assert.ok(databaseManager.getAuthSession(d1.token));
+
+      // Login on a brand-new device with valid credentials + forceLogoutOthers: true logs out other admins and signs in!
+      const forceLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Connection': 'close' },
+        body: JSON.stringify({ username: tempUsername, password: tempPassword, forceLogoutOthers: true })
+      });
+      assert.equal(forceLoginRes.status, 200);
+      const forceLoginData = await forceLoginRes.json();
+      assert.equal(forceLoginData.success, true);
+      assert.ok(forceLoginData.forceRevokedCount >= 2);
+      assert.equal(databaseManager.getAuthSession(d1.token), null);
+      assert.equal(databaseManager.getAuthSession(d4Replaced.token), null);
+      assert.ok(databaseManager.getAuthSession(forceLoginData.token));
+
+      // Update d1 reference to the active token for cleanup test below
+      d1.token = forceLoginData.token;
 
       // Force logout ALL admins -> revokes d1 and d4Replaced
       const logoutAllRes = await fetch(`${baseUrl}/api/analytics/force-logout-admins`, {
