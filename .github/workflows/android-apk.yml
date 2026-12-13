@@ -27,6 +27,9 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
@@ -47,7 +50,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testUltraliteDebugUnitTest assembleUltraliteDebug assembleUltraliteRelease
+          ./gradlew --no-daemon --max-workers=2 testUltraliteDebugUnitTest assembleUltraliteDebug assembleUltraliteRelease
 
       - name: Generate SHA-256 Checksums
         run: |
