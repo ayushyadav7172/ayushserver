@@ -4,8 +4,8 @@ info:
   version: 2.0.0
   description: >
     Production-grade local media processing, document manipulation, image studio,
-    queue management, server health monitoring, and analytics API designed for Android Termux
-    and local Wi-Fi / LAN environments. Authentication-free, zero-friction LAN access.
+    queue management, server health monitoring, and analytics API designed for Android Termux,
+    standalone Android Studio app, and local Wi-Fi / LAN environments with role-based Admin/Guest authentication.
 servers:
   - url: http://localhost:3000
     description: Termux Localhost
