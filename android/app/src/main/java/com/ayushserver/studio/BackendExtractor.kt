@@ -46,7 +46,7 @@ object BackendExtractor {
     }
 
     fun isRuntimeReady(context: Context): Boolean {
-        return isNodeInstalled(context) && isServerInstalled(context)
+        return isNodeInstalled(context) && (isServerInstalled(context) || hasBundledArchive(context))
     }
 
     fun hasAllFilesAccess(context: Context): Boolean {
@@ -167,6 +167,7 @@ object BackendExtractor {
 
         val apkUpgraded = prefs.lastExtractedVersionCode > 0 && BuildConfig.VERSION_CODE > prefs.lastExtractedVersionCode
         val hasBundleOverride = customStamp.exists() && prefs.backendVersionOverride.isNotBlank()
+        val hasProjectSync = projectSyncStamp.exists()
         val hasBundled = hasBundledArchive(context)
         val serverReady = isServerInstalled(context)
 
@@ -186,7 +187,7 @@ object BackendExtractor {
                     prefs.projectCommitSha = fallbackSha
                 }
             }
-        } else if (!serverReady || (!hasBundleOverride && (installedSha != bundleSha || apkUpgraded))) {
+        } else if (!serverReady || (!hasBundleOverride && !hasProjectSync && (installedSha != bundleSha || apkUpgraded))) {
             ServerStateBus.appendLog("[Extractor] Extracting AyushServer backend v$assetVersion...")
             extractTarGzAsset(context, BUNDLE_ASSET, serverDir)
             stampFile.writeText(bundleSha)

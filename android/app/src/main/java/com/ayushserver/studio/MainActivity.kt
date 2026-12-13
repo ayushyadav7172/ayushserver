@@ -66,9 +66,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnLogs.setOnClickListener {
             startActivity(Intent(this, LogsActivity::class.java))
         }
-        binding.btnSettings.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
         binding.btnAppSettings.setOnClickListener {
             startActivity(Intent(this, AppSettingsActivity::class.java))
         }

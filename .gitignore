@@ -24,3 +24,4 @@ android/local.properties
 android/keystore.properties
 android/*.jks
 android/dist/
+android/app/src/ultralite/assets/ayushserver_bundle.tgz

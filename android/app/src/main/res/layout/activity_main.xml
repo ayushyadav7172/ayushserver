@@ -227,22 +227,14 @@
                 android:text="Server Logs" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSettings"
+                android:id="@+id/btnAppSettings"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:text="Network Setup" />
+                android:text="Settings" />
         </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAppSettings"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Settings" />
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"

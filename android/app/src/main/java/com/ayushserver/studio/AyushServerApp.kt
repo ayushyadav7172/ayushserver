@@ -14,6 +14,7 @@ class AyushServerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ServerPreferences(this).applySavedTheme()
         createNotificationChannel()
         pruneStaleCacheInBackground()
     }

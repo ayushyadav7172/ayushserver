@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_primary">#000000</color>
-    <color name="bg_card">#060606</color>
-    <color name="bg_elevated">#0D0D0D</color>
-    <color name="stroke_subtle">#222222</color>
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#9E9E9E</color>
-    <color name="accent_blue">#38BDF8</color>
-    <color name="status_green">#22C55E</color>
-    <color name="status_amber">#F59E0B</color>
-    <color name="status_red">#EF4444</color>
+    <color name="bg_primary">#FFFFFF</color>
+    <color name="bg_card">#F8FAFC</color>
+    <color name="bg_elevated">#EFF6FF</color>
+    <color name="stroke_subtle">#CBD5E1</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#475569</color>
+    <color name="accent_blue">#0284C7</color>
+    <color name="status_green">#16A34A</color>
+    <color name="status_amber">#D97706</color>
+    <color name="status_red">#DC2626</color>
 </resources>

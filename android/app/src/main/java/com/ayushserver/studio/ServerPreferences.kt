@@ -2,6 +2,7 @@ package com.ayushserver.studio
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.appcompat.app.AppCompatDelegate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -48,6 +49,19 @@ class ServerPreferences(context: Context) {
     var lastExtractedVersionCode: Int
         get() = prefs.getInt("last_extracted_version_code", 0)
         set(value) = prefs.edit().putInt("last_extracted_version_code", value).apply()
+
+    var themeMode: String
+        get() = prefs.getString("app_theme_mode", "black") ?: "black"
+        set(value) = prefs.edit().putString("app_theme_mode", if (value == "light") "light" else "black").apply()
+
+    fun applySavedTheme() {
+        val mode = if (themeMode == "light") {
+            AppCompatDelegate.MODE_NIGHT_NO
+        } else {
+            AppCompatDelegate.MODE_NIGHT_YES
+        }
+        AppCompatDelegate.setDefaultNightMode(mode)
+    }
 
     fun getBindHost(): String = if (allowNetworkAccess) "0.0.0.0" else "127.0.0.1"
 

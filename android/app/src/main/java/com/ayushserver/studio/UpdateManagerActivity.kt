@@ -125,21 +125,27 @@ class UpdateManagerActivity : AppCompatActivity() {
     private fun refreshSetupCard() {
         val hasNode = BackendExtractor.isNodeInstalled(this)
         val hasServer = BackendExtractor.isServerInstalled(this)
+        val hasBundled = BackendExtractor.hasBundledArchive(this)
         val missingOptional = listOf("ffmpeg", "qpdf", "ghostscript", "poppler")
             .filter { !TermuxAptUpdater.isToolInstalled(this, it) }
 
-        val showCard = BuildConfig.IS_ULTRA_LITE || !hasNode || !hasServer || missingOptional.isNotEmpty()
+        val showCard = BuildConfig.IS_ULTRA_LITE || !hasNode || (!hasServer && !hasBundled) || missingOptional.isNotEmpty()
         binding.cardRuntimeSetup.visibility = if (showCard) View.VISIBLE else View.GONE
         if (!showCard) return
 
+        val backendStatus = when {
+            hasServer -> "✓ Installed (preserved on update)"
+            hasBundled -> "✓ Bundled in APK (extracts locally, 0 MB download)"
+            else -> "✗ Missing (~10 MB)"
+        }
         binding.txtRuntimeSetupStatus.text = buildString {
-            append("• Backend + node_modules: ${if (hasServer) "✓ Installed (preserved on update)" else "✗ Missing (~10 MB)"}\n")
+            append("• Backend + node_modules: $backendStatus\n")
             append("• Node.js Engine: ${if (hasNode) "✓ Installed" else "✗ Missing (~15 MB)"}\n")
             append("• Media/PDF Tools: ${if (missingOptional.isEmpty()) "✓ All installed" else "Missing (${missingOptional.joinToString(", ")})"}\n")
-            append("\nDownloaded tools & bundle stay preserved across future APK updates.")
+            append("\nDownloaded tools & synced code stay preserved across future APK updates.")
         }
 
-        val coreMissing = !hasNode || !hasServer
+        val coreMissing = !hasNode || (!hasServer && !hasBundled)
         binding.btnInstallCoreRuntime.visibility = if (coreMissing) View.VISIBLE else View.GONE
         binding.btnInstallCoreRuntime.isEnabled = coreMissing
         val anyMissing = coreMissing || missingOptional.isNotEmpty()
@@ -161,18 +167,25 @@ class UpdateManagerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 if (!BackendExtractor.isServerInstalled(this@UpdateManagerActivity)) {
-                    binding.txtRuntimeSetupStatus.text = "Fetching latest Backend Bundle release from GitHub..."
-                    val res = UpdateManager.checkGitHubReleases(this@UpdateManagerActivity)
-                    val asset = res.backendAsset
-                        ?: throw IllegalStateException("No ayushserver_bundle.tgz found in latest GitHub Release (${res.latestTag}).")
-                    val (file, sha) = UpdateManager.downloadAndVerify(this@UpdateManagerActivity, asset) { pct ->
-                        runOnUiThread { binding.updateProgressBar.progress = (pct * 0.45).toInt() }
-                    }
-                    val ver = res.latestTag.removePrefix("v").removePrefix("V")
-                    binding.txtRuntimeSetupStatus.text = "Extracting Backend Bundle (${sha.take(10)}...)..."
-                    val ok = BackendExtractor.installDownloadedBundle(this@UpdateManagerActivity, file, ver)
-                    if (!ok) {
-                        throw IllegalStateException("Backend bundle verification failed.")
+                    if (BackendExtractor.hasBundledArchive(this@UpdateManagerActivity)) {
+                        binding.txtRuntimeSetupStatus.text = "Extracting bundled Backend + node_modules from APK..."
+                        binding.updateProgressBar.progress = 20
+                        BackendExtractor.prepare(this@UpdateManagerActivity)
+                        binding.updateProgressBar.progress = 45
+                    } else {
+                        binding.txtRuntimeSetupStatus.text = "Fetching latest Backend Bundle release from GitHub..."
+                        val res = UpdateManager.checkGitHubReleases(this@UpdateManagerActivity)
+                        val asset = res.backendAsset
+                            ?: throw IllegalStateException("No ayushserver_bundle.tgz found in latest GitHub Release (${res.latestTag}).")
+                        val (file, sha) = UpdateManager.downloadAndVerify(this@UpdateManagerActivity, asset) { pct ->
+                            runOnUiThread { binding.updateProgressBar.progress = (pct * 0.45).toInt() }
+                        }
+                        val ver = res.latestTag.removePrefix("v").removePrefix("V")
+                        binding.txtRuntimeSetupStatus.text = "Extracting Backend Bundle (${sha.take(10)}...)..."
+                        val ok = BackendExtractor.installDownloadedBundle(this@UpdateManagerActivity, file, ver)
+                        if (!ok) {
+                            throw IllegalStateException("Backend bundle verification failed.")
+                        }
                     }
                 }
 

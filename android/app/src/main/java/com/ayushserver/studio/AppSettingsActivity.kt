@@ -20,6 +20,25 @@ class AppSettingsActivity : AppCompatActivity() {
             "Version: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) • $edition\n" +
             "Repo: https://github.com/${prefs.githubRepo}"
 
+        val initialCheckedId = if (prefs.themeMode == "light") {
+            R.id.radioThemeLight
+        } else {
+            R.id.radioThemeBlack
+        }
+        binding.radioGroupTheme.check(initialCheckedId)
+
+        binding.radioGroupTheme.setOnCheckedChangeListener { _, checkedId ->
+            val chosenMode = if (checkedId == R.id.radioThemeLight) "light" else "black"
+            if (prefs.themeMode != chosenMode) {
+                prefs.themeMode = chosenMode
+                prefs.applySavedTheme()
+            }
+        }
+
+        binding.btnOpenNetworkSetup.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
         binding.btnOpenUpdateManager.setOnClickListener {
             startActivity(Intent(this, UpdateManagerActivity::class.java))
         }
