@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/bg_elevated"
+    android:background="@color/bg_secondary"
     android:orientation="vertical"
     android:paddingHorizontal="14dp"
     android:paddingVertical="10dp">
@@ -40,6 +40,6 @@
         android:layout_marginTop="2dp"
         android:fontFamily="monospace"
         android:text="http://192.168.1.10:3000"
-        android:textColor="@color/accent_blue"
+        android:textColor="@color/accent_text"
         android:textSize="13sp" />
 </LinearLayout>

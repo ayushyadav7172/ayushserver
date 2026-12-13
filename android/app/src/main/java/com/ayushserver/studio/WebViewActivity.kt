@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.ayushserver.studio.databinding.ActivityWebviewBinding
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,7 @@ class WebViewActivity : AppCompatActivity() {
 
         val prefs = ServerPreferences(this)
         val serverUrl = prefs.getLocalServerUrl()
+        binding.webView.setBackgroundColor(ContextCompat.getColor(this, R.color.bg_primary))
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)

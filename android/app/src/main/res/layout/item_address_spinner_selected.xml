@@ -48,7 +48,7 @@
             android:layout_marginTop="3dp"
             android:fontFamily="monospace"
             android:text="http://127.0.0.1:3000"
-            android:textColor="@color/accent_blue"
+            android:textColor="@color/accent_text"
             android:textSize="14sp" />
     </LinearLayout>
 

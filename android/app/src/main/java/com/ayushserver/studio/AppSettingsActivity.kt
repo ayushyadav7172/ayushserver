@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.ayushserver.studio.databinding.ActivityAppSettingsBinding
 import com.ayushserver.studio.databinding.DialogAboutBinding
 
@@ -28,15 +29,21 @@ class AppSettingsActivity : AppCompatActivity() {
             "Version: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) • $edition\n" +
             "Repo: https://github.com/${prefs.githubRepo}"
 
-        val initialCheckedId = if (prefs.themeMode == "light") {
-            R.id.radioThemeLight
-        } else {
-            R.id.radioThemeBlack
+        val initialCheckedId = when (prefs.themeMode) {
+            ServerPreferences.THEME_LIGHT -> R.id.radioThemeLight
+            ServerPreferences.THEME_SYSTEM -> R.id.radioThemeSystem
+            else -> R.id.radioThemeBlack
         }
         binding.radioGroupTheme.check(initialCheckedId)
+        updateThemeRowHighlights(initialCheckedId)
 
         binding.radioGroupTheme.setOnCheckedChangeListener { _, checkedId ->
-            val chosenMode = if (checkedId == R.id.radioThemeLight) "light" else "black"
+            updateThemeRowHighlights(checkedId)
+            val chosenMode = when (checkedId) {
+                R.id.radioThemeLight -> ServerPreferences.THEME_LIGHT
+                R.id.radioThemeSystem -> ServerPreferences.THEME_SYSTEM
+                else -> ServerPreferences.THEME_BLACK
+            }
             if (prefs.themeMode != chosenMode) {
                 prefs.themeMode = chosenMode
                 prefs.applySavedTheme()
@@ -67,6 +74,7 @@ class AppSettingsActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this)
             .setView(aboutBinding.root)
             .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         aboutBinding.btnAboutGithub.setOnClickListener {
             openExternalUrl(githubUrl)
@@ -79,6 +87,23 @@ class AppSettingsActivity : AppCompatActivity() {
         }
 
         dialog.show()
+    }
+
+    private fun updateThemeRowHighlights(selectedId: Int) {
+        val selectedText = ContextCompat.getColor(this, R.color.selected_fg)
+        val normalText = ContextCompat.getColor(this, R.color.text_primary)
+        val rows = listOf(
+            binding.radioThemeSystem,
+            binding.radioThemeBlack,
+            binding.radioThemeLight
+        )
+        for (button in rows) {
+            val isSelected = button.id == selectedId
+            button.setBackgroundResource(
+                if (isSelected) R.drawable.bg_selected_olive_row else R.drawable.bg_unselected_row
+            )
+            button.setTextColor(if (isSelected) selectedText else normalText)
+        }
     }
 
     private fun openExternalUrl(url: String) {

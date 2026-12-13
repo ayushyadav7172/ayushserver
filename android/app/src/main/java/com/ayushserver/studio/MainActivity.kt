@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -19,6 +20,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import com.ayushserver.studio.databinding.ActivityMainBinding
 import com.ayushserver.studio.databinding.DialogQrCodeBinding
@@ -142,7 +144,7 @@ class MainActivity : AppCompatActivity() {
             ServerStatus.ERROR -> "Error" to ContextCompat.getColor(this, R.color.status_red)
         }
 
-        binding.statusDot.setBackgroundColor(dotColor)
+        ViewCompat.setBackgroundTintList(binding.statusDot, ColorStateList.valueOf(dotColor))
         binding.txtStatusTitle.text = title
         binding.txtStatusDetail.text = state.statusDetail
 
@@ -266,6 +268,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this)
             .setView(dialogBinding.root)
             .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         fun renderSelected(entry: ServerAddressEntry) {
             currentEntry = entry

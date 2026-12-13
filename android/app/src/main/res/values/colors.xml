@@ -1,13 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_primary">#FFFFFF</color>
-    <color name="bg_card">#F8FAFC</color>
-    <color name="bg_elevated">#EFF6FF</color>
-    <color name="stroke_subtle">#CBD5E1</color>
-    <color name="text_primary">#0F172A</color>
-    <color name="text_secondary">#475569</color>
-    <color name="accent_blue">#0284C7</color>
+    <!-- Warm Cream & Golden Olive (Light Theme) -->
+    <color name="bg_primary">#FFFEFC</color>
+    <color name="bg_card">#FFF7E9</color>
+    <color name="bg_secondary">#F5EBD8</color>
+    <color name="bg_elevated">#F5EBD8</color>
+    <color name="bg_muted">#E6D9B8</color>
+
+    <color name="accent_primary">#F5C400</color>
+    <color name="accent_secondary">#D6B84A</color>
+    <color name="accent_fg">#242424</color>
+    <color name="accent_text">#8A6B00</color>
+    <color name="accent_blue">@color/accent_text</color>
+
+    <color name="selected_bg">#A99543</color>
+    <color name="selected_fg">#242424</color>
+
+    <color name="text_primary">#242424</color>
+    <color name="text_secondary">#777064</color>
+    <color name="stroke_subtle">#C9C0AE</color>
+
     <color name="status_green">#16A34A</color>
     <color name="status_amber">#D97706</color>
     <color name="status_red">#DC2626</color>
+
+    <!-- Decorative background particles: Gray, Muted Blue, Soft Golden -->
+    <color name="particle_dot_1">#52777064</color>
+    <color name="particle_dot_2">#4A5C7C99</color>
+    <color name="particle_dot_3">#66D6B84A</color>
 </resources>

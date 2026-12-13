@@ -51,16 +51,29 @@ class ServerPreferences(context: Context) {
         set(value) = prefs.edit().putInt("last_extracted_version_code", value).apply()
 
     var themeMode: String
-        get() = prefs.getString("app_theme_mode", "black") ?: "black"
-        set(value) = prefs.edit().putString("app_theme_mode", if (value == "light") "light" else "black").apply()
+        get() = normalizeThemeMode(prefs.getString("app_theme_mode", "black"))
+        set(value) = prefs.edit().putString("app_theme_mode", normalizeThemeMode(value)).apply()
 
     fun applySavedTheme() {
-        val mode = if (themeMode == "light") {
-            AppCompatDelegate.MODE_NIGHT_NO
-        } else {
-            AppCompatDelegate.MODE_NIGHT_YES
+        AppCompatDelegate.setDefaultNightMode(resolveNightMode(themeMode))
+    }
+
+    companion object {
+        const val THEME_SYSTEM = "system"
+        const val THEME_BLACK = "black"
+        const val THEME_LIGHT = "light"
+
+        fun normalizeThemeMode(mode: String?): String = when (mode?.trim()?.lowercase()) {
+            THEME_LIGHT -> THEME_LIGHT
+            THEME_SYSTEM -> THEME_SYSTEM
+            else -> THEME_BLACK
         }
-        AppCompatDelegate.setDefaultNightMode(mode)
+
+        fun resolveNightMode(mode: String?): Int = when (normalizeThemeMode(mode)) {
+            THEME_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+            THEME_SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            else -> AppCompatDelegate.MODE_NIGHT_YES
+        }
     }
 
     fun getBindHost(): String = if (allowNetworkAccess) "0.0.0.0" else "127.0.0.1"

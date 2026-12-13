@@ -1,19 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AyushServer" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/accent_blue</item>
-        <item name="colorOnPrimary">@color/bg_primary</item>
-        <item name="colorSecondaryContainer">@color/bg_elevated</item>
+    <style name="Base.Theme.AyushServer" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/accent_primary</item>
+        <item name="colorOnPrimary">@color/accent_fg</item>
+        <item name="colorPrimaryContainer">@color/selected_bg</item>
+        <item name="colorOnPrimaryContainer">@color/selected_fg</item>
+        <item name="colorSecondary">@color/accent_secondary</item>
+        <item name="colorOnSecondary">@color/accent_fg</item>
+        <item name="colorSecondaryContainer">@color/bg_muted</item>
         <item name="colorOnSecondaryContainer">@color/text_primary</item>
         <item name="colorSurface">@color/bg_card</item>
-        <item name="colorSurfaceVariant">@color/bg_elevated</item>
+        <item name="colorSurfaceVariant">@color/bg_secondary</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
         <item name="colorOutline">@color/stroke_subtle</item>
+        <item name="colorOutlineVariant">@color/stroke_subtle</item>
         <item name="android:windowBackground">@color/bg_primary</item>
         <item name="android:colorBackground">@color/bg_primary</item>
         <item name="android:statusBarColor">@color/bg_primary</item>
         <item name="android:navigationBarColor">@color/bg_primary</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="materialButtonStyle">@style/Widget.AyushServer.Button.Primary</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.AyushServer.Button.Outlined</item>
+        <item name="materialCardViewStyle">@style/Widget.AyushServer.Card</item>
+        <item name="textInputStyle">@style/Widget.AyushServer.TextInputLayout</item>
+        <item name="materialSwitchStyle">@style/Widget.AyushServer.Switch</item>
+        <item name="radioButtonStyle">@style/Widget.AyushServer.RadioButton</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.AyushServer.AlertDialog</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.AyushServer.AlertDialog</item>
     </style>
+
+    <style name="Theme.AyushServer" parent="Base.Theme.AyushServer" />
 </resources>
