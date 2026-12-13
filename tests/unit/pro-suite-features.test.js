@@ -108,12 +108,11 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
     const mediaHtml = await (await fetch(`${baseUrl}/media`, { headers: { Cookie: adminCookie, Connection: 'close' } })).text();
     assert.ok(mediaHtml.includes('id="btnQuickPresetWhatsapp"'));
     assert.ok(mediaHtml.includes('id="btnQuickPresetMp3"'));
-    assert.ok(mediaHtml.includes('/simple-server'));
+    assert.ok(!mediaHtml.includes('/simple-server'));
 
-    const simpleHtml = await (await fetch(`${baseUrl}/simple-server`, { headers: { Cookie: adminCookie, Connection: 'close' } })).text();
-    assert.ok(simpleHtml.includes('id="simpleServerFrame"'));
-    assert.ok(simpleHtml.includes('/port-resolver.js'));
-    assert.ok(simpleHtml.includes('/simple-server.js'));
+    const simpleRes = await fetch(`${baseUrl}/simple-server`, { headers: { Cookie: adminCookie, Connection: 'close' } });
+    assert.equal(simpleRes.status, 404);
+    await simpleRes.arrayBuffer();
 
     const { resolvePortTarget } = require('../../public/port-resolver.js');
     assert.equal(resolvePortTarget(5000, 'app', null, 'localhost').url, 'http://localhost:5000');

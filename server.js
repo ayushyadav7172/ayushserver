@@ -564,10 +564,6 @@ app.get(['/image', '/image/', '/image.html'], (req, res) => {
   sendNoCacheHtml(res, 'image.html');
 });
 
-app.get(['/simple-server', '/simple-server/', '/simple-server.html'], (req, res) => {
-  sendNoCacheHtml(res, 'simple-server.html');
-});
-
 app.get('/index.html', (req, res) => {
   res.redirect(302, '/');
 });
