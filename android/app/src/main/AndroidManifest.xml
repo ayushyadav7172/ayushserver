@@ -54,6 +54,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".AppSettingsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".UpdateManagerActivity"
             android:exported="false" />
 

@@ -233,16 +233,16 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:text="Settings" />
+                android:text="Network Setup" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnUpdates"
+            android:id="@+id/btnAppSettings"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="Update Manager" />
+            android:text="Settings" />
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"

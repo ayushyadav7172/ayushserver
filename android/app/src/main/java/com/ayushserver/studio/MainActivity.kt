@@ -69,8 +69,8 @@ class MainActivity : AppCompatActivity() {
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        binding.btnUpdates.setOnClickListener {
-            startActivity(Intent(this, UpdateManagerActivity::class.java))
+        binding.btnAppSettings.setOnClickListener {
+            startActivity(Intent(this, AppSettingsActivity::class.java))
         }
 
         binding.spinnerAddressSelector.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
