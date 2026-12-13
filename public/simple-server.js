@@ -36,13 +36,18 @@
 
   function buildTargetUrl(data) {
     const port = Number(data?.port) || 5000;
-    if (data?.publicUrl && window.location.protocol === 'https:') {
-      return data.publicUrl;
-    }
-    const proto = window.location.protocol === 'https:' ? 'http:' : window.location.protocol;
-    const host = window.location.hostname || '127.0.0.1';
-    return `${proto}//${host}:${port}/`;
+    const subdomain = data?.subdomain || 'app';
+    const publicUrl = data?.publicUrl || null;
+    const resolver = window.AyushPortResolver;
+    const target = resolver
+      ? resolver.resolvePortTarget(port, subdomain, publicUrl)
+      : { url: `http://${window.location.hostname || '127.0.0.1'}:${port}` };
+    if (!target || !target.url || target.url === '#') return '';
+    return target.url.endsWith('/') ? target.url : `${target.url}/`;
   }
+
+  const initialUrl = buildTargetUrl({ port: 5000, subdomain: 'app', publicUrl: null });
+  if (linkOpen && initialUrl) linkOpen.href = initialUrl;
 
   async function refreshStatus() {
     try {
@@ -56,13 +61,14 @@
       const isOnline = Boolean(data.online);
       const isEmbedded = Boolean(data.embedded);
 
-      if (linkOpen) linkOpen.href = targetUrl;
+      if (linkOpen && targetUrl) linkOpen.href = targetUrl;
       if (metaText) {
-        const modeLabel = data.rootDir ? `Port :${port} • Root: ${data.rootDir}` : `Port :${port}`;
+        const displayTarget = targetUrl ? ` • ${targetUrl.replace(/\/+$/, '')}` : '';
+        const modeLabel = data.rootDir ? `Port :${port}${displayTarget} • Root: ${data.rootDir}` : `Port :${port}${displayTarget}`;
         metaText.textContent = modeLabel;
       }
 
-      if (isOnline) {
+      if (isOnline && targetUrl) {
         if (dot) dot.className = 'shttps-dot online';
         if (statusText) statusText.textContent = `Running (:${port})`;
         if (btnStart) btnStart.style.display = 'none';

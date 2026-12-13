@@ -112,7 +112,15 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
 
     const simpleHtml = await (await fetch(`${baseUrl}/simple-server`, { headers: { Cookie: adminCookie, Connection: 'close' } })).text();
     assert.ok(simpleHtml.includes('id="simpleServerFrame"'));
+    assert.ok(simpleHtml.includes('/port-resolver.js'));
     assert.ok(simpleHtml.includes('/simple-server.js'));
+
+    const { resolvePortTarget } = require('../../public/port-resolver.js');
+    assert.equal(resolvePortTarget(5000, 'app', null, 'localhost').url, 'http://localhost:5000');
+    assert.equal(resolvePortTarget(5000, 'app', null, '192.168.1.42').url, 'http://192.168.1.42:5000');
+    assert.equal(resolvePortTarget(5000, 'app', null, 'ayushserver.dpdns.org').url, 'https://app.ayushserver.dpdns.org');
+    assert.equal(resolvePortTarget(5000, 'app', 'https://files.custom.dev', 'ayushserver.dpdns.org').url, 'https://files.custom.dev');
+    assert.equal(resolvePortTarget(5000, 'app', null, 'random.trycloudflare.com').url, 'http://random.trycloudflare.com:5000');
   });
 
   test('login brute-force rate limit locks out after 5 failed attempts and resets on clear', async () => {
