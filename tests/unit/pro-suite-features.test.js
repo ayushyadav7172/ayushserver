@@ -97,6 +97,9 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
     const imgHtml = await (await fetch(`${baseUrl}/image`, { headers: { Cookie: adminCookie, Connection: 'close' } })).text();
     assert.ok(imgHtml.includes('data-tool="watermark"'));
     assert.ok(imgHtml.includes('id="btnWatermarkRun"'));
+    assert.ok(imgHtml.includes('/image.js?v=3'));
+    const imgJs = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'image.js'), 'utf8');
+    assert.ok(imgJs.includes('function makeButton('));
 
     const pdfHtml = await (await fetch(`${baseUrl}/pdf`, { headers: { Cookie: adminCookie, Connection: 'close' } })).text();
     assert.ok(pdfHtml.includes('data-tool="watermark"'));

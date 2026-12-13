@@ -661,6 +661,14 @@
     return pill;
   }
 
+  function makeButton(label, className) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className || 'btn btn-secondary';
+    button.textContent = label;
+    return button;
+  }
+
   function renderRunningResult(count) {
     const shell = resultShell($('imageResult'), {
       badge: 'Processing',
