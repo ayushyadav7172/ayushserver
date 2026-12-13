@@ -87,6 +87,13 @@ class SimpleServerActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
+        binding.btnSimpleLogs.setOnClickListener {
+            val intent = Intent(this, LogsActivity::class.java).apply {
+                putExtra(LogsActivity.EXTRA_LOG_SOURCE, LogsActivity.SOURCE_SIMPLE)
+            }
+            startActivity(intent)
+        }
+
         binding.btnSimpleRefreshIps.setOnClickListener {
             refreshIpv4Addresses(showToast = true)
         }
@@ -310,7 +317,9 @@ class SimpleServerActivity : AppCompatActivity() {
         binding.btnSimpleRestart.alpha = if (canRestart) 1f else 0.6f
         binding.btnOpenSimpleWebUi.alpha = if (canRestart) 1f else 0.6f
 
-        refreshIpv4Addresses(showToast = false)
+        if (state.status == ServerStatus.RUNNING || latestAddresses.isEmpty()) {
+            refreshIpv4Addresses(showToast = false)
+        }
     }
 
     private fun refreshIpv4Addresses(showToast: Boolean) {

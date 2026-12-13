@@ -24,37 +24,44 @@ data class ServerUiState(
     val wakeLockHeld: Boolean = false
 )
 
+class ServerLogBuffer(private val maxLines: Int = 1500) {
+    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val _logs = MutableStateFlow<List<String>>(emptyList())
+    val logs: StateFlow<List<String>> = _logs.asStateFlow()
+    private val buffer = ArrayDeque<String>(maxLines)
+
+    @Synchronized
+    fun append(line: String) {
+        val ts = timeFmt.format(Date())
+        val formatted = "[$ts] $line"
+        if (buffer.size >= maxLines) {
+            buffer.removeFirst()
+        }
+        buffer.addLast(formatted)
+        _logs.value = buffer.toList()
+    }
+
+    @Synchronized
+    fun clear() {
+        buffer.clear()
+        _logs.value = emptyList()
+    }
+}
+
 object ServerStateBus {
 
-    private const val MAX_LOG_LINES = 1500
-    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val logStore = ServerLogBuffer()
 
     private val _state = MutableStateFlow(ServerUiState())
     val state: StateFlow<ServerUiState> = _state.asStateFlow()
 
-    private val _logs = MutableStateFlow<List<String>>(emptyList())
-    val logs: StateFlow<List<String>> = _logs.asStateFlow()
-
-    private val logBuffer = ArrayDeque<String>(MAX_LOG_LINES)
+    val logs: StateFlow<List<String>> = logStore.logs
 
     fun updateState(transform: (ServerUiState) -> ServerUiState) {
         _state.value = transform(_state.value)
     }
 
-    @Synchronized
-    fun appendLog(line: String) {
-        val ts = timeFmt.format(Date())
-        val formatted = "[$ts] $line"
-        if (logBuffer.size >= MAX_LOG_LINES) {
-            logBuffer.removeFirst()
-        }
-        logBuffer.addLast(formatted)
-        _logs.value = logBuffer.toList()
-    }
+    fun appendLog(line: String) = logStore.append(line)
 
-    @Synchronized
-    fun clearLogs() {
-        logBuffer.clear()
-        _logs.value = emptyList()
-    }
+    fun clearLogs() = logStore.clear()
 }

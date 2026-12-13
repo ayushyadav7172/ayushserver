@@ -15,10 +15,18 @@ data class SimpleServerUiState(
 )
 
 object SimpleServerStateBus {
+    private val logStore = ServerLogBuffer()
+
     private val _state = MutableStateFlow(SimpleServerUiState())
     val state: StateFlow<SimpleServerUiState> = _state.asStateFlow()
+
+    val logs: StateFlow<List<String>> = logStore.logs
 
     fun updateState(transform: (SimpleServerUiState) -> SimpleServerUiState) {
         _state.value = transform(_state.value)
     }
+
+    fun appendLog(line: String) = logStore.append(line)
+
+    fun clearLogs() = logStore.clear()
 }

@@ -13,7 +13,7 @@ class BootReceiver : BroadcastReceiver() {
                 NodeForegroundService.startServer(context)
             }
             if (prefs.simpleServerAutoStart) {
-                ServerStateBus.appendLog("[BootReceiver] Starting Simple HTTP Server after device boot...")
+                SimpleServerStateBus.appendLog("[BootReceiver] Starting Simple HTTP Server after device boot...")
                 SimpleServerService.startServer(context)
             }
         }

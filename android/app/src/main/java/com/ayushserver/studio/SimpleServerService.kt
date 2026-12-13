@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.phlox.simpleserver.SHTTPSApp
+import com.phlox.simpleserver.utils.ServerLogsCollector
 import java.util.concurrent.Executors
 
 class SimpleServerService : Service() {
@@ -47,6 +48,8 @@ class SimpleServerService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile
     private var ioInitialized = false
+    @Volatile
+    private var isRestarting = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,10 +57,11 @@ class SimpleServerService : Service() {
         when (intent?.action ?: ACTION_START) {
             ACTION_START -> {
                 promoteToForeground("Starting Simple HTTP Server...")
-                worker.execute { startInternal() }
+                worker.execute { startInternal(minStartingDelayMs = 350L) }
             }
             ACTION_STOP -> {
                 worker.execute {
+                    isRestarting = false
                     stopInternal()
                     stopForegroundCompat()
                     stopSelf()
@@ -66,8 +70,14 @@ class SimpleServerService : Service() {
             ACTION_RESTART -> {
                 promoteToForeground("Restarting Simple HTTP Server...")
                 worker.execute {
+                    isRestarting = true
+                    SimpleServerStateBus.appendLog("[SimpleServer] Restarting Simple HTTP Server...")
                     stopInternal()
-                    startInternal()
+                    try {
+                        Thread.sleep(400)
+                    } catch (_: InterruptedException) {
+                    }
+                    startInternal(minStartingDelayMs = 450L)
                 }
             }
         }
@@ -75,16 +85,18 @@ class SimpleServerService : Service() {
     }
 
     override fun onDestroy() {
+        isRestarting = false
         worker.execute { stopInternal() }
         worker.shutdown()
         super.onDestroy()
     }
 
-    private fun startInternal() {
+    private fun startInternal(minStartingDelayMs: Long = 350L) {
         val cfg = AyushServerApp.getShttpsConfig(applicationContext)
         val allowLan = ServerPreferences(applicationContext).simpleServerAllowLan
         cfg.setAllowedNetworkInterfaces(if (allowLan) null else arrayOf("lo"))
 
+        val startedAtMs = System.currentTimeMillis()
         SimpleServerStateBus.updateState {
             it.copy(
                 status = ServerStatus.STARTING,
@@ -99,7 +111,11 @@ class SimpleServerService : Service() {
 
         try {
             val app = SHTTPSApp.getInstance()
+            app.logsCollector.listener = ServerLogsCollector.Listener { entry ->
+                SimpleServerStateBus.appendLog("[${entry.hostAddress}] ${entry.method} ${entry.path} -> ${entry.responseCode}")
+            }
             if (app.isServerRunning) {
+                isRestarting = false
                 publishRunningState(cfg)
                 return
             }
@@ -109,6 +125,7 @@ class SimpleServerService : Service() {
             }
             app.callback = object : SHTTPSApp.Callback {
                 override fun onServerStopped() {
+                    if (isRestarting) return
                     SimpleServerStateBus.updateState {
                         it.copy(
                             status = ServerStatus.STOPPED,
@@ -118,15 +135,25 @@ class SimpleServerService : Service() {
                 }
             }
             app.startServer()
+            val elapsed = System.currentTimeMillis() - startedAtMs
+            val remainingDelay = minStartingDelayMs - elapsed
+            if (remainingDelay > 0) {
+                try {
+                    Thread.sleep(remainingDelay)
+                } catch (_: InterruptedException) {
+                }
+            }
+            isRestarting = false
             if (app.isServerRunning) {
                 publishRunningState(cfg)
-                ServerStateBus.appendLog("[SimpleServer] Started on port ${cfg.port} (${if (allowLan) "0.0.0.0" else "127.0.0.1"})")
+                SimpleServerStateBus.appendLog("[SimpleServer] Started on port ${cfg.port} (${if (allowLan) "0.0.0.0" else "127.0.0.1"})")
             } else {
                 throw IllegalStateException("Listener failed to start on port ${cfg.port}")
             }
         } catch (e: Exception) {
+            isRestarting = false
             val msg = e.message ?: "Failed to start Simple HTTP Server"
-            ServerStateBus.appendLog("[SimpleServer] Start failed: $msg")
+            SimpleServerStateBus.appendLog("[SimpleServer] Start failed: $msg")
             SimpleServerStateBus.updateState {
                 it.copy(
                     status = ServerStatus.ERROR,
@@ -158,12 +185,13 @@ class SimpleServerService : Service() {
     private fun stopInternal() {
         try {
             val app = SHTTPSApp.getInstance()
+            app.logsCollector.listener = null
             if (app.isServerRunning) {
                 app.stopServer()
-                ServerStateBus.appendLog("[SimpleServer] Stopped.")
+                SimpleServerStateBus.appendLog("[SimpleServer] Stopped.")
             }
         } catch (e: Exception) {
-            ServerStateBus.appendLog("[SimpleServer] Stop error: ${e.message}")
+            SimpleServerStateBus.appendLog("[SimpleServer] Stop error: ${e.message}")
         }
         val cfg = AyushServerApp.getShttpsConfig(applicationContext)
         SimpleServerStateBus.updateState {

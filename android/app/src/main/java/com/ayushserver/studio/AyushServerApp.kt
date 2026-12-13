@@ -31,7 +31,43 @@ class AyushServerApp : Application() {
             val level = SHTTPSLoggerProxy.Logger.INFO or
                 SHTTPSLoggerProxy.Logger.WARNING or
                 SHTTPSLoggerProxy.Logger.ERROR
-            SHTTPSLoggerProxy.setFactory { tag -> AndroidLogger(tag, level) }
+            SHTTPSLoggerProxy.setFactory { tag ->
+                val androidLogger = AndroidLogger(tag, level)
+                object : SHTTPSLoggerProxy.Logger {
+                    override fun d(message: String) {
+                        androidLogger.d(message)
+                    }
+
+                    override fun e(message: String) {
+                        androidLogger.e(message)
+                        SimpleServerStateBus.appendLog("[ERROR/$tag] $message")
+                    }
+
+                    override fun e(message: String, t: Throwable) {
+                        androidLogger.e(message, t)
+                        SimpleServerStateBus.appendLog("[ERROR/$tag] $message: ${t.message}")
+                    }
+
+                    override fun i(message: String) {
+                        androidLogger.i(message)
+                        SimpleServerStateBus.appendLog("[INFO/$tag] $message")
+                    }
+
+                    override fun w(message: String) {
+                        androidLogger.w(message)
+                        SimpleServerStateBus.appendLog("[WARN/$tag] $message")
+                    }
+
+                    override fun w(message: String, t: Throwable) {
+                        androidLogger.w(message, t)
+                        SimpleServerStateBus.appendLog("[WARN/$tag] $message: ${t.message}")
+                    }
+
+                    override fun stackTrace(t: Throwable) {
+                        androidLogger.stackTrace(t)
+                    }
+                }
+            }
         }
 
         fun getShttpsConfig(context: Context): SHTTPSConfigAndroid {
@@ -93,7 +129,7 @@ class AyushServerApp : Application() {
                 )
             }
         } catch (e: Exception) {
-            ServerStateBus.appendLog("[SimpleServer] Init error: ${e.message}")
+            SimpleServerStateBus.appendLog("[SimpleServer] Init error: ${e.message}")
         }
     }
 

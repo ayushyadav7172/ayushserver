@@ -12,6 +12,12 @@ import kotlinx.coroutines.launch
 
 class LogsActivity : AppCompatActivity() {
 
+    companion object {
+        const val EXTRA_LOG_SOURCE = "log_source"
+        const val SOURCE_MAIN = "main"
+        const val SOURCE_SIMPLE = "simple"
+    }
+
     private lateinit var binding: ActivityLogsBinding
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,21 +25,36 @@ class LogsActivity : AppCompatActivity() {
         binding = ActivityLogsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        val isSimple = intent.getStringExtra(EXTRA_LOG_SOURCE) == SOURCE_SIMPLE
+        binding.txtLogsTitle.text = if (isSimple) "Simple Server Logs" else "Server Logs"
+
         binding.btnCopyLogs.setOnClickListener {
             val text = binding.txtLogsOutput.text.toString()
             val clipboard = getSystemService(ClipboardManager::class.java)
-            clipboard?.setPrimaryClip(ClipData.newPlainText("AyushServer Logs", text))
+            val label = if (isSimple) "Simple Server Logs" else "AyushServer Logs"
+            clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
             Toast.makeText(this, "Logs copied to clipboard", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnClearLogs.setOnClickListener {
-            ServerStateBus.clearLogs()
+            if (isSimple) {
+                SimpleServerStateBus.clearLogs()
+            } else {
+                ServerStateBus.clearLogs()
+            }
+        }
+
+        val logFlow = if (isSimple) SimpleServerStateBus.logs else ServerStateBus.logs
+        val emptyText = if (isSimple) {
+            "No Simple Server logs yet. Start Simple HTTP Server to view live SHTTPS lifecycle and request logs."
+        } else {
+            "No logs yet. Start the server to view live Node.js, FFmpeg, PDF, and Image Studio output."
         }
 
         lifecycleScope.launch {
-            ServerStateBus.logs.collect { lines ->
+            logFlow.collect { lines ->
                 binding.txtLogsOutput.text = if (lines.isEmpty()) {
-                    "No logs yet. Start the server to view live Node.js, FFmpeg, PDF, and Image Studio output."
+                    emptyText
                 } else {
                     lines.joinToString("\n")
                 }
