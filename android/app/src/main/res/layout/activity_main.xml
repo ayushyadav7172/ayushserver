@@ -186,6 +186,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnStartServer"
+                    style="@style/Widget.AyushServer.Button.Start"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
@@ -194,7 +195,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnStopServer"
-                    style="@style/Widget.AyushServer.Button.Tonal"
+                    style="@style/Widget.AyushServer.Button.Stop"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="4dp"
@@ -203,7 +204,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRestartServer"
-                    style="@style/Widget.AyushServer.Button.Outlined"
+                    style="@style/Widget.AyushServer.Button.Restart"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"

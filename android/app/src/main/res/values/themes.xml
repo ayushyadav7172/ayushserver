@@ -68,6 +68,25 @@
         <item name="cornerRadius">12dp</item>
     </style>
 
+    <style name="Widget.AyushServer.Button.ServerAction" parent="Widget.Material3.Button">
+        <item name="android:textColor">@color/button_action_fg</item>
+        <item name="strokeColor">@color/button_action_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cornerRadius">12dp</item>
+    </style>
+
+    <style name="Widget.AyushServer.Button.Start" parent="Widget.AyushServer.Button.ServerAction">
+        <item name="backgroundTint">@color/button_start_bg</item>
+    </style>
+
+    <style name="Widget.AyushServer.Button.Stop" parent="Widget.AyushServer.Button.ServerAction">
+        <item name="backgroundTint">@color/button_stop_bg</item>
+    </style>
+
+    <style name="Widget.AyushServer.Button.Restart" parent="Widget.AyushServer.Button.ServerAction">
+        <item name="backgroundTint">@color/button_restart_bg</item>
+    </style>
+
     <style name="Widget.AyushServer.TextInputLayout" parent="Widget.Material3.TextInputLayout.OutlinedBox">
         <item name="boxBackgroundColor">@color/bg_secondary</item>
         <item name="boxStrokeColor">@color/input_stroke_color</item>

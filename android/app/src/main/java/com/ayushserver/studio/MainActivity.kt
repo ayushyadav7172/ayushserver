@@ -151,10 +151,17 @@ class MainActivity : AppCompatActivity() {
         refreshIpv4Addresses(showToast = false)
 
         binding.txtWakeLockBadge.text = if (state.wakeLockHeld) "WakeLock: Active" else "WakeLock: Idle"
-        binding.btnStartServer.isEnabled = state.status == ServerStatus.STOPPED || state.status == ServerStatus.ERROR
-        binding.btnStopServer.isEnabled = state.status == ServerStatus.RUNNING || state.status == ServerStatus.STARTING
-        binding.btnRestartServer.isEnabled = state.status == ServerStatus.RUNNING
-        binding.btnOpenBrowser.isEnabled = state.status == ServerStatus.RUNNING
+        val canStart = state.status == ServerStatus.STOPPED || state.status == ServerStatus.ERROR
+        val canStop = state.status == ServerStatus.RUNNING || state.status == ServerStatus.STARTING
+        val canRestart = state.status == ServerStatus.RUNNING
+        binding.btnStartServer.isEnabled = canStart
+        binding.btnStopServer.isEnabled = canStop
+        binding.btnRestartServer.isEnabled = canRestart
+        binding.btnOpenBrowser.isEnabled = canRestart
+        binding.btnStartServer.alpha = if (canStart) 1f else 0.6f
+        binding.btnStopServer.alpha = if (canStop) 1f else 0.6f
+        binding.btnRestartServer.alpha = if (canRestart) 1f else 0.6f
+        binding.btnOpenBrowser.alpha = if (canRestart) 1f else 0.6f
     }
 
     private fun refreshRuntimeSummary() {

@@ -24,6 +24,15 @@
     <color name="status_amber">#F59E0B</color>
     <color name="status_red">#EF4444</color>
 
+    <!-- Server action buttons (Dark) -->
+    <color name="action_start_green">#16A34A</color>
+    <color name="action_start_green_pressed">#15803D</color>
+    <color name="action_stop_red">#DC2626</color>
+    <color name="action_stop_red_pressed">#B91C1C</color>
+    <color name="action_restart_blue">#3B82F6</color>
+    <color name="action_restart_blue_pressed">#2563EB</color>
+    <color name="action_disabled_fg">#7E7868</color>
+
     <!-- Decorative background particles: White, Gray, Soft Golden -->
     <color name="particle_dot_1">#3DF5F1E8</color>
     <color name="particle_dot_2">#36BDB7AA</color>
