@@ -44,6 +44,16 @@
   const btnRefreshSessions = document.getElementById('btnRefreshSessions');
   const liveSessionsList = document.getElementById('liveSessionsList');
   const liveSessionCountBadge = document.getElementById('liveSessionCountBadge');
+  const simpleServerDashBadge = document.getElementById('simpleServerDashBadge');
+  const btnDashStartSimple = document.getElementById('btnDashStartSimple');
+  const btnDashStopSimple = document.getElementById('btnDashStopSimple');
+  const btnDashOpenSimple = document.getElementById('btnDashOpenSimple');
+  const btnDashRefreshSimple = document.getElementById('btnDashRefreshSimple');
+  const metricSimpleServerStatus = document.getElementById('metricSimpleServerStatus');
+  const linkSimpleServerDashUrl = document.getElementById('linkSimpleServerDashUrl');
+  const metricSimpleServerRoot = document.getElementById('metricSimpleServerRoot');
+  const metricSimpleServerMeta = document.getElementById('metricSimpleServerMeta');
+  const simpleServerDashFeedback = document.getElementById('simpleServerDashFeedback');
 
   // 1. Theme toggle
   if (themeToggle) {
@@ -141,7 +151,10 @@
     if (iconRefresh) iconRefresh.classList.add('spin');
     if (textRefresh && isManual) textRefresh.textContent = 'Updating...';
 
-    await fetchDashboardStats();
+    await Promise.allSettled([
+      fetchDashboardStats(),
+      refreshSimpleServerPanel()
+    ]);
 
     if (iconRefresh) {
       setTimeout(() => {
@@ -165,7 +178,10 @@
         });
         const data = await res.json();
         if (data.success) {
-          await fetchDashboardStats();
+          await Promise.allSettled([
+      fetchDashboardStats(),
+      refreshSimpleServerPanel()
+    ]);
         } else {
           alert('Failed to clear warnings: ' + (data.error || 'Unknown error'));
         }
@@ -1019,6 +1035,119 @@
         `;
       }).join('');
     } catch (_) {}
+  }
+
+  async function refreshSimpleServerPanel() {
+    if (!simpleServerDashBadge) return;
+    try {
+      const res = await fetch(`/api/simpleserver-status?t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const port = Number(data.port) || 5000;
+      const isOnline = Boolean(data.online);
+      const isEmbedded = Boolean(data.embedded);
+      const resolver = window.AyushPortResolver;
+      const target = resolver
+        ? resolver.resolvePortTarget(port, data.subdomain || 'app', data.publicUrl || null)
+        : { url: `http://${window.location.hostname || 'localhost'}:${port}`, label: `Open :${port}` };
+
+      simpleServerDashBadge.textContent = isOnline ? `🟢 Running (:${port})` : `⚪ Stopped (:${port})`;
+      simpleServerDashBadge.className = isOnline ? 'status-badge status-healthy' : 'status-badge status-warning';
+      simpleServerDashBadge.style.background = isOnline ? '' : 'rgba(148,163,184,0.14)';
+      simpleServerDashBadge.style.color = isOnline ? '' : 'var(--dash-muted)';
+
+      if (metricSimpleServerStatus) {
+        metricSimpleServerStatus.textContent = isOnline ? `Running on :${port}` : `Stopped (Port :${port})`;
+        metricSimpleServerStatus.style.color = isOnline ? 'var(--dash-success)' : 'var(--dash-muted)';
+      }
+      if (linkSimpleServerDashUrl && target.url && target.url !== '#') {
+        linkSimpleServerDashUrl.href = target.url;
+        linkSimpleServerDashUrl.textContent = target.url;
+      }
+      if (btnDashOpenSimple && target.url && target.url !== '#') {
+        btnDashOpenSimple.href = target.url;
+      }
+      if (metricSimpleServerRoot) {
+        metricSimpleServerRoot.textContent = data.rootDir || (isEmbedded ? 'Default Android Storage' : 'External / APK Controlled');
+      }
+      if (metricSimpleServerMeta) {
+        const lanText = data.allowLan === true ? 'LAN: ON' : (data.allowLan === false ? 'Localhost Only' : 'LAN: Auto');
+        const authText = data.authMode ? `Auth: ${data.authMode}` : 'SHTTPS';
+        metricSimpleServerMeta.textContent = `${lanText} • ${authText}`;
+      }
+      if (btnDashStartSimple) {
+        const canStart = isEmbedded && !isOnline;
+        btnDashStartSimple.disabled = !canStart;
+        btnDashStartSimple.style.opacity = canStart ? '1' : '0.5';
+      }
+      if (btnDashStopSimple) {
+        const canStop = isEmbedded && isOnline;
+        btnDashStopSimple.disabled = !canStop;
+        btnDashStopSimple.style.opacity = canStop ? '1' : '0.5';
+      }
+      if (simpleServerDashFeedback && !isEmbedded) {
+        simpleServerDashFeedback.textContent = 'Remote Start/Stop is active when running inside the AyushServer Studio Android App; external SHTTPS status probe is active.';
+      }
+    } catch (err) {
+      if (simpleServerDashBadge) {
+        simpleServerDashBadge.textContent = 'Unavailable';
+        simpleServerDashBadge.className = 'status-badge status-warning';
+      }
+    }
+  }
+
+  async function toggleSimpleServer(action) {
+    const startBtn = btnDashStartSimple;
+    const stopBtn = btnDashStopSimple;
+    if (startBtn) startBtn.disabled = true;
+    if (stopBtn) stopBtn.disabled = true;
+    if (simpleServerDashBadge) {
+      simpleServerDashBadge.textContent = action === 'start' ? 'Starting...' : 'Stopping...';
+      simpleServerDashBadge.className = 'status-badge status-warning';
+    }
+    if (simpleServerDashFeedback) {
+      simpleServerDashFeedback.textContent = action === 'start'
+        ? 'Starting Simple HTTP Server...'
+        : 'Stopping Simple HTTP Server...';
+      simpleServerDashFeedback.style.color = 'var(--dash-muted)';
+    }
+    try {
+      const res = await fetch(`/api/simpleserver/${action}`, {
+        method: 'POST',
+        credentials: 'same-origin'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Failed to ${action} Simple HTTP Server`);
+      }
+      if (simpleServerDashFeedback) {
+        simpleServerDashFeedback.textContent = action === 'start'
+          ? 'Simple HTTP Server start requested — syncing live status...'
+          : 'Simple HTTP Server stop requested — syncing live status...';
+        simpleServerDashFeedback.style.color = 'var(--dash-success)';
+      }
+      setTimeout(refreshSimpleServerPanel, 550);
+      setTimeout(refreshSimpleServerPanel, 1300);
+    } catch (err) {
+      if (simpleServerDashFeedback) {
+        simpleServerDashFeedback.textContent = err.message;
+        simpleServerDashFeedback.style.color = 'var(--dash-danger)';
+      }
+      await refreshSimpleServerPanel();
+    }
+  }
+
+  if (btnDashStartSimple) {
+    btnDashStartSimple.addEventListener('click', () => toggleSimpleServer('start'));
+  }
+  if (btnDashStopSimple) {
+    btnDashStopSimple.addEventListener('click', () => toggleSimpleServer('stop'));
+  }
+  if (btnDashRefreshSimple) {
+    btnDashRefreshSimple.addEventListener('click', refreshSimpleServerPanel);
   }
 
   // Initial load and start timer

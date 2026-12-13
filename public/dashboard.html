@@ -139,6 +139,41 @@
       </div>
     </div>
 
+    <!-- Simple HTTP Server (SHTTPS) Quick Control -->
+    <div class="section-grid">
+      <div id="simpleServerDashCard" class="panel-card" style="grid-column: 1 / -1;">
+        <div class="panel-header">
+          <h2>Simple HTTP Server (SHTTPS)</h2>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span id="simpleServerDashBadge" class="status-badge" style="background:rgba(148,163,184,0.14); color:var(--dash-muted);">Checking...</span>
+            <button id="btnDashStartSimple" class="btn-dash" type="button" style="color:var(--dash-success); border-color:rgba(34,197,94,0.45);">Start Server</button>
+            <button id="btnDashStopSimple" class="btn-dash" type="button" style="color:var(--dash-danger); border-color:rgba(239,68,68,0.45);">Stop Server</button>
+            <a id="btnDashOpenSimple" class="btn-dash" href="http://localhost:5000" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:var(--dash-primary); border-color:rgba(56,189,248,0.45);">Open SHTTPS ↗</a>
+            <button id="btnDashRefreshSimple" class="btn-dash" type="button" style="padding:4px 10px; font-size:11px;">Refresh</button>
+          </div>
+        </div>
+        <div class="metrics-list" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px;">
+          <div class="metric-item" style="border:1px solid var(--dash-border); border-radius:8px; padding:8px 10px;">
+            <span class="metric-label">Status &amp; Port</span>
+            <span id="metricSimpleServerStatus" class="metric-value">Checking...</span>
+          </div>
+          <div class="metric-item" style="border:1px solid var(--dash-border); border-radius:8px; padding:8px 10px;">
+            <span class="metric-label">Access URL</span>
+            <a id="linkSimpleServerDashUrl" href="http://localhost:5000" target="_blank" rel="noopener noreferrer" class="metric-value" style="color:var(--dash-primary); text-decoration:none; overflow:hidden; text-overflow:ellipsis;">http://localhost:5000</a>
+          </div>
+          <div class="metric-item" style="border:1px solid var(--dash-border); border-radius:8px; padding:8px 10px;">
+            <span class="metric-label">Shared Root Folder</span>
+            <span id="metricSimpleServerRoot" class="metric-value" style="font-size:11px; overflow:hidden; text-overflow:ellipsis;">-</span>
+          </div>
+          <div class="metric-item" style="border:1px solid var(--dash-border); border-radius:8px; padding:8px 10px;">
+            <span class="metric-label">LAN &amp; Auth Mode</span>
+            <span id="metricSimpleServerMeta" class="metric-value" style="font-size:12px;">-</span>
+          </div>
+        </div>
+        <div id="simpleServerDashFeedback" style="font-size:12px; margin-top:8px; min-height:16px; color:var(--dash-muted);">Control embedded Simple HTTP Server (:5000) directly from Dashboard &amp; Analytics.</div>
+      </div>
+    </div>
+
     <!-- Multi-Panel Sections -->
     <div class="section-grid">
       <!-- Panel 1: Server & System -->
@@ -460,6 +495,7 @@
   </main>
 
   <script src="/auth.js?v=7"></script>
-  <script src="/dashboard.js?v=8"></script>
+  <script src="/port-resolver.js?v=1"></script>
+  <script src="/dashboard.js?v=9"></script>
 </body>
 </html>

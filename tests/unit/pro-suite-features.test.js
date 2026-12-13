@@ -93,6 +93,20 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
     assert.ok(dashHtml.includes('id="inputServerStorageQuotaMb"'));
     assert.ok(dashHtml.includes('id="btnChangeAdminCredentials"'));
     assert.ok(dashHtml.includes('id="liveSessionsList"'));
+    assert.ok(dashHtml.includes('id="simpleServerDashCard"'));
+    assert.ok(dashHtml.includes('id="btnDashStartSimple"'));
+    assert.ok(dashHtml.includes('id="btnDashStopSimple"'));
+    assert.ok(dashHtml.includes('/port-resolver.js'));
+
+    const unauthStart = await fetch(`${baseUrl}/api/simpleserver/start`, { method: 'POST', headers: { Connection: 'close' } });
+    assert.equal(unauthStart.status, 401);
+    await unauthStart.arrayBuffer();
+    const standaloneStart = await fetch(`${baseUrl}/api/simpleserver/start`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Connection: 'close' }
+    });
+    assert.equal(standaloneStart.status, 503);
+    await standaloneStart.arrayBuffer();
 
     const imgHtml = await (await fetch(`${baseUrl}/image`, { headers: { Cookie: adminCookie, Connection: 'close' } })).text();
     assert.ok(imgHtml.includes('data-tool="watermark"'));
