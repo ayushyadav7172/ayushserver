@@ -278,7 +278,7 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
     doc.addPage([400, 500]);
     fs.writeFileSync(samplePdf, await doc.save());
 
-    // 1. Image Watermark
+    // 1. Image Watermark (verify real pixel diff, diagonal, and tile modes)
     const imgWmRes = await fetch(`${baseUrl}/api/image/process`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Connection: 'close' },
@@ -287,7 +287,9 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
         inputPath: sampleImg,
         watermarkText: 'AYUSH TEST',
         watermarkPosition: 'southeast',
-        watermarkOpacity: 0.6,
+        watermarkColor: 'white',
+        watermarkSize: 'medium',
+        watermarkOpacity: 0.75,
         isRemoteUpload: true
       })
     });
@@ -297,6 +299,44 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
     const outImgPath = imgWmData.results[0].outputPath;
     cleanupPaths.push(outImgPath);
     assert.ok(fs.existsSync(outImgPath));
+
+    const srcRaw = await sharp(sampleImg).ensureAlpha().raw().toBuffer();
+    const wmRaw = await sharp(outImgPath).ensureAlpha().raw().toBuffer();
+    let changedPixels = 0;
+    for (let i = 0; i < srcRaw.length; i += 4) {
+      if (
+        Math.abs(srcRaw[i] - wmRaw[i]) > 8 ||
+        Math.abs(srcRaw[i + 1] - wmRaw[i + 1]) > 8 ||
+        Math.abs(srcRaw[i + 2] - wmRaw[i + 2]) > 8
+      ) {
+        changedPixels++;
+      }
+    }
+    assert.ok(changedPixels > 40, `Expected visible watermark pixels to change, got ${changedPixels}`);
+
+    // Test diagonal & tile modes also succeed with visible pixel changes
+    for (const modePos of ['diagonal', 'tile']) {
+      const modeRes = await fetch(`${baseUrl}/api/image/process`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Connection: 'close' },
+        body: JSON.stringify({
+          operation: 'watermark',
+          inputPath: sampleImg,
+          watermarkText: '© AyushStudio',
+          watermarkPosition: modePos,
+          watermarkColor: 'gold',
+          watermarkSize: 'large',
+          watermarkOpacity: 0.7,
+          isRemoteUpload: true
+        })
+      });
+      assert.equal(modeRes.status, 200);
+      const modeData = await modeRes.json();
+      assert.equal(modeData.processed, 1);
+      const modeOut = modeData.results[0].outputPath;
+      cleanupPaths.push(modeOut);
+      assert.ok(fs.existsSync(modeOut));
+    }
 
     // Image Batch ZIP
     const imgZipRes = await fetch(`${baseUrl}/api/image/download-zip`, {

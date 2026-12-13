@@ -48,6 +48,7 @@ const {
   resetLoginRateLimit
 } = require('./utils/loginRateLimit');
 const { buildZipFromFiles } = require('./utils/zipBuilder');
+const { buildWatermarkSvgOverlay } = require('./utils/vectorWatermark');
 const {
   resolveToolExecutable,
   getSystemCapabilitiesAsync
@@ -3358,11 +3359,17 @@ function normalizeImageRequest(body) {
     const opacityRaw = parseFloat(payload.watermarkOpacity !== undefined ? payload.watermarkOpacity : 0.45);
     const opacity = Number.isFinite(opacityRaw) ? Math.min(1, Math.max(0.1, opacityRaw)) : 0.45;
     const posRaw = String(payload.watermarkPosition || 'southeast').toLowerCase();
-    const allowedPos = new Set(['center', 'southeast', 'southwest', 'northeast', 'northwest']);
+    const allowedPos = new Set(['center', 'southeast', 'southwest', 'northeast', 'northwest', 'diagonal', 'tile']);
+    const colorRaw = String(payload.watermarkColor || 'white').toLowerCase();
+    const allowedColors = new Set(['white', 'black', 'gold']);
+    const sizeRaw = String(payload.watermarkSize || 'medium').toLowerCase();
+    const allowedSizes = new Set(['small', 'medium', 'large']);
     normalized.watermark = {
       text,
       opacity,
-      gravity: allowedPos.has(posRaw) ? posRaw : 'southeast'
+      position: allowedPos.has(posRaw) ? posRaw : 'southeast',
+      color: allowedColors.has(colorRaw) ? colorRaw : 'white',
+      size: allowedSizes.has(sizeRaw) ? sizeRaw : 'medium'
     };
   }
 
@@ -3534,27 +3541,24 @@ async function processImageFile(inputPath, normalized) {
       tempPath = createImageTempPath(outputDir);
       tempFiles.add(tempPath);
       quality = ['jpeg', 'webp', 'avif'].includes(outputInfo.format) ? normalized.quality : 100;
-      const escapedText = normalized.watermark.text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-      const baseDim = Math.max(200, Math.min(sourceWidth || 800, sourceHeight || 800));
-      const fontSize = Math.max(18, Math.min(72, Math.round(baseDim * 0.055)));
-      const svgW = Math.min(sourceWidth || 800, Math.max(240, Math.round(escapedText.length * fontSize * 0.72) + 40));
-      const svgH = Math.min(sourceHeight || 800, fontSize * 2 + 24);
-      const svgOverlay = Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">` +
-        `<text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" ` +
-        `font-family="sans-serif" font-weight="bold" font-size="${fontSize}" ` +
-        `fill="rgba(255,255,255,${normalized.watermark.opacity})" ` +
-        `stroke="rgba(0,0,0,${Math.min(0.65, normalized.watermark.opacity)})" stroke-width="1.5">${escapedText}</text>` +
-        `</svg>`
-      );
+      const { svgBuffer, gravity } = buildWatermarkSvgOverlay({
+        text: normalized.watermark.text,
+        imageWidth: sourceWidth,
+        imageHeight: sourceHeight,
+        position: normalized.watermark.position,
+        opacity: normalized.watermark.opacity,
+        color: normalized.watermark.color,
+        size: normalized.watermark.size
+      });
 
       let pipeline = sharp(inputPath, { limitInputPixels: IMAGE_MAX_PIXELS }).rotate();
-      if (!normalized.stripMetadata) pipeline = pipeline.keepMetadata();
-      pipeline = pipeline.composite([{ input: svgOverlay, gravity: normalized.watermark.gravity }]);
+      if (outputInfo.format === 'jpeg') {
+        pipeline = pipeline.flatten({ background: '#ffffff' });
+      }
+      if (!normalized.stripMetadata) {
+        pipeline = pipeline.withMetadata({ orientation: 1 });
+      }
+      pipeline = pipeline.composite([{ input: svgBuffer, gravity }]);
 
       if (outputInfo.format === 'jpeg') {
         pipeline = pipeline.jpeg({ quality, mozjpeg: true });
@@ -3567,7 +3571,7 @@ async function processImageFile(inputPath, normalized) {
       }
       await pipeline.toFile(tempPath);
       suffix = 'watermarked';
-      note = `Watermarked (${normalized.watermark.gravity}).`;
+      note = `Watermarked (${normalized.watermark.position}).`;
     }
 
     finalPath = uniqueImageOutputPath(

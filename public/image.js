@@ -951,11 +951,14 @@
       if (!text) {
         throw new Error('Enter watermark text first.');
       }
-      const opacityPct = Number($('watermarkOpacity')?.value || 45);
+      const opacityPct = Number($('watermarkOpacity')?.value || 65);
       payload.operation = 'watermark';
       payload.watermarkText = text;
       payload.watermarkPosition = $('watermarkPosition')?.value || 'southeast';
+      payload.watermarkColor = $('watermarkColor')?.value || 'white';
+      payload.watermarkSize = $('watermarkSize')?.value || 'medium';
       payload.watermarkOpacity = Math.max(0.1, Math.min(1, opacityPct / 100));
+      payload.stripMetadata = $('watermarkStripExif') ? $('watermarkStripExif').checked : true;
       payload.outputDir = ($('watermarkOutDir')?.value || '').trim();
       return payload;
     }
@@ -1172,10 +1175,11 @@
   async function runCurrentOperation() {
     if (state.busy) return;
     const button = runButtonForTool();
-    const busyLabels = { convert: 'Converting…', compress: 'Compressing…', resize: 'Resizing…' };
+    const busyLabels = { convert: 'Converting…', compress: 'Compressing…', resize: 'Resizing…', watermark: 'Watermarking…' };
+    let payload = null;
 
     try {
-      const payload = buildPayload();
+      payload = buildPayload();
       state.busy = true;
       state.actualTotal = null;
       syncSizeStrip();
@@ -1200,7 +1204,7 @@
         showToast(failures[0].error || 'One or more images failed.', 'error');
       }
     } catch (err) {
-      if (err.busy) {
+      if (err.busy && payload) {
         startImageAutoQueue(payload, button, busyLabels[state.activeTool] || 'Working…', err.data || {});
         return;
       }

@@ -464,6 +464,27 @@
                   <option value="northeast">Top Right</option>
                   <option value="northwest">Top Left</option>
                   <option value="center">Center</option>
+                  <option value="diagonal">Diagonal (-30°)</option>
+                  <option value="tile">Tiled Pattern</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2 pdf-options-grid">
+              <div class="field">
+                <label class="field-label" for="watermarkColor">Text Color</label>
+                <select class="input" id="watermarkColor">
+                  <option value="white" selected>White (Dark outline)</option>
+                  <option value="black">Black (Light outline)</option>
+                  <option value="gold">Gold (Dark outline)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="watermarkSize">Text Size</label>
+                <select class="input" id="watermarkSize">
+                  <option value="small">Small</option>
+                  <option value="medium" selected>Medium</option>
+                  <option value="large">Large</option>
                 </select>
               </div>
             </div>
@@ -472,15 +493,20 @@
               <div class="field">
                 <div class="slider-head">
                   <label class="field-label" for="watermarkOpacity">Opacity</label>
-                  <span class="value-badge" id="watermarkOpacityValue">45%</span>
+                  <span class="value-badge" id="watermarkOpacityValue">65%</span>
                 </div>
-                <input type="range" class="range" id="watermarkOpacity" min="10" max="100" value="45">
+                <input type="range" class="range" id="watermarkOpacity" min="10" max="100" value="65">
               </div>
               <div class="field">
                 <label class="field-label" for="watermarkOutDir">Output folder (optional)</label>
                 <input type="text" class="input" id="watermarkOutDir" placeholder="Same folder as each source">
               </div>
             </div>
+
+            <label class="toggle-row" for="watermarkStripExif">
+              <input type="checkbox" id="watermarkStripExif" checked>
+              <span>Strip EXIF &amp; location metadata</span>
+            </label>
 
             <div class="pdf-action-row">
               <span class="hint">Supports PNG, JPG, WebP, and AVIF outputs.</span>
@@ -551,6 +577,6 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <script src="/auth.js?v=7"></script>
-  <script src="/image.js"></script>
+  <script src="/image.js?v=2"></script>
 </body>
 </html>
