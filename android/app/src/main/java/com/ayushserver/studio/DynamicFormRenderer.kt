@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.HorizontalScrollView
@@ -25,6 +26,7 @@ class DynamicFormController(
 ) {
     val values: MutableMap<String, Any?> = linkedMapOf()
     private val updaters: MutableMap<String, (Any?) -> Unit> = linkedMapOf()
+    private val visibilityEvaluators: MutableList<() -> Unit> = mutableListOf()
 
     private fun fullKey(key: String): String = if (prefix.isBlank()) key else "$prefix.$key"
 
@@ -32,6 +34,7 @@ class DynamicFormController(
         val key = if (fullOrLocalKey.contains(".") || prefix.isBlank()) fullOrLocalKey else fullKey(fullOrLocalKey)
         values[key] = value
         updaters[key]?.invoke(value)
+        evaluateConditions()
     }
 
     fun getString(key: String, default: String = ""): String {
@@ -56,22 +59,164 @@ class DynamicFormController(
         }
     }
 
+    private fun evaluateConditions() {
+        visibilityEvaluators.forEach { it() }
+    }
+
+    private fun matchesConditions(showIf: Map<String, List<String>>): Boolean {
+        if (showIf.isEmpty()) return true
+        for ((depKey, allowedValues) in showIf) {
+            val actual = (values[fullKey(depKey)] ?: values[depKey])?.toString() ?: ""
+            if (allowedValues.none { it.equals(actual, ignoreCase = true) }) {
+                return false
+            }
+        }
+        return true
+    }
+
     fun renderFields(
         container: ViewGroup,
         fields: List<UiFieldSpec>,
         externalBindings: MutableMap<String, (Any?) -> Unit>? = null
     ) {
         container.removeAllViews()
+        visibilityEvaluators.clear()
+        renderFieldList(container, fields, externalBindings)
+        evaluateConditions()
+    }
+
+    private fun renderFieldList(
+        container: ViewGroup,
+        fields: List<UiFieldSpec>,
+        externalBindings: MutableMap<String, (Any?) -> Unit>?
+    ) {
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).roundToInt()
 
         for (field in fields) {
             val fKey = fullKey(field.key)
-            if (!values.containsKey(fKey)) {
+            if (!values.containsKey(fKey) && field.type !in setOf("row", "notice", "divider", "presets")) {
                 values[fKey] = field.defaultValue
             }
 
+            val fieldWrapper = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            if (field.showIf.isNotEmpty()) {
+                visibilityEvaluators.add {
+                    fieldWrapper.visibility = if (matchesConditions(field.showIf)) View.VISIBLE else View.GONE
+                }
+            }
+
             when (field.type) {
+                "divider" -> {
+                    fieldWrapper.addView(View(context).apply {
+                        setBackgroundColor(ContextCompat.getColor(context, R.color.stroke_subtle))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            dp(1)
+                        ).apply {
+                            topMargin = dp(8)
+                            bottomMargin = dp(4)
+                        }
+                    })
+                }
+
+                "notice" -> {
+                    fieldWrapper.addView(TextView(context).apply {
+                        text = field.label
+                        textSize = 12f
+                        setTextColor(ContextCompat.getColor(context, R.color.accent_text))
+                        background = ContextCompat.getDrawable(context, R.drawable.bg_surface_rounded)
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(8) }
+                    })
+                }
+
+                "row" -> {
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+                    field.children.forEachIndexed { idx, child ->
+                        val col = LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                if (idx < field.children.size - 1) marginEnd = dp(8)
+                            }
+                        }
+                        renderFieldList(col, listOf(child), externalBindings)
+                        row.addView(col)
+                    }
+                    fieldWrapper.addView(row)
+                }
+
+                "chips" -> {
+                    if (field.label.isNotBlank()) {
+                        fieldWrapper.addView(TextView(context).apply {
+                            text = field.label
+                            textSize = 12f
+                            setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                            setPadding(0, dp(8), 0, dp(4))
+                        })
+                    }
+                    val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+                    val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    val chipButtons = mutableListOf<Pair<String, MaterialButton>>()
+                    val initialVal = values[fKey]?.toString() ?: field.defaultValue?.toString()
+                        ?: field.options.firstOrNull()?.value.orEmpty()
+                    values[fKey] = initialVal
+
+                    fun updateChipSelection(activeValue: String) {
+                        for ((optVal, btn) in chipButtons) {
+                            val selected = optVal == activeValue
+                            btn.setBackgroundColor(
+                                ContextCompat.getColor(context, if (selected) R.color.selected_bg else R.color.bg_secondary)
+                            )
+                            btn.setTextColor(
+                                ContextCompat.getColor(context, if (selected) R.color.selected_fg else R.color.text_primary)
+                            )
+                        }
+                    }
+
+                    for (opt in field.options) {
+                        val b = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                            text = opt.label
+                            textSize = 12f
+                            setOnClickListener {
+                                values[fKey] = opt.value
+                                updateChipSelection(opt.value)
+                                evaluateConditions()
+                                onStateChanged?.invoke()
+                            }
+                        }
+                        chipButtons.add(opt.value to b)
+                        chipRow.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(6) })
+                    }
+                    updateChipSelection(initialVal)
+                    val updater: (Any?) -> Unit = { v ->
+                        val target = v?.toString() ?: ""
+                        values[fKey] = target
+                        updateChipSelection(target)
+                        evaluateConditions()
+                    }
+                    updaters[fKey] = updater
+                    externalBindings?.put(fKey, updater)
+                    scroll.addView(chipRow)
+                    fieldWrapper.addView(scroll)
+                }
+
                 "select" -> {
                     val labelView = TextView(context).apply {
                         text = field.label
@@ -79,7 +224,7 @@ class DynamicFormController(
                         setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                         setPadding(0, dp(8), 0, dp(4))
                     }
-                    container.addView(labelView)
+                    fieldWrapper.addView(labelView)
 
                     val spinner = Spinner(context).apply {
                         background = ContextCompat.getDrawable(context, R.drawable.bg_surface_rounded)
@@ -100,10 +245,11 @@ class DynamicFormController(
 
                     var suppressing = false
                     spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-                        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                             if (suppressing) return
                             val chosen = field.options.getOrNull(position)?.value ?: return
                             values[fKey] = chosen
+                            evaluateConditions()
                             onStateChanged?.invoke()
                         }
                         override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
@@ -116,11 +262,12 @@ class DynamicFormController(
                             suppressing = true
                             spinner.setSelection(idx, false)
                             suppressing = false
+                            evaluateConditions()
                         }
                     }
                     updaters[fKey] = updater
                     externalBindings?.put(fKey, updater)
-                    container.addView(
+                    fieldWrapper.addView(
                         spinner,
                         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     )
@@ -139,6 +286,7 @@ class DynamicFormController(
                     sw.setOnCheckedChangeListener { _, isChecked ->
                         if (suppressing) return@setOnCheckedChangeListener
                         values[fKey] = isChecked
+                        evaluateConditions()
                         onStateChanged?.invoke()
                     }
                     val updater: (Any?) -> Unit = { v ->
@@ -149,13 +297,14 @@ class DynamicFormController(
                         suppressing = true
                         sw.isChecked = b
                         suppressing = false
+                        evaluateConditions()
                     }
                     updaters[fKey] = updater
                     externalBindings?.put(fKey, updater)
-                    container.addView(sw)
+                    fieldWrapper.addView(sw)
 
                     if (field.hint.isNotBlank()) {
-                        container.addView(TextView(context).apply {
+                        fieldWrapper.addView(TextView(context).apply {
                             text = field.hint
                             textSize = 11.5f
                             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
@@ -188,7 +337,7 @@ class DynamicFormController(
                     }
                     header.addView(lbl)
                     header.addView(badge)
-                    container.addView(header)
+                    fieldWrapper.addView(header)
 
                     val slider = Slider(context).apply {
                         valueFrom = field.min
@@ -213,24 +362,20 @@ class DynamicFormController(
                     }
                     updaters[fKey] = updater
                     externalBindings?.put(fKey, updater)
-                    container.addView(slider)
+                    fieldWrapper.addView(slider)
                 }
 
                 "presets" -> {
                     if (field.label.isNotBlank()) {
-                        container.addView(TextView(context).apply {
+                        fieldWrapper.addView(TextView(context).apply {
                             text = field.label
                             textSize = 12f
                             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                             setPadding(0, dp(8), 0, dp(4))
                         })
                     }
-                    val scroll = HorizontalScrollView(context).apply {
-                        isHorizontalScrollBarEnabled = false
-                    }
-                    val row = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                    }
+                    val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+                    val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                     for (item in field.items) {
                         val btn = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                             text = item.label
@@ -241,6 +386,7 @@ class DynamicFormController(
                                     externalBindings?.get(k)?.invoke(v)
                                     updaters[k]?.invoke(v)
                                 }
+                                evaluateConditions()
                                 onStateChanged?.invoke()
                             }
                         }
@@ -250,11 +396,11 @@ class DynamicFormController(
                         row.addView(btn, lp)
                     }
                     scroll.addView(row)
-                    container.addView(scroll)
+                    fieldWrapper.addView(scroll)
                 }
 
                 else -> {
-                    // text, number, password
+                    // text, number, password, textarea
                     val til = TextInputLayout(
                         context,
                         null,
@@ -276,7 +422,12 @@ class DynamicFormController(
                         inputType = when (field.type) {
                             "number" -> InputType.TYPE_CLASS_NUMBER
                             "password" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                            "textarea" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                             else -> InputType.TYPE_CLASS_TEXT
+                        }
+                        if (field.type == "textarea") {
+                            minLines = 2
+                            maxLines = 5
                         }
                     }
                     var suppressing = false
@@ -297,9 +448,11 @@ class DynamicFormController(
                     updaters[fKey] = updater
                     externalBindings?.put(fKey, updater)
                     til.addView(edit)
-                    container.addView(til)
+                    fieldWrapper.addView(til)
                 }
             }
+
+            container.addView(fieldWrapper)
         }
     }
 }

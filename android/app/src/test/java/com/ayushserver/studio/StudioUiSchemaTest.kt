@@ -20,7 +20,10 @@ class StudioUiSchemaTest {
 
         val schema = StudioUiRepository.parseSchema(file.readText(), "Test")
         assertTrue(schema.uiVersion.startsWith("1.8.2"))
+        assertEquals(2, schema.schemaVersion)
         assertEquals(5, schema.navigation.size)
+        assertEquals(6, schema.home.blocks.size)
+        assertEquals(5, schema.dashboard.blocks.size)
         assertTrue(schema.mediaStudio.quickPresets.isNotEmpty())
         assertTrue(schema.mediaStudio.operations.size >= 4)
         assertEquals(8, schema.pdfStudio.tools.size)

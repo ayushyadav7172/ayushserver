@@ -480,6 +480,28 @@ class StudioMediaController(
             operations.put("audioOnly", JSONObject().put("enabled", !muteAudio))
         }
 
+        // Generic template-driven operations added dynamically via studio-ui.json
+        val activeTemplateOp = schema?.operations?.firstOrNull { op ->
+            op.commandTemplate.isNotBlank() && opSwitches[op.id]?.isChecked == true
+        }
+        if (activeTemplateOp != null && !anyEnabled) {
+            var renderedCmd = activeTemplateOp.commandTemplate
+            val opForm = opFormControllers[activeTemplateOp.id]
+            if (opForm != null) {
+                for (field in activeTemplateOp.fields) {
+                    val v = opForm.values["${activeTemplateOp.id}.${field.key}"]?.toString()
+                        ?: field.defaultValue?.toString()
+                        ?: ""
+                    renderedCmd = renderedCmd.replace("{${field.key}}", v)
+                }
+            }
+            val tplPayload = JSONObject()
+                .put("command", renderedCmd)
+                .put("filePath", file.path)
+            dispatchMediaJob("/api/run-custom", tplPayload)
+            return
+        }
+
         if (!anyEnabled) {
             Toast.makeText(context, "Enable at least one operation above.", Toast.LENGTH_SHORT).show()
             return

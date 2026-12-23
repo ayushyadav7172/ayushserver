@@ -1,16 +1,80 @@
 {
-  "schemaVersion": 1,
-  "uiVersion": "1.8.2-dev1.1",
+  "schemaVersion": 2,
+  "uiVersion": "1.8.2-dev2",
   "appTitle": "AyushServer Studio",
   "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
   "announcement": "",
+  "theme": {
+    "showParticles": true,
+    "cardCornerRadiusDp": 14
+  },
+  "header": {
+    "showSyncButton": true,
+    "syncButtonText": "Sync UI",
+    "autoCheckSyncOnLaunch": true
+  },
   "navigation": [
-    { "id": "home", "title": "Home", "enabled": true },
-    { "id": "media", "title": "Media", "enabled": true },
-    { "id": "pdf", "title": "PDF", "enabled": true },
-    { "id": "image", "title": "Image", "enabled": true },
-    { "id": "dashboard", "title": "Dashboard", "enabled": true }
+    { "id": "home", "title": "Home", "enabled": true, "icon": "home" },
+    { "id": "media", "title": "Media", "enabled": true, "icon": "media" },
+    { "id": "pdf", "title": "PDF", "enabled": true, "icon": "pdf" },
+    { "id": "image", "title": "Image", "enabled": true, "icon": "image" },
+    { "id": "dashboard", "title": "Dashboard", "enabled": true, "icon": "dashboard" }
   ],
+  "home": {
+    "blocks": [
+      {
+        "id": "server_status",
+        "type": "server_status",
+        "visible": true,
+        "config": {
+          "showAddressControls": true
+        }
+      },
+      {
+        "id": "server_actions",
+        "type": "server_actions",
+        "visible": true,
+        "buttons": [
+          { "id": "start", "label": "Start", "style": "start", "action": "server:start", "weight": 1 },
+          { "id": "stop", "label": "Stop", "style": "stop", "action": "server:stop", "weight": 1 },
+          { "id": "restart", "label": "Restart", "style": "restart", "action": "server:restart", "weight": 1 }
+        ]
+      },
+      {
+        "id": "home_row_1",
+        "type": "button_row",
+        "visible": true,
+        "buttons": [
+          { "id": "logs", "label": "Server Logs", "style": "outlined", "action": "open_screen:logs", "weight": 1 },
+          { "id": "settings", "label": "Settings", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 }
+        ]
+      },
+      {
+        "id": "home_row_2",
+        "type": "button_row",
+        "visible": true,
+        "buttons": [
+          { "id": "more_apps", "label": "More Apps", "style": "tonal", "action": "open_screen:more_apps", "weight": 1 },
+          { "id": "web_fallback", "label": "Web Fallback", "style": "outlined", "action": "open_webview:/", "weight": 1 }
+        ]
+      },
+      {
+        "id": "sync_card",
+        "type": "sync_card",
+        "title": "Dynamic UI & GitHub Live Sync",
+        "visible": true,
+        "buttons": [
+          { "id": "sync_now", "label": "Sync Dynamic UI & Backend from GitHub", "style": "tonal", "action": "sync_github" }
+        ]
+      },
+      {
+        "id": "runtime_card",
+        "type": "runtime_card",
+        "title": "Embedded Runtime & Storage",
+        "visible": true
+      }
+    ]
+  },
   "mediaStudio": {
     "title": "Media Studio (FFmpeg)",
     "subtitle": "Convert, compress, trim, extract audio, or run custom FFmpeg commands natively in-app.",
@@ -119,18 +183,24 @@
             ]
           },
           {
-            "key": "width",
-            "label": "Width px (e.g. 1280)",
-            "type": "number",
-            "default": "",
-            "hint": ""
-          },
-          {
-            "key": "height",
-            "label": "Height px (e.g. 720)",
-            "type": "number",
-            "default": "",
-            "hint": ""
+            "key": "dimensionsRow",
+            "type": "row",
+            "fields": [
+              {
+                "key": "width",
+                "label": "Width px",
+                "type": "number",
+                "default": "",
+                "hint": "e.g. 1280"
+              },
+              {
+                "key": "height",
+                "label": "Height px",
+                "type": "number",
+                "default": "",
+                "hint": "e.g. 720"
+              }
+            ]
           },
           {
             "key": "crf",
@@ -153,6 +223,7 @@
             "label": "Hardware Target Bitrate",
             "type": "select",
             "default": "2M",
+            "showIf": { "hardwareAccel": true },
             "options": [
               { "value": "1M", "label": "1 Mbps — High compression" },
               { "value": "2M", "label": "2 Mbps — Balanced" },
@@ -169,18 +240,24 @@
         "enabledByDefault": false,
         "fields": [
           {
-            "key": "start",
-            "label": "Start (HH:MM:SS)",
-            "type": "text",
-            "default": "00:00:00",
-            "hint": ""
-          },
-          {
-            "key": "end",
-            "label": "End (HH:MM:SS, e.g. 00:01:00)",
-            "type": "text",
-            "default": "",
-            "hint": ""
+            "key": "trimRow",
+            "type": "row",
+            "fields": [
+              {
+                "key": "start",
+                "label": "Start (HH:MM:SS)",
+                "type": "text",
+                "default": "00:00:00",
+                "hint": "00:00:00"
+              },
+              {
+                "key": "end",
+                "label": "End (HH:MM:SS)",
+                "type": "text",
+                "default": "",
+                "hint": "00:01:00"
+              }
+            ]
           }
         ]
       },
@@ -230,10 +307,10 @@
         "fields": [
           {
             "key": "password",
-            "label": "PDF Password (blank if owner-locked)",
+            "label": "PDF Password",
             "type": "password",
             "default": "",
-            "hint": ""
+            "hint": "Leave blank if owner-locked only"
           }
         ]
       },
@@ -283,10 +360,10 @@
         "fields": [
           {
             "key": "pages",
-            "label": "Page Ranges (e.g. 1-3, 5, 7-9)",
+            "label": "Page Ranges",
             "type": "text",
             "default": "1-3",
-            "hint": ""
+            "hint": "e.g. 1-3, 5, 7-9"
           }
         ]
       },
@@ -303,12 +380,12 @@
           {
             "key": "angle",
             "label": "Rotation Angle",
-            "type": "select",
+            "type": "chips",
             "default": "90",
             "options": [
               { "value": "90", "label": "90° Clockwise" },
               { "value": "180", "label": "180° Flip" },
-              { "value": "270", "label": "270° (90° Counter-Clockwise)" }
+              { "value": "270", "label": "270° CCW" }
             ]
           }
         ]
@@ -337,11 +414,11 @@
           {
             "key": "format",
             "label": "Image Format",
-            "type": "select",
+            "type": "chips",
             "default": "jpg",
             "options": [
-              { "value": "jpg", "label": "JPG — Smaller size" },
-              { "value": "png", "label": "PNG — Lossless crisp text" }
+              { "value": "jpg", "label": "JPG (Smaller)" },
+              { "value": "png", "label": "PNG (Crisp)" }
             ]
           },
           {
@@ -354,18 +431,24 @@
             "default": 156
           },
           {
-            "key": "firstPage",
-            "label": "First Page (optional)",
-            "type": "number",
-            "default": "",
-            "hint": ""
-          },
-          {
-            "key": "lastPage",
-            "label": "Last Page (optional)",
-            "type": "number",
-            "default": "",
-            "hint": ""
+            "key": "pageRangeRow",
+            "type": "row",
+            "fields": [
+              {
+                "key": "firstPage",
+                "label": "First Page",
+                "type": "number",
+                "default": "",
+                "hint": "1"
+              },
+              {
+                "key": "lastPage",
+                "label": "Last Page",
+                "type": "number",
+                "default": "",
+                "hint": "All"
+              }
+            ]
           }
         ]
       },
@@ -384,12 +467,12 @@
             "label": "Watermark Text",
             "type": "text",
             "default": "CONFIDENTIAL",
-            "hint": ""
+            "hint": "Enter watermark text"
           },
           {
             "key": "position",
             "label": "Placement",
-            "type": "select",
+            "type": "chips",
             "default": "diagonal",
             "options": [
               { "value": "diagonal", "label": "Diagonal Center" },
@@ -428,13 +511,13 @@
           {
             "key": "format",
             "label": "Output Format",
-            "type": "select",
+            "type": "chips",
             "default": "webp",
             "options": [
-              { "value": "jpeg", "label": "JPG (MozJPEG)" },
-              { "value": "png", "label": "PNG (Lossless)" },
-              { "value": "webp", "label": "WebP (Modern)" },
-              { "value": "avif", "label": "AVIF (Next-Gen Compact)" }
+              { "value": "jpeg", "label": "JPG" },
+              { "value": "png", "label": "PNG" },
+              { "value": "webp", "label": "WebP" },
+              { "value": "avif", "label": "AVIF" }
             ]
           },
           {
@@ -476,8 +559,8 @@
           },
           {
             "key": "format",
-            "label": "Output Format (optional)",
-            "type": "select",
+            "label": "Output Format",
+            "type": "chips",
             "default": "jpeg",
             "options": [
               { "value": "jpeg", "label": "JPG" },
@@ -510,15 +593,15 @@
             "label": "Target Size (e.g. 250 KB or 1.5 MB)",
             "type": "text",
             "default": "300 KB",
-            "hint": ""
+            "hint": "250 KB"
           },
           {
             "key": "format",
             "label": "Output Format",
-            "type": "select",
+            "type": "chips",
             "default": "jpeg",
             "options": [
-              { "value": "jpeg", "label": "JPG (Best for exact KB)" },
+              { "value": "jpeg", "label": "JPG" },
               { "value": "webp", "label": "WebP" },
               { "value": "avif", "label": "AVIF" }
             ]
@@ -545,31 +628,39 @@
           {
             "key": "resizeMode",
             "label": "Resize Mode",
-            "type": "select",
+            "type": "chips",
             "default": "dimensions",
             "options": [
-              { "value": "dimensions", "label": "Dimensions (Width / Height)" },
-              { "value": "percent", "label": "Percentage Scale" }
+              { "value": "dimensions", "label": "Dimensions (px)" },
+              { "value": "percent", "label": "Percentage (%)" }
             ]
           },
           {
-            "key": "width",
-            "label": "Width (px)",
-            "type": "number",
-            "default": "1280",
-            "hint": ""
-          },
-          {
-            "key": "height",
-            "label": "Height px (blank = Auto)",
-            "type": "number",
-            "default": "",
-            "hint": ""
+            "key": "resizeDimRow",
+            "type": "row",
+            "showIf": { "resizeMode": "dimensions" },
+            "fields": [
+              {
+                "key": "width",
+                "label": "Width (px)",
+                "type": "number",
+                "default": "1280",
+                "hint": "1280"
+              },
+              {
+                "key": "height",
+                "label": "Height (px)",
+                "type": "number",
+                "default": "",
+                "hint": "Auto"
+              }
+            ]
           },
           {
             "key": "resizePercent",
-            "label": "Scale % (when Percentage Mode selected)",
+            "label": "Scale Percentage (%)",
             "type": "slider",
+            "showIf": { "resizeMode": "percent" },
             "min": 10,
             "max": 200,
             "step": 10,
@@ -602,7 +693,7 @@
             "label": "Watermark Text",
             "type": "text",
             "default": "AyushServer",
-            "hint": ""
+            "hint": "Enter text"
           },
           {
             "key": "watermarkPosition",
@@ -622,7 +713,7 @@
           {
             "key": "watermarkColor",
             "label": "Text Color",
-            "type": "select",
+            "type": "chips",
             "default": "white",
             "options": [
               { "value": "white", "label": "White" },
@@ -633,7 +724,7 @@
           {
             "key": "watermarkSize",
             "label": "Text Size",
-            "type": "select",
+            "type": "chips",
             "default": "medium",
             "options": [
               { "value": "small", "label": "Small" },
@@ -662,6 +753,13 @@
     "showCleanupCard": true,
     "showBackupCard": true,
     "showJobsCard": true,
-    "showToolsCard": true
+    "showToolsCard": true,
+    "blocks": [
+      { "id": "jobs", "type": "jobs", "title": "Queue & Recent Jobs", "visible": true },
+      { "id": "simpleserver", "type": "simpleserver", "title": "Simple HTTP Server (SHTTPS)", "visible": true },
+      { "id": "cleanup", "type": "cleanup", "title": "Storage Cleanup", "visible": true },
+      { "id": "backup", "type": "backup", "title": "SQLite Database Backups", "visible": true },
+      { "id": "tools", "type": "tools", "title": "System & Engines", "visible": true }
+    ]
   }
 }

@@ -5,10 +5,43 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+data class UiThemeSchema(
+    val showParticles: Boolean = true,
+    val cardCornerRadiusDp: Float = 14f,
+    val accentColor: String = ""
+)
+
+data class UiHeaderSchema(
+    val showSyncButton: Boolean = true,
+    val syncButtonText: String = "Sync UI",
+    val autoCheckSyncOnLaunch: Boolean = true
+)
+
 data class UiNavTab(
     val id: String,
     val title: String,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val icon: String = ""
+)
+
+data class UiButtonSpec(
+    val id: String = "",
+    val label: String,
+    val style: String = "outlined", // primary, tonal, outlined, start, stop, restart
+    val action: String = "",
+    val weight: Float = 1f,
+    val visible: Boolean = true
+)
+
+data class UiDynamicBlock(
+    val id: String,
+    val type: String, // server_status, server_actions, button_row, info_banner, sync_card, runtime_card, api_card, jobs, simpleserver, cleanup, backup, tools
+    val title: String = "",
+    val subtitle: String = "",
+    val endpoint: String = "",
+    val visible: Boolean = true,
+    val buttons: List<UiButtonSpec> = emptyList(),
+    val config: Map<String, Any?> = emptyMap()
 )
 
 data class UiSelectOption(
@@ -32,7 +65,9 @@ data class UiFieldSpec(
     val max: Float = 100f,
     val step: Float = 1f,
     val scaleDivide: Float = 1f,
-    val items: List<UiPresetItem> = emptyList()
+    val items: List<UiPresetItem> = emptyList(),
+    val showIf: Map<String, List<String>> = emptyMap(),
+    val children: List<UiFieldSpec> = emptyList()
 )
 
 data class UiMediaQuickPreset(
@@ -48,6 +83,7 @@ data class UiMediaOperation(
     val title: String,
     val tag: String,
     val enabledByDefault: Boolean,
+    val commandTemplate: String = "",
     val fields: List<UiFieldSpec>
 )
 
@@ -83,6 +119,10 @@ data class UiToolStudioSchema(
     val tools: List<UiToolSpec>
 )
 
+data class UiHomeSchema(
+    val blocks: List<UiDynamicBlock>
+)
+
 data class UiDashboardSchema(
     val title: String,
     val subtitle: String,
@@ -90,7 +130,8 @@ data class UiDashboardSchema(
     val showCleanupCard: Boolean,
     val showBackupCard: Boolean,
     val showJobsCard: Boolean,
-    val showToolsCard: Boolean
+    val showToolsCard: Boolean,
+    val blocks: List<UiDynamicBlock> = emptyList()
 )
 
 data class StudioUiSchema(
@@ -100,7 +141,10 @@ data class StudioUiSchema(
     val appSubtitle: String,
     val announcement: String,
     val sourceLabel: String,
+    val theme: UiThemeSchema,
+    val header: UiHeaderSchema,
     val navigation: List<UiNavTab>,
+    val home: UiHomeSchema,
     val mediaStudio: UiMediaStudioSchema,
     val pdfStudio: UiToolStudioSchema,
     val imageStudio: UiToolStudioSchema,
@@ -129,6 +173,21 @@ object StudioUiRepository {
 
     fun parseSchema(rawJson: String, sourceLabel: String = "JSON"): StudioUiSchema {
         val root = JSONObject(rawJson)
+
+        val themeObj = root.optJSONObject("theme") ?: JSONObject()
+        val themeSchema = UiThemeSchema(
+            showParticles = themeObj.optBoolean("showParticles", true),
+            cardCornerRadiusDp = themeObj.optDouble("cardCornerRadiusDp", 14.0).toFloat().coerceIn(4f, 28f),
+            accentColor = themeObj.optString("accentColor", "").trim()
+        )
+
+        val headerObj = root.optJSONObject("header") ?: JSONObject()
+        val headerSchema = UiHeaderSchema(
+            showSyncButton = headerObj.optBoolean("showSyncButton", true),
+            syncButtonText = headerObj.optString("syncButtonText", "Sync UI"),
+            autoCheckSyncOnLaunch = headerObj.optBoolean("autoCheckSyncOnLaunch", true)
+        )
+
         val navArr = root.optJSONArray("navigation") ?: JSONArray()
         val navList = mutableListOf<UiNavTab>()
         for (i in 0 until navArr.length()) {
@@ -139,7 +198,8 @@ object StudioUiRepository {
                     UiNavTab(
                         id = id,
                         title = o.optString("title", id.replaceFirstChar { it.uppercase() }),
-                        enabled = o.optBoolean("enabled", true)
+                        enabled = o.optBoolean("enabled", true),
+                        icon = o.optString("icon", id)
                     )
                 )
             }
@@ -147,14 +207,17 @@ object StudioUiRepository {
         if (navList.isEmpty()) {
             navList.addAll(
                 listOf(
-                    UiNavTab("home", "Home", true),
-                    UiNavTab("media", "Media", true),
-                    UiNavTab("pdf", "PDF", true),
-                    UiNavTab("image", "Image", true),
-                    UiNavTab("dashboard", "Dashboard", true)
+                    UiNavTab("home", "Home", true, "home"),
+                    UiNavTab("media", "Media", true, "media"),
+                    UiNavTab("pdf", "PDF", true, "pdf"),
+                    UiNavTab("image", "Image", true, "image"),
+                    UiNavTab("dashboard", "Dashboard", true, "dashboard")
                 )
             )
         }
+
+        val homeObj = root.optJSONObject("home") ?: JSONObject()
+        val homeBlocks = parseBlocks(homeObj.optJSONArray("blocks")).ifEmpty { defaultHomeBlocks() }
 
         val mediaObj = root.optJSONObject("mediaStudio") ?: JSONObject()
         val quickPresets = parseQuickPresets(mediaObj.optJSONArray("quickPresets"))
@@ -165,14 +228,26 @@ object StudioUiRepository {
         val imageObj = root.optJSONObject("imageStudio") ?: JSONObject()
         val dashObj = root.optJSONObject("dashboard") ?: JSONObject()
 
+        val showSimple = dashObj.optBoolean("showSimpleServerCard", true)
+        val showCleanup = dashObj.optBoolean("showCleanupCard", true)
+        val showBackup = dashObj.optBoolean("showBackupCard", true)
+        val showJobs = dashObj.optBoolean("showJobsCard", true)
+        val showTools = dashObj.optBoolean("showToolsCard", true)
+        val dashBlocks = parseBlocks(dashObj.optJSONArray("blocks")).ifEmpty {
+            defaultDashboardBlocks(showJobs, showSimple, showCleanup, showBackup, showTools)
+        }
+
         return StudioUiSchema(
-            schemaVersion = root.optInt("schemaVersion", 1),
+            schemaVersion = root.optInt("schemaVersion", 2),
             uiVersion = root.optString("uiVersion", BuildConfig.VERSION_NAME),
             appTitle = root.optString("appTitle", "AyushServer Studio"),
             appSubtitle = root.optString("appSubtitle", "Native Media • PDF • Image • Dynamic GitHub Sync"),
             announcement = root.optString("announcement", "").trim(),
             sourceLabel = sourceLabel,
+            theme = themeSchema,
+            header = headerSchema,
             navigation = navList,
+            home = UiHomeSchema(blocks = homeBlocks),
             mediaStudio = UiMediaStudioSchema(
                 title = mediaObj.optString("title", "Media Studio (FFmpeg)"),
                 subtitle = mediaObj.optString("subtitle", "Convert, compress, trim, or extract audio natively."),
@@ -193,14 +268,100 @@ object StudioUiRepository {
             dashboard = UiDashboardSchema(
                 title = dashObj.optString("title", "Dashboard & Control Center"),
                 subtitle = dashObj.optString("subtitle", "Queue, cleanup, backups, Simple HTTP Server & sync."),
-                showSimpleServerCard = dashObj.optBoolean("showSimpleServerCard", true),
-                showCleanupCard = dashObj.optBoolean("showCleanupCard", true),
-                showBackupCard = dashObj.optBoolean("showBackupCard", true),
-                showJobsCard = dashObj.optBoolean("showJobsCard", true),
-                showToolsCard = dashObj.optBoolean("showToolsCard", true)
+                showSimpleServerCard = showSimple,
+                showCleanupCard = showCleanup,
+                showBackupCard = showBackup,
+                showJobsCard = showJobs,
+                showToolsCard = showTools,
+                blocks = dashBlocks
             )
         )
     }
+
+    private fun parseBlocks(arr: JSONArray?): List<UiDynamicBlock> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<UiDynamicBlock>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val type = o.optString("type", "")
+            if (type.isBlank()) continue
+            val btnsArr = o.optJSONArray("buttons")
+            val btns = mutableListOf<UiButtonSpec>()
+            if (btnsArr != null) {
+                for (j in 0 until btnsArr.length()) {
+                    val b = btnsArr.optJSONObject(j) ?: continue
+                    btns.add(
+                        UiButtonSpec(
+                            id = b.optString("id", ""),
+                            label = b.optString("label", "Button"),
+                            style = b.optString("style", "outlined"),
+                            action = b.optString("action", ""),
+                            weight = b.optDouble("weight", 1.0).toFloat().coerceAtLeast(0.2f),
+                            visible = b.optBoolean("visible", true)
+                        )
+                    )
+                }
+            }
+            list.add(
+                UiDynamicBlock(
+                    id = o.optString("id", "block_$i"),
+                    type = type,
+                    title = o.optString("title", ""),
+                    subtitle = o.optString("subtitle", ""),
+                    endpoint = o.optString("endpoint", ""),
+                    visible = o.optBoolean("visible", true),
+                    buttons = btns,
+                    config = jsonObjectToMap(o.optJSONObject("config"))
+                )
+            )
+        }
+        return list
+    }
+
+    private fun defaultHomeBlocks(): List<UiDynamicBlock> = listOf(
+        UiDynamicBlock(id = "server_status", type = "server_status", title = "Server Status"),
+        UiDynamicBlock(
+            id = "server_actions",
+            type = "server_actions",
+            buttons = listOf(
+                UiButtonSpec(id = "start", label = "Start", style = "start", action = "server:start"),
+                UiButtonSpec(id = "stop", label = "Stop", style = "stop", action = "server:stop"),
+                UiButtonSpec(id = "restart", label = "Restart", style = "restart", action = "server:restart")
+            )
+        ),
+        UiDynamicBlock(
+            id = "home_row_1",
+            type = "button_row",
+            buttons = listOf(
+                UiButtonSpec(id = "logs", label = "Server Logs", style = "outlined", action = "open_screen:logs"),
+                UiButtonSpec(id = "settings", label = "Settings", style = "outlined", action = "open_screen:app_settings")
+            )
+        ),
+        UiDynamicBlock(
+            id = "home_row_2",
+            type = "button_row",
+            buttons = listOf(
+                UiButtonSpec(id = "more_apps", label = "More Apps", style = "tonal", action = "open_screen:more_apps"),
+                UiButtonSpec(id = "web_fallback", label = "Web Fallback", style = "outlined", action = "open_webview:/")
+            )
+        ),
+        UiDynamicBlock(id = "sync_card", type = "sync_card", title = "Dynamic UI & GitHub Live Sync"),
+        UiDynamicBlock(id = "runtime_card", type = "runtime_card", title = "Embedded Runtime & Storage")
+    )
+
+    private fun defaultDashboardBlocks(
+        showJobs: Boolean,
+        showSimple: Boolean,
+        showCleanup: Boolean,
+        showBackup: Boolean,
+        showTools: Boolean
+    ): List<UiDynamicBlock> = listOf(
+        UiDynamicBlock(id = "jobs", type = "jobs", title = "Queue & Recent Jobs", visible = showJobs),
+        UiDynamicBlock(id = "simpleserver", type = "simpleserver", title = "Simple HTTP Server (SHTTPS)", visible = showSimple),
+        UiDynamicBlock(id = "cleanup", type = "cleanup", title = "Storage Cleanup", visible = showCleanup),
+        UiDynamicBlock(id = "backup", type = "backup", title = "SQLite Database Backups", visible = showBackup),
+        UiDynamicBlock(id = "tools", type = "tools", title = "System & Engines", visible = showTools)
+    )
 
     private fun parseQuickPresets(arr: JSONArray?): List<UiMediaQuickPreset> {
         if (arr == null) return emptyList()
@@ -232,6 +393,7 @@ object StudioUiRepository {
                     title = o.optString("title", "Operation"),
                     tag = o.optString("tag", ""),
                     enabledByDefault = o.optBoolean("enabledByDefault", false),
+                    commandTemplate = o.optString("commandTemplate", ""),
                     fields = parseFields(o.optJSONArray("fields"))
                 )
             )
@@ -306,6 +468,28 @@ object StudioUiRepository {
                     )
                 }
             }
+
+            val showIfObj = o.optJSONObject("showIf")
+            val showIfMap = linkedMapOf<String, List<String>>()
+            if (showIfObj != null) {
+                val keys = showIfObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = showIfObj.opt(k)
+                    val allowed = mutableListOf<String>()
+                    if (v is JSONArray) {
+                        for (j in 0 until v.length()) {
+                            allowed.add(v.opt(j)?.toString() ?: "")
+                        }
+                    } else if (v != null && v != JSONObject.NULL) {
+                        allowed.add(v.toString())
+                    }
+                    if (allowed.isNotEmpty()) {
+                        showIfMap[k] = allowed
+                    }
+                }
+            }
+
             val defVal: Any? = if (o.has("default") && !o.isNull("default")) o.get("default") else null
             list.add(
                 UiFieldSpec(
@@ -319,7 +503,9 @@ object StudioUiRepository {
                     max = o.optDouble("max", 100.0).toFloat(),
                     step = o.optDouble("step", 1.0).toFloat().coerceAtLeast(1f),
                     scaleDivide = o.optDouble("scaleDivide", 1.0).toFloat().let { if (it <= 0f) 1f else it },
-                    items = items
+                    items = items,
+                    showIf = showIfMap,
+                    children = parseFields(o.optJSONArray("fields"))
                 )
             )
         }
@@ -339,21 +525,22 @@ object StudioUiRepository {
 
     private const val FALLBACK_SCHEMA_JSON = """
     {
-      "schemaVersion": 1,
-      "uiVersion": "1.8.2-dev1",
+      "schemaVersion": 2,
+      "uiVersion": "1.8.2-dev2",
       "appTitle": "AyushServer Studio",
       "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
       "navigation": [
-        {"id":"home","title":"Home","enabled":true},
-        {"id":"media","title":"Media","enabled":true},
-        {"id":"pdf","title":"PDF","enabled":true},
-        {"id":"image","title":"Image","enabled":true},
-        {"id":"dashboard","title":"Dashboard","enabled":true}
+        {"id":"home","title":"Home","enabled":true,"icon":"home"},
+        {"id":"media","title":"Media","enabled":true,"icon":"media"},
+        {"id":"pdf","title":"PDF","enabled":true,"icon":"pdf"},
+        {"id":"image","title":"Image","enabled":true,"icon":"image"},
+        {"id":"dashboard","title":"Dashboard","enabled":true,"icon":"dashboard"}
       ],
+      "home": {"blocks": []},
       "mediaStudio": {"title":"Media Studio (FFmpeg)","subtitle":"Sync from GitHub to load all dynamic presets.","quickPresets":[],"operations":[],"customCommands":[]},
       "pdfStudio": {"title":"PDF & Docs Studio","subtitle":"Sync from GitHub to load all PDF tools.","tools":[]},
       "imageStudio": {"title":"Image Studio (Sharp)","subtitle":"Sync from GitHub to load all Image tools.","tools":[]},
-      "dashboard": {"title":"Dashboard","subtitle":"Control center"}
+      "dashboard": {"title":"Dashboard","subtitle":"Control center","blocks":[]}
     }
     """
 }

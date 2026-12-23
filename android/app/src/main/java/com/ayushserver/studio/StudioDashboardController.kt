@@ -2,6 +2,8 @@ package com.ayushserver.studio
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,9 +21,10 @@ class StudioDashboardController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val rootContainer: ViewGroup,
-    private val onSyncRequested: () -> Unit
+    private val host: DynamicHostCallbacks
 ) {
     private var schema: UiDashboardSchema? = null
+    private var cardCornerRadiusDp: Float = 14f
 
     private var txtQueueInfo: TextView? = null
     private var txtJobsList: TextView? = null
@@ -30,8 +33,9 @@ class StudioDashboardController(
     private var txtSimpleServerInfo: TextView? = null
     private var txtToolsInfo: TextView? = null
 
-    fun bindSchema(dashSchema: UiDashboardSchema) {
+    fun bindSchema(dashSchema: UiDashboardSchema, cardRadiusDp: Float = 14f) {
         this.schema = dashSchema
+        this.cardCornerRadiusDp = cardRadiusDp
         buildUi()
     }
 
@@ -81,8 +85,8 @@ class StudioDashboardController(
 
             try {
                 val shttp = LocalStudioApiClient.requestJson("GET", "/api/simpleserver-status")
-                val running = shttp.optBoolean("running", false)
-                val port = shttp.optInt("port", 8080)
+                val running = shttp.optBoolean("online", shttp.optBoolean("running", false))
+                val port = shttp.optInt("port", 5000)
                 txtSimpleServerInfo?.text = if (running) "Running on port $port" else "Stopped (port $port)"
             } catch (_: Exception) {
             }
@@ -101,11 +105,17 @@ class StudioDashboardController(
     private fun buildUi() {
         val s = schema ?: return
         rootContainer.removeAllViews()
+        txtQueueInfo = null
+        txtJobsList = null
+        txtCleanupInfo = null
+        txtBackupsInfo = null
+        txtSimpleServerInfo = null
+        txtToolsInfo = null
 
         rootContainer.addView(TextView(context).apply {
             text = s.title
             textSize = 20f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
         })
         rootContainer.addView(TextView(context).apply {
@@ -116,8 +126,10 @@ class StudioDashboardController(
         })
 
         val topRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnRefresh = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
-            text = "Refresh Metrics"
+        val btnRefresh = DynamicActionExecutor.createStyledButton(
+            context,
+            UiButtonSpec(label = "Refresh Metrics", style = "primary")
+        ).apply {
             setOnClickListener {
                 scope.launch {
                     try {
@@ -129,159 +141,192 @@ class StudioDashboardController(
                 }
             }
         }
-        val btnSync = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Sync UI (GitHub)"
-            backgroundTintList = ContextCompat.getColorStateList(context, R.color.button_tonal_bg)
-            setTextColor(ContextCompat.getColor(context, R.color.button_tonal_fg))
-            setOnClickListener { onSyncRequested() }
+        val btnSync = DynamicActionExecutor.createStyledButton(
+            context,
+            UiButtonSpec(label = "Sync UI (GitHub)", style = "tonal", action = "sync_github")
+        ).apply {
+            setOnClickListener { host.onSyncRequested() }
         }
         topRow.addView(btnRefresh, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         topRow.addView(btnSync, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         rootContainer.addView(topRow)
 
-        if (s.showJobsCard) {
-            val card = makeCard()
-            val inner = makeInner()
-            inner.addView(makeHeading("Queue & Recent Jobs"))
-            txtQueueInfo = makeBody("Tap Refresh Metrics to inspect queue.")
-            txtJobsList = makeBody("")
-            inner.addView(txtQueueInfo)
-            inner.addView(txtJobsList)
-            val btnClear = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "Clear Job History"
-                setOnClickListener {
-                    scope.launch {
-                        try {
-                            LocalStudioApiClient.ensureServerRunning(context)
-                            LocalStudioApiClient.requestJson("DELETE", "/api/jobs")
-                            refreshData()
-                            Toast.makeText(context, "Job history cleared", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) {
-                            Toast.makeText(context, e.message, Toast.LENGTH_SHORT).show()
+        val blocks = s.blocks.filter { it.visible }
+        for (block in blocks) {
+            when (block.type) {
+                "jobs" -> {
+                    val card = makeCard()
+                    val inner = makeInner()
+                    inner.addView(makeHeading(block.title.ifBlank { "Queue & Recent Jobs" }))
+                    txtQueueInfo = makeBody("Tap Refresh Metrics to inspect queue.")
+                    txtJobsList = makeBody("")
+                    inner.addView(txtQueueInfo)
+                    inner.addView(txtJobsList)
+                    val btnClear = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        text = "Clear Job History"
+                        setOnClickListener {
+                            scope.launch {
+                                try {
+                                    LocalStudioApiClient.ensureServerRunning(context)
+                                    LocalStudioApiClient.requestJson("DELETE", "/api/jobs")
+                                    refreshData()
+                                    Toast.makeText(context, "Job history cleared", Toast.LENGTH_SHORT).show()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, e.message, Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     }
+                    inner.addView(btnClear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+                    card.addView(inner)
+                    rootContainer.addView(card, cardLp())
                 }
-            }
-            inner.addView(btnClear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-            card.addView(inner)
-            rootContainer.addView(card, cardLp())
-        }
 
-        if (s.showSimpleServerCard) {
-            val card = makeCard()
-            val inner = makeInner()
-            inner.addView(makeHeading("Simple HTTP Server (SHTTPS)"))
-            txtSimpleServerInfo = makeBody("Control embedded HTTP file server.")
-            inner.addView(txtSimpleServerInfo)
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(8), 0, 0)
-            }
-            val bStart = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
-                text = "Start"
-                setOnClickListener {
-                    scope.launch {
-                        try {
-                            LocalStudioApiClient.ensureServerRunning(context)
-                            LocalStudioApiClient.requestJson("POST", "/api/simpleserver/start", JSONObject())
-                            refreshData()
-                        } catch (e: Exception) {
-                            Toast.makeText(context, e.message, Toast.LENGTH_SHORT).show()
-                        }
+                "simpleserver" -> {
+                    val card = makeCard()
+                    val inner = makeInner()
+                    inner.addView(makeHeading(block.title.ifBlank { "Simple HTTP Server (SHTTPS)" }))
+                    txtSimpleServerInfo = makeBody("Control embedded HTTP file server.")
+                    inner.addView(txtSimpleServerInfo)
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, dp(8), 0, 0)
                     }
-                }
-            }
-            val bStop = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "Stop"
-                setOnClickListener {
-                    scope.launch {
-                        try {
-                            LocalStudioApiClient.ensureServerRunning(context)
-                            LocalStudioApiClient.requestJson("POST", "/api/simpleserver/stop", JSONObject())
-                            refreshData()
-                        } catch (e: Exception) {
-                            Toast.makeText(context, e.message, Toast.LENGTH_SHORT).show()
-                        }
+                    val bStart = DynamicActionExecutor.createStyledButton(context, UiButtonSpec(label = "Start", style = "primary")).apply {
+                        setOnClickListener { DynamicActionExecutor.execute(context, scope, "simpleserver:start", host) }
                     }
+                    val bStop = DynamicActionExecutor.createStyledButton(context, UiButtonSpec(label = "Stop", style = "outlined")).apply {
+                        setOnClickListener { DynamicActionExecutor.execute(context, scope, "simpleserver:stop", host) }
+                    }
+                    val bOpen = DynamicActionExecutor.createStyledButton(context, UiButtonSpec(label = "Configure", style = "outlined")).apply {
+                        setOnClickListener { context.startActivity(Intent(context, SimpleServerActivity::class.java)) }
+                    }
+                    row.addView(bStart, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+                    row.addView(bStop, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+                    row.addView(bOpen, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+                    inner.addView(row)
+                    card.addView(inner)
+                    rootContainer.addView(card, cardLp())
                 }
-            }
-            val bOpen = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "Configure"
-                setOnClickListener { context.startActivity(Intent(context, SimpleServerActivity::class.java)) }
-            }
-            row.addView(bStart, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-            row.addView(bStop, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-            row.addView(bOpen, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
-            inner.addView(row)
-            card.addView(inner)
-            rootContainer.addView(card, cardLp())
-        }
 
-        if (s.showCleanupCard) {
-            val card = makeCard()
-            val inner = makeInner()
-            inner.addView(makeHeading("Storage Cleanup"))
-            txtCleanupInfo = makeBody("Clean temporary uploads & processed files.")
-            inner.addView(txtCleanupInfo)
-            val btnClean = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "Run Cleanup Now"
-                setOnClickListener {
-                    scope.launch {
-                        try {
-                            LocalStudioApiClient.ensureServerRunning(context)
-                            LocalStudioApiClient.requestJson("POST", "/api/cleanup/run", JSONObject())
-                            refreshData()
-                            Toast.makeText(context, "Cleanup complete", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) {
-                            Toast.makeText(context, e.message, Toast.LENGTH_SHORT).show()
+                "cleanup" -> {
+                    val card = makeCard()
+                    val inner = makeInner()
+                    inner.addView(makeHeading(block.title.ifBlank { "Storage Cleanup" }))
+                    txtCleanupInfo = makeBody("Clean temporary uploads & processed files.")
+                    inner.addView(txtCleanupInfo)
+                    val btnClean = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        text = "Run Cleanup Now"
+                        setOnClickListener {
+                            scope.launch {
+                                try {
+                                    LocalStudioApiClient.ensureServerRunning(context)
+                                    LocalStudioApiClient.requestJson("POST", "/api/cleanup/run", JSONObject())
+                                    refreshData()
+                                    Toast.makeText(context, "Cleanup complete", Toast.LENGTH_SHORT).show()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, e.message, Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     }
+                    inner.addView(btnClean, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+                    card.addView(inner)
+                    rootContainer.addView(card, cardLp())
                 }
-            }
-            inner.addView(btnClean, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-            card.addView(inner)
-            rootContainer.addView(card, cardLp())
-        }
 
-        if (s.showBackupCard) {
-            val card = makeCard()
-            val inner = makeInner()
-            inner.addView(makeHeading("SQLite Database Backups"))
-            txtBackupsInfo = makeBody("Preserve job history & settings.")
-            inner.addView(txtBackupsInfo)
-            val btnBk = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "Create Backup Now"
-                setOnClickListener {
-                    scope.launch {
-                        try {
-                            LocalStudioApiClient.ensureServerRunning(context)
-                            LocalStudioApiClient.requestJson("POST", "/api/backup/run", JSONObject())
-                            refreshData()
-                            Toast.makeText(context, "Backup created", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) {
-                            Toast.makeText(context, e.message, Toast.LENGTH_SHORT).show()
+                "backup" -> {
+                    val card = makeCard()
+                    val inner = makeInner()
+                    inner.addView(makeHeading(block.title.ifBlank { "SQLite Database Backups" }))
+                    txtBackupsInfo = makeBody("Preserve job history & settings.")
+                    inner.addView(txtBackupsInfo)
+                    val btnBk = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        text = "Create Backup Now"
+                        setOnClickListener {
+                            scope.launch {
+                                try {
+                                    LocalStudioApiClient.ensureServerRunning(context)
+                                    LocalStudioApiClient.requestJson("POST", "/api/backup/run", JSONObject())
+                                    refreshData()
+                                    Toast.makeText(context, "Backup created", Toast.LENGTH_SHORT).show()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, e.message, Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     }
+                    inner.addView(btnBk, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+                    card.addView(inner)
+                    rootContainer.addView(card, cardLp())
+                }
+
+                "tools" -> {
+                    val card = makeCard()
+                    val inner = makeInner()
+                    inner.addView(makeHeading(block.title.ifBlank { "System & Engines" }))
+                    txtToolsInfo = makeBody("Tap Refresh Metrics to inspect native tools.")
+                    inner.addView(txtToolsInfo)
+                    val btnUpd = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        text = "Open Update Manager"
+                        setOnClickListener { context.startActivity(Intent(context, UpdateManagerActivity::class.java)) }
+                    }
+                    inner.addView(btnUpd, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+                    card.addView(inner)
+                    rootContainer.addView(card, cardLp())
+                }
+
+                "button_row" -> {
+                    val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    val btns = block.buttons.filter { it.visible }
+                    btns.forEachIndexed { idx, spec ->
+                        val b = DynamicActionExecutor.createStyledButton(context, spec).apply {
+                            setOnClickListener { DynamicActionExecutor.execute(context, scope, spec.action, host) }
+                        }
+                        row.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, spec.weight).apply {
+                            if (idx > 0) marginStart = dp(6)
+                            if (idx < btns.size - 1) marginEnd = dp(6)
+                        })
+                    }
+                    rootContainer.addView(row, cardLp())
+                }
+
+                "info_banner" -> {
+                    val card = makeCard()
+                    val inner = makeInner()
+                    if (block.title.isNotBlank()) inner.addView(makeHeading(block.title))
+                    if (block.subtitle.isNotBlank()) inner.addView(makeBody(block.subtitle))
+                    card.addView(inner)
+                    rootContainer.addView(card, cardLp())
+                }
+
+                "api_card" -> {
+                    val card = makeCard()
+                    val inner = makeInner()
+                    inner.addView(makeHeading(block.title.ifBlank { "Live Endpoint" }))
+                    val body = makeBody(block.subtitle.ifBlank { "Tap Fetch to load ${block.endpoint}" })
+                    inner.addView(body)
+                    val fetchBtn = DynamicActionExecutor.createStyledButton(
+                        context,
+                        UiButtonSpec(label = "Fetch", style = "outlined")
+                    ).apply {
+                        setOnClickListener {
+                            scope.launch {
+                                try {
+                                    LocalStudioApiClient.ensureServerRunning(context)
+                                    val res = LocalStudioApiClient.requestJson("GET", block.endpoint)
+                                    body.text = res.toString(2).take(600)
+                                } catch (e: Exception) {
+                                    body.text = "Error: ${e.message}"
+                                }
+                            }
+                        }
+                    }
+                    inner.addView(fetchBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+                    card.addView(inner)
+                    rootContainer.addView(card, cardLp())
                 }
             }
-            inner.addView(btnBk, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-            card.addView(inner)
-            rootContainer.addView(card, cardLp())
-        }
-
-        if (s.showToolsCard) {
-            val card = makeCard()
-            val inner = makeInner()
-            inner.addView(makeHeading("System & Engines"))
-            txtToolsInfo = makeBody("Tap Refresh Metrics to inspect native tools.")
-            inner.addView(txtToolsInfo)
-            val btnUpd = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "Open Update Manager"
-                setOnClickListener { context.startActivity(Intent(context, UpdateManagerActivity::class.java)) }
-            }
-            inner.addView(btnUpd, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-            card.addView(inner)
-            rootContainer.addView(card, cardLp())
         }
 
         refreshData()
@@ -290,7 +335,7 @@ class StudioDashboardController(
     private fun makeHeading(title: String): TextView = TextView(context).apply {
         text = title
         textSize = 15f
-        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         setTextColor(ContextCompat.getColor(context, R.color.text_primary))
     }
 
@@ -298,14 +343,14 @@ class StudioDashboardController(
         text = msg
         textSize = 12.5f
         setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
-        setPadding(0, (4 * context.resources.displayMetrics.density).roundToInt(), 0, 0)
+        setPadding(0, dp(4), 0, 0)
     }
 
     private fun makeCard(): MaterialCardView = MaterialCardView(context).apply {
         setCardBackgroundColor(ContextCompat.getColor(context, R.color.bg_card))
         strokeColor = ContextCompat.getColor(context, R.color.stroke_subtle)
         strokeWidth = dp(1)
-        radius = dp(14).toFloat()
+        radius = dp(cardCornerRadiusDp.roundToInt()).toFloat()
     }
 
     private fun makeInner(): LinearLayout = LinearLayout(context).apply {
