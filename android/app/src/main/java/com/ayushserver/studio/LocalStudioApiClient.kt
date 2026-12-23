@@ -323,6 +323,28 @@ object LocalStudioApiClient {
         }
     }
 
+    fun predictOutputFolder(context: Context, files: List<StagedLocalFile>, kind: String): String {
+        if (files.isEmpty()) return ""
+        val first = files.first()
+        val dataDir = BackendExtractor.getRuntimeDataDir(context)
+        val uploadsDir = File(dataDir, "uploads").canonicalPath
+        val fileCanonical = try { File(first.path).canonicalPath } catch (_: Exception) { first.path }
+        val isStaged = first.copiedToTemp || fileCanonical.startsWith(uploadsDir)
+        if (!isStaged) {
+            val parent = File(first.path).parentFile
+            if (parent != null && parent.canWrite()) {
+                return parent.absolutePath
+            }
+            val sdDl = File("/sdcard/Download")
+            if (sdDl.exists() && sdDl.canWrite()) return sdDl.absolutePath
+        }
+        return if (kind == "media") {
+            File(dataDir, "processed").absolutePath
+        } else {
+            File(dataDir, "processed").absolutePath
+        }
+    }
+
     fun formatBytes(bytes: Long): String {
         if (bytes < 1024L) return "$bytes B"
         val kb = bytes / 1024.0

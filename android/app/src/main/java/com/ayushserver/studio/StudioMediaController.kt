@@ -31,16 +31,16 @@ class StudioMediaController(
     private val onRequestPickMedia: () -> Unit
 ) {
     private var schema: UiMediaStudioSchema? = null
-    private var selectedFile: StagedLocalFile? = null
-    private var probedMeta: JSONObject? = null
     private val selectedAudioTracks = linkedSetOf<Int>()
 
     private val formController = DynamicFormController(context)
     private val opSwitches = linkedMapOf<String, MaterialSwitch>()
     private val opBodies = linkedMapOf<String, LinearLayout>()
     private val allFieldBindings = linkedMapOf<String, (Any?) -> Unit>()
+    private val opFormControllers = linkedMapOf<String, DynamicFormController>()
 
     private var txtSelectedFile: TextView? = null
+    private var txtOutputPathHint: TextView? = null
     private var txtProbeSummary: TextView? = null
     private var audioTracksRow: LinearLayout? = null
     private var customCmdEdit: TextInputEditText? = null
@@ -48,84 +48,164 @@ class StudioMediaController(
     private var txtProgressTitle: TextView? = null
     private var progressBar: ProgressBar? = null
     private var txtProgressDetail: TextView? = null
+    private var txtErrorBanner: TextView? = null
     private var resultContainer: LinearLayout? = null
     private var btnRunMedia: MaterialButton? = null
     private var btnCancelJob: MaterialButton? = null
 
-    private var activeJobId: String? = null
-    private var monitorJob: Job? = null
+    private var lastRenderedResult: StudioResultSnapshot? = null
+    private var lastRenderedProbe: JSONObject? = null
+    private var collectorStarted: Boolean = false
 
     private val mediaExts = setOf(
         ".mp4", ".mkv", ".avi", ".mov", ".webm",
         ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".ts", ".m4v", ".3gp"
     )
 
+    companion object {
+        private var monitorJob: Job? = null
+    }
+
     fun bindSchema(mediaSchema: UiMediaStudioSchema) {
         this.schema = mediaSchema
         buildUi()
+        ensureCollectorStarted()
+        applySnapshot(StudioSessionState.media.value, forceResult = true)
+    }
+
+    private fun ensureCollectorStarted() {
+        if (collectorStarted) return
+        collectorStarted = true
+        scope.launch {
+            StudioSessionState.media.collect { snap ->
+                applySnapshot(snap, forceResult = false)
+            }
+        }
     }
 
     fun onPickedUris(uris: List<Uri>) {
         val uri = uris.firstOrNull() ?: return
         txtSelectedFile?.text = "Preparing selected file..."
-        scope.launch {
+        StudioSessionState.appScope.launch {
             try {
                 val staged = LocalStudioApiClient.stageUriToLocalFile(context, uri)
                 setSelectedFile(staged)
             } catch (e: Exception) {
-                txtSelectedFile?.text = "No media file selected"
                 Toast.makeText(context, "File error: ${e.message}", Toast.LENGTH_LONG).show()
+                applySnapshot(StudioSessionState.media.value, forceResult = false)
             }
         }
     }
 
     private fun setSelectedFile(file: StagedLocalFile) {
-        selectedFile = file
-        probedMeta = null
         selectedAudioTracks.clear()
-        txtSelectedFile?.text = "${file.displayName} (${LocalStudioApiClient.formatBytes(file.sizeBytes)})\n${file.path}"
-        txtProbeSummary?.text = "Analyzing media streams with ffprobe..."
-        audioTracksRow?.removeAllViews()
-        resultContainer?.removeAllViews()
+        lastRenderedProbe = null
+        lastRenderedResult = null
+        StudioSessionState.updateMedia {
+            it.copy(
+                selectedFile = file,
+                probedMeta = null,
+                probeSummary = "Analyzing media streams with ffprobe...",
+                errorMessage = null,
+                lastResult = null
+            )
+        }
 
-        scope.launch {
+        StudioSessionState.appScope.launch {
             try {
                 LocalStudioApiClient.ensureServerRunning(context) { msg ->
-                    txtProbeSummary?.text = msg
+                    StudioSessionState.updateMedia { it.copy(probeSummary = msg) }
                 }
                 val res = LocalStudioApiClient.requestJson(
                     "POST",
                     "/api/probe-file",
                     JSONObject().put("filePath", file.path)
                 )
-                probedMeta = res
-                renderProbeInfo(res)
+                val meta = res.optJSONObject("meta") ?: res
+                val duration = meta.optString("durationFormatted", meta.optString("duration", "?"))
+                val resText = meta.optString("resolution", "")
+                val vCodec = meta.optString("videoCodec", "")
+                val aTracks = meta.optJSONArray("audioStreams") ?: res.optJSONArray("audioTracks") ?: JSONArray()
+                val subs = meta.optJSONArray("subtitleStreams") ?: JSONArray()
+                val summary = buildString {
+                    append("Duration: $duration")
+                    if (resText.isNotBlank()) append(" • $resText")
+                    if (vCodec.isNotBlank()) append(" • $vCodec")
+                    append(" • Audio tracks: ${aTracks.length()} • Subtitles: ${subs.length()}")
+                }
+                StudioSessionState.updateMedia { it.copy(probedMeta = res, probeSummary = summary) }
             } catch (e: Exception) {
-                txtProbeSummary?.text = "Probe info unavailable: ${e.message}"
+                StudioSessionState.updateMedia { it.copy(probeSummary = "Probe info unavailable: ${e.message}") }
             }
         }
     }
 
-    private fun renderProbeInfo(probe: JSONObject) {
-        val meta = probe.optJSONObject("meta") ?: probe
-        val duration = meta.optString("durationFormatted", meta.optString("duration", "?"))
-        val resText = meta.optString("resolution", "")
-        val vCodec = meta.optString("videoCodec", "")
-        val aTracks = meta.optJSONArray("audioStreams") ?: probe.optJSONArray("audioTracks") ?: JSONArray()
-        val subs = meta.optJSONArray("subtitleStreams") ?: JSONArray()
-
-        txtProbeSummary?.text = buildString {
-            append("Duration: $duration")
-            if (resText.isNotBlank()) append(" • $resText")
-            if (vCodec.isNotBlank()) append(" • $vCodec")
-            append(" • Audio tracks: ${aTracks.length()} • Subtitles: ${subs.length()}")
+    private fun applySnapshot(snap: MediaSessionSnapshot, forceResult: Boolean) {
+        val file = snap.selectedFile
+        if (file == null) {
+            txtSelectedFile?.text = "No media file selected"
+            txtOutputPathHint?.visibility = View.GONE
+        } else {
+            txtSelectedFile?.text = "${file.displayName} (${LocalStudioApiClient.formatBytes(file.sizeBytes)})\n${file.path}"
+            val predictedDir = LocalStudioApiClient.predictOutputFolder(context, listOf(file), "media")
+            txtOutputPathHint?.text = "Output folder: $predictedDir"
+            txtOutputPathHint?.visibility = View.VISIBLE
         }
 
+        txtProbeSummary?.text = snap.probeSummary
+
+        if (snap.probedMeta != null && snap.probedMeta !== lastRenderedProbe) {
+            lastRenderedProbe = snap.probedMeta
+            renderAudioTrackSwitches(snap.probedMeta)
+        } else if (snap.probedMeta == null) {
+            lastRenderedProbe = null
+            audioTracksRow?.removeAllViews()
+        }
+
+        btnRunMedia?.isEnabled = !snap.isRunning
+        if (snap.isRunning) {
+            progressCard?.visibility = View.VISIBLE
+            txtProgressTitle?.text = snap.activeJobTitle
+            progressBar?.isIndeterminate = snap.progressIndeterminate
+            progressBar?.progress = snap.progressPct
+            txtProgressDetail?.text = snap.progressDetail
+        } else {
+            progressCard?.visibility = View.GONE
+        }
+
+        if (!snap.errorMessage.isNullOrBlank()) {
+            txtErrorBanner?.text = snap.errorMessage
+            txtErrorBanner?.visibility = View.VISIBLE
+        } else {
+            txtErrorBanner?.visibility = View.GONE
+        }
+
+        if (forceResult || snap.lastResult !== lastRenderedResult) {
+            lastRenderedResult = snap.lastResult
+            val rc = resultContainer ?: return
+            val res = snap.lastResult
+            if (res == null) {
+                rc.removeAllViews()
+            } else {
+                StudioResultUiHelper.renderOutputCard(
+                    context = context,
+                    scope = scope,
+                    container = rc,
+                    title = res.title,
+                    summaryLine = res.summaryLine,
+                    outputs = res.outputs,
+                    zipEndpoint = res.zipEndpoint
+                )
+            }
+        }
+    }
+
+    private fun renderAudioTrackSwitches(probe: JSONObject) {
+        val meta = probe.optJSONObject("meta") ?: probe
+        val aTracks = meta.optJSONArray("audioStreams") ?: probe.optJSONArray("audioTracks") ?: JSONArray()
         val row = audioTracksRow ?: return
         row.removeAllViews()
         selectedAudioTracks.clear()
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).roundToInt()
 
         for (i in 0 until aTracks.length()) {
             val t = aTracks.optJSONObject(i) ?: continue
@@ -154,8 +234,10 @@ class StudioMediaController(
         opSwitches.clear()
         opBodies.clear()
         allFieldBindings.clear()
+        opFormControllers.clear()
+        lastRenderedProbe = null
+        lastRenderedResult = null
 
-        // Title
         rootContainer.addView(TextView(context).apply {
             text = s.title
             textSize = 20f
@@ -202,12 +284,19 @@ class StudioMediaController(
         fileInner.addView(btnRow)
 
         txtSelectedFile = TextView(context).apply {
-            text = selectedFile?.let { "${it.displayName} (${LocalStudioApiClient.formatBytes(it.sizeBytes)})" }
-                ?: "No media file selected"
+            text = "No media file selected"
             textSize = 12.5f
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
         }
         fileInner.addView(txtSelectedFile)
+
+        txtOutputPathHint = TextView(context).apply {
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(context, R.color.accent_text))
+            setPadding(0, dp(4), 0, 0)
+            visibility = View.GONE
+        }
+        fileInner.addView(txtOutputPathHint)
 
         txtProbeSummary = TextView(context).apply {
             text = "Pick a media file to inspect streams and duration."
@@ -293,16 +382,8 @@ class StudioMediaController(
                 body.visibility = if (b) View.VISIBLE else View.GONE
             }
 
-            val subController = DynamicFormController(context, prefix = op.id) {
-                for ((k, v) in formController.values) {
-                    // keep synced
-                    val _unused = k to v
-                }
-            }
-            // Share value storage in main formController via copying defaults and binding
             val opForm = DynamicFormController(context, prefix = op.id)
             opForm.renderFields(body, op.fields, allFieldBindings)
-            // Keep reference in map by storing sub-controllers
             opFormControllers[op.id] = opForm
 
             opInner.addView(body)
@@ -404,12 +485,19 @@ class StudioMediaController(
         progressCard?.addView(progInner)
         rootContainer.addView(progressCard, cardLp())
 
+        txtErrorBanner = TextView(context).apply {
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(context, R.color.status_red))
+            background = ContextCompat.getDrawable(context, R.drawable.bg_surface_rounded)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            visibility = View.GONE
+        }
+        rootContainer.addView(txtErrorBanner, cardLp())
+
         // Result container
         resultContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         rootContainer.addView(resultContainer)
     }
-
-    private val opFormControllers = linkedMapOf<String, DynamicFormController>()
 
     private fun applyQuickPreset(preset: UiMediaQuickPreset) {
         for ((fullKey, value) in preset.values) {
@@ -422,7 +510,7 @@ class StudioMediaController(
     }
 
     private fun runMultiOp() {
-        val file = selectedFile
+        val file = StudioSessionState.media.value.selectedFile
         if (file == null) {
             Toast.makeText(context, "Select a video or audio file first.", Toast.LENGTH_SHORT).show()
             return
@@ -482,7 +570,6 @@ class StudioMediaController(
             operations.put("audioOnly", JSONObject().put("enabled", !muteAudio))
         }
 
-        // Generic template-driven operations added dynamically via studio-ui.json
         val activeTemplateOp = schema?.operations?.firstOrNull { op ->
             op.commandTemplate.isNotBlank() && opSwitches[op.id]?.isChecked == true
         }
@@ -529,42 +616,55 @@ class StudioMediaController(
             return
         }
         val payload = JSONObject().put("command", cmd)
-        selectedFile?.let { payload.put("filePath", it.path) }
+        StudioSessionState.media.value.selectedFile?.let { payload.put("filePath", it.path) }
         dispatchMediaJob("/api/run-custom", payload)
     }
 
     private fun dispatchMediaJob(endpoint: String, payload: JSONObject) {
-        resultContainer?.removeAllViews()
-        progressCard?.visibility = View.VISIBLE
-        progressBar?.isIndeterminate = true
-        txtProgressTitle?.text = "Starting local engine..."
-        txtProgressDetail?.text = "Dispatching job..."
-        btnRunMedia?.isEnabled = false
+        StudioSessionState.updateMedia {
+            it.copy(
+                isRunning = true,
+                activeJobTitle = "Starting local engine...",
+                progressIndeterminate = true,
+                progressPct = 0,
+                progressDetail = "Dispatching job...",
+                errorMessage = null,
+                lastResult = null
+            )
+        }
 
-        scope.launch {
+        StudioSessionState.appScope.launch {
             try {
                 LocalStudioApiClient.ensureServerRunning(context) { msg ->
-                    txtProgressTitle?.text = msg
+                    StudioSessionState.updateMedia { it.copy(activeJobTitle = msg) }
                 }
                 val res = LocalStudioApiClient.requestJson("POST", endpoint, payload)
                 val jobId = res.optString("jobId", "")
                 val outPath = res.optString("outputPath", "")
                 val name = res.optString("name", "Media Job")
-                activeJobId = jobId
-                txtProgressTitle?.text = name
-                txtProgressDetail?.text = res.optString("commandString", "Running FFmpeg...")
+                val cmdStr = res.optString("commandString", "Running FFmpeg...")
+                StudioSessionState.updateMedia {
+                    it.copy(
+                        activeJobId = jobId,
+                        activeJobTitle = name,
+                        progressDetail = cmdStr
+                    )
+                }
                 monitorJobProgress(jobId, outPath)
             } catch (e: Exception) {
-                progressCard?.visibility = View.GONE
-                btnRunMedia?.isEnabled = true
-                Toast.makeText(context, "Media error: ${e.message}", Toast.LENGTH_LONG).show()
+                StudioSessionState.updateMedia {
+                    it.copy(
+                        isRunning = false,
+                        errorMessage = "Media error: ${e.message}"
+                    )
+                }
             }
         }
     }
 
     private fun monitorJobProgress(jobId: String, fallbackOutputPath: String) {
         monitorJob?.cancel()
-        monitorJob = scope.launch {
+        monitorJob = StudioSessionState.appScope.launch {
             while (true) {
                 try {
                     val jobsRes = LocalStudioApiClient.requestJson("GET", "/api/jobs")
@@ -585,37 +685,46 @@ class StudioMediaController(
                         val curTime = matched.optString("currentTime", "")
                         val totalTime = matched.optString("totalDuration", "")
 
-                        progressBar?.isIndeterminate = false
-                        progressBar?.progress = pct
-                        txtProgressDetail?.text = buildString {
+                        val detail = buildString {
                             append("Status: $status ($pct%)")
                             if (curTime.isNotBlank()) append(" • $curTime")
                             if (totalTime.isNotBlank()) append(" / $totalTime")
                             if (speed.isNotBlank()) append(" • $speed")
                         }
+                        StudioSessionState.updateMedia {
+                            it.copy(
+                                progressIndeterminate = false,
+                                progressPct = pct,
+                                progressDetail = detail
+                            )
+                        }
 
                         if (status == "completed") {
-                            btnRunMedia?.isEnabled = true
-                            progressCard?.visibility = View.GONE
                             val outPath = matched.optString("outputPath", fallbackOutputPath)
                             val outFile = File(outPath)
                             val sizeFmt = if (outFile.exists()) LocalStudioApiClient.formatBytes(outFile.length()) else ""
-                            resultContainer?.let { rc ->
-                                StudioResultUiHelper.renderOutputCard(
-                                    context = context,
-                                    scope = scope,
-                                    container = rc,
-                                    title = "Completed",
-                                    summaryLine = "Saved to: $outPath",
-                                    outputs = listOf(OutputFileEntry(outFile.name, outPath, sizeFmt))
+                            val snapshot = StudioResultSnapshot(
+                                title = "Completed",
+                                summaryLine = "Saved to: $outPath",
+                                outputs = listOf(OutputFileEntry(outFile.name, outPath, sizeFmt))
+                            )
+                            StudioSessionState.updateMedia {
+                                it.copy(
+                                    isRunning = false,
+                                    activeJobId = null,
+                                    lastResult = snapshot
                                 )
                             }
                             break
                         } else if (status == "failed" || status == "error" || status == "cancelled" || status == "interrupted") {
-                            btnRunMedia?.isEnabled = true
-                            progressCard?.visibility = View.GONE
                             val err = matched.optString("error", "Job $status")
-                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                            StudioSessionState.updateMedia {
+                                it.copy(
+                                    isRunning = false,
+                                    activeJobId = null,
+                                    errorMessage = err
+                                )
+                            }
                             break
                         }
                     }
@@ -627,8 +736,8 @@ class StudioMediaController(
     }
 
     private fun cancelActiveJob() {
-        val jid = activeJobId ?: return
-        scope.launch {
+        val jid = StudioSessionState.media.value.activeJobId ?: return
+        StudioSessionState.appScope.launch {
             try {
                 LocalStudioApiClient.requestJson("POST", "/api/cancel-job", JSONObject().put("jobId", jid))
                 Toast.makeText(context, "Cancel requested", Toast.LENGTH_SHORT).show()

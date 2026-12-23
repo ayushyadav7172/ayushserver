@@ -558,7 +558,7 @@ object StudioUiRepository {
     private const val FALLBACK_SCHEMA_JSON = """
     {
       "schemaVersion": 2,
-      "uiVersion": "1.8.2-dev2",
+      "uiVersion": "1.8.2-dev3",
       "appTitle": "AyushServer Studio",
       "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
       "navigation": [

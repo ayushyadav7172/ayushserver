@@ -27,6 +27,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     private lateinit var dashboardController: StudioDashboardController
     private var activePickerTarget: String = "media"
     private var isSyncingUi: Boolean = false
+    private var lastLoadedSchemaSignature: String = ""
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -132,9 +133,19 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
     override fun onResume() {
         super.onResume()
-        loadAndApplyDynamicSchema()
+        val sig = computeSchemaSignature()
+        if (sig != lastLoadedSchemaSignature) {
+            loadAndApplyDynamicSchema()
+        }
         homeController.refreshRuntimeSummary()
         homeController.refreshIpv4Addresses(showToast = false)
+    }
+
+    private fun computeSchemaSignature(): String {
+        val synced = java.io.File(java.io.File(filesDir, "server"), "app-ui/studio-ui.json")
+        val sha = ProjectCodeUpdater.getLocalCommitSha(this)
+        val stamp = if (synced.exists()) "${synced.length()}_${synced.lastModified()}" else "asset"
+        return "$sha|$stamp"
     }
 
     override fun onSwitchTab(tabId: String) {
@@ -209,6 +220,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     }
 
     private fun loadAndApplyDynamicSchema() {
+        lastLoadedSchemaSignature = computeSchemaSignature()
         currentSchema = StudioUiRepository.loadSchema(this)
         binding.txtAppTitle.text = currentSchema.appTitle
         binding.txtSubtitle.text = currentSchema.appSubtitle

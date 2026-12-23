@@ -27,60 +27,89 @@ class StudioToolController(
     private val onRequestPickFiles: (mimeTypes: Array<String>, multi: Boolean) -> Unit
 ) {
     private var schema: UiToolStudioSchema? = null
-    private var activeToolIndex: Int = 0
-    private val selectedFiles = mutableListOf<StagedLocalFile>()
     private var formController = DynamicFormController(context)
 
     private var txtToolTitle: TextView? = null
     private var txtToolDesc: TextView? = null
     private var txtSelectedFiles: TextView? = null
+    private var txtOutputPathHint: TextView? = null
     private var fieldsContainer: LinearLayout? = null
     private var btnSubmit: MaterialButton? = null
     private var progressBar: ProgressBar? = null
     private var txtStatus: TextView? = null
+    private var txtErrorBanner: TextView? = null
     private var resultContainer: LinearLayout? = null
     private val toolButtons = mutableListOf<MaterialButton>()
+
+    private var lastRenderedResult: StudioResultSnapshot? = null
+    private var collectorStarted: Boolean = false
 
     private val pdfExts = setOf(".pdf")
     private val imageExts = setOf(".jpg", ".jpeg", ".png", ".webp", ".avif", ".tiff", ".tif")
 
     fun bindSchema(toolSchema: UiToolStudioSchema) {
         this.schema = toolSchema
-        if (activeToolIndex >= toolSchema.tools.size) activeToolIndex = 0
+        val curIdx = StudioSessionState.toolFlow(studioKind).value.activeToolIndex
+        if (curIdx >= toolSchema.tools.size) {
+            StudioSessionState.updateTool(studioKind) { it.copy(activeToolIndex = 0) }
+        }
         buildUi()
+        ensureCollectorStarted()
+        applySnapshot(StudioSessionState.toolFlow(studioKind).value, forceResult = true)
+    }
+
+    private fun ensureCollectorStarted() {
+        if (collectorStarted) return
+        collectorStarted = true
+        scope.launch {
+            StudioSessionState.toolFlow(studioKind).collect { snap ->
+                applySnapshot(snap, forceResult = false)
+            }
+        }
     }
 
     fun onPickedUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         txtSelectedFiles?.text = "Staging ${uris.size} file(s)..."
-        scope.launch {
+        StudioSessionState.appScope.launch {
             try {
                 val tool = currentTool()
                 val multi = tool?.fileMode != "single_pdf"
-                if (!multi) selectedFiles.clear()
+                val current = if (multi) StudioSessionState.toolFlow(studioKind).value.selectedFiles.toMutableList() else mutableListOf()
                 for (uri in uris) {
                     val staged = LocalStudioApiClient.stageUriToLocalFile(context, uri)
-                    if (selectedFiles.none { it.path == staged.path }) {
-                        selectedFiles.add(staged)
+                    if (current.none { it.path == staged.path }) {
+                        current.add(staged)
                     }
                 }
-                renderSelectedFilesSummary()
-                if (studioKind == "image" && selectedFiles.isNotEmpty()) {
-                    inspectSelectedImages()
+                StudioSessionState.updateTool(studioKind) {
+                    it.copy(
+                        selectedFiles = current,
+                        inspectedSummary = null,
+                        errorMessage = null,
+                        lastResult = null
+                    )
+                }
+                if (studioKind == "image" && current.isNotEmpty()) {
+                    inspectSelectedImages(current)
                 }
             } catch (e: Exception) {
                 Toast.makeText(context, "File error: ${e.message}", Toast.LENGTH_LONG).show()
-                renderSelectedFilesSummary()
+                applySnapshot(StudioSessionState.toolFlow(studioKind).value, forceResult = false)
             }
         }
     }
 
-    private fun currentTool(): UiToolSpec? = schema?.tools?.getOrNull(activeToolIndex)
+    private fun currentTool(): UiToolSpec? {
+        val idx = StudioSessionState.toolFlow(studioKind).value.activeToolIndex
+        return schema?.tools?.getOrNull(idx)
+    }
 
     private fun buildUi() {
         val s = schema ?: return
         rootContainer.removeAllViews()
         toolButtons.clear()
+        lastRenderedResult = null
 
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).roundToInt()
@@ -162,13 +191,20 @@ class StudioToolController(
                 val multi = tool.fileMode != "single_pdf"
                 val exts = if (tool.fileMode == "multi_image") imageExts else pdfExts
                 StorageBrowserDialog.show(context, scope, tool.title, exts, multi) { picked ->
-                    if (!multi) selectedFiles.clear()
+                    val current = if (multi) StudioSessionState.toolFlow(studioKind).value.selectedFiles.toMutableList() else mutableListOf()
                     for (p in picked) {
-                        if (selectedFiles.none { it.path == p.path }) selectedFiles.add(p)
+                        if (current.none { it.path == p.path }) current.add(p)
                     }
-                    renderSelectedFilesSummary()
-                    if (studioKind == "image" && selectedFiles.isNotEmpty()) {
-                        inspectSelectedImages()
+                    StudioSessionState.updateTool(studioKind) {
+                        it.copy(
+                            selectedFiles = current,
+                            inspectedSummary = null,
+                            errorMessage = null,
+                            lastResult = null
+                        )
+                    }
+                    if (studioKind == "image" && current.isNotEmpty()) {
+                        inspectSelectedImages(current)
                     }
                 }
             }
@@ -177,8 +213,14 @@ class StudioToolController(
             text = s.clearLabel
             visibility = if (s.showClearButton) View.VISIBLE else View.GONE
             setOnClickListener {
-                selectedFiles.clear()
-                renderSelectedFilesSummary()
+                StudioSessionState.updateTool(studioKind) {
+                    it.copy(
+                        selectedFiles = emptyList(),
+                        inspectedSummary = null,
+                        errorMessage = null,
+                        lastResult = null
+                    )
+                }
             }
         }
         pickRow.addView(btnPick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { marginEnd = dp(6) })
@@ -193,9 +235,17 @@ class StudioToolController(
         txtSelectedFiles = TextView(context).apply {
             textSize = 12f
             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, dp(8), 0, dp(2))
         }
         inner.addView(txtSelectedFiles)
+
+        txtOutputPathHint = TextView(context).apply {
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(context, R.color.accent_text))
+            setPadding(0, dp(2), 0, dp(4))
+            visibility = View.GONE
+        }
+        inner.addView(txtOutputPathHint)
 
         fieldsContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         inner.addView(fieldsContainer)
@@ -214,6 +264,14 @@ class StudioToolController(
         }
         inner.addView(txtStatus)
 
+        txtErrorBanner = TextView(context).apply {
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(context, R.color.status_red))
+            setPadding(0, dp(6), 0, 0)
+            visibility = View.GONE
+        }
+        inner.addView(txtErrorBanner)
+
         btnSubmit = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
             textSize = 15f
             setOnClickListener { executeActiveTool() }
@@ -229,12 +287,22 @@ class StudioToolController(
         resultContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         rootContainer.addView(resultContainer)
 
-        selectTool(activeToolIndex)
+        renderToolHeaderAndFields(StudioSessionState.toolFlow(studioKind).value.activeToolIndex)
     }
 
     private fun selectTool(index: Int) {
+        StudioSessionState.updateTool(studioKind) {
+            it.copy(
+                activeToolIndex = index,
+                errorMessage = null,
+                lastResult = null
+            )
+        }
+        renderToolHeaderAndFields(index)
+    }
+
+    private fun renderToolHeaderAndFields(index: Int) {
         val tool = schema?.tools?.getOrNull(index) ?: return
-        activeToolIndex = index
         toolButtons.forEachIndexed { idx, btn ->
             val selected = idx == index
             btn.setBackgroundColor(
@@ -247,31 +315,68 @@ class StudioToolController(
         txtToolTitle?.text = if (tool.tag.isNotBlank()) "${tool.title}  [${tool.tag}]" else tool.title
         txtToolDesc?.text = tool.description
         btnSubmit?.text = tool.submitLabel
-        resultContainer?.removeAllViews()
 
         formController = DynamicFormController(context)
         fieldsContainer?.let { formController.renderFields(it, tool.fields) }
-        renderSelectedFilesSummary()
     }
 
-    private fun renderSelectedFilesSummary() {
-        val tool = currentTool()
-        if (selectedFiles.isEmpty()) {
+    private fun applySnapshot(snap: ToolSessionSnapshot, forceResult: Boolean) {
+        val tool = schema?.tools?.getOrNull(snap.activeToolIndex)
+        if (snap.selectedFiles.isEmpty()) {
             txtSelectedFiles?.text = when (tool?.fileMode) {
                 "multi_pdf" -> "Select 2 or more PDF files."
                 "multi_image" -> "Select 1 or more images (JPG, PNG, WebP, AVIF)."
                 else -> "No PDF selected yet."
             }
-            return
+            txtOutputPathHint?.visibility = View.GONE
+        } else {
+            txtSelectedFiles?.text = snap.inspectedSummary ?: snap.selectedFiles.joinToString("\n") {
+                "• ${it.displayName} (${LocalStudioApiClient.formatBytes(it.sizeBytes)})"
+            }
+            val predictedDir = LocalStudioApiClient.predictOutputFolder(context, snap.selectedFiles, studioKind)
+            txtOutputPathHint?.text = "Output folder: $predictedDir"
+            txtOutputPathHint?.visibility = View.VISIBLE
         }
-        txtSelectedFiles?.text = selectedFiles.joinToString("\n") {
-            "• ${it.displayName} (${LocalStudioApiClient.formatBytes(it.sizeBytes)})"
+
+        progressBar?.visibility = if (snap.isRunning) View.VISIBLE else View.GONE
+        if (snap.isRunning) {
+            txtStatus?.visibility = View.VISIBLE
+            txtStatus?.text = snap.statusText.ifBlank { "Processing locally..." }
+        } else {
+            txtStatus?.visibility = View.GONE
+        }
+        btnSubmit?.isEnabled = !snap.isRunning
+
+        if (!snap.errorMessage.isNullOrBlank()) {
+            txtErrorBanner?.text = snap.errorMessage
+            txtErrorBanner?.visibility = View.VISIBLE
+        } else {
+            txtErrorBanner?.visibility = View.GONE
+        }
+
+        if (forceResult || snap.lastResult !== lastRenderedResult) {
+            lastRenderedResult = snap.lastResult
+            val rc = resultContainer ?: return
+            val res = snap.lastResult
+            if (res == null) {
+                rc.removeAllViews()
+            } else {
+                StudioResultUiHelper.renderOutputCard(
+                    context = context,
+                    scope = scope,
+                    container = rc,
+                    title = res.title,
+                    summaryLine = res.summaryLine,
+                    outputs = res.outputs,
+                    zipEndpoint = res.zipEndpoint
+                )
+            }
         }
     }
 
-    private fun inspectSelectedImages() {
-        val paths = JSONArray().apply { selectedFiles.forEach { put(it.path) } }
-        scope.launch {
+    private fun inspectSelectedImages(files: List<StagedLocalFile>) {
+        val paths = JSONArray().apply { files.forEach { put(it.path) } }
+        StudioSessionState.appScope.launch {
             try {
                 LocalStudioApiClient.ensureServerRunning(context)
                 val res = LocalStudioApiClient.requestJson("POST", "/api/image/inspect", JSONObject().put("paths", paths))
@@ -284,7 +389,9 @@ class StudioToolController(
                     }
                 }
                 if (lines.isNotEmpty()) {
-                    txtSelectedFiles?.text = lines.joinToString("\n")
+                    StudioSessionState.updateTool(studioKind) {
+                        it.copy(inspectedSummary = lines.joinToString("\n"))
+                    }
                 }
             } catch (_: Exception) {
             }
@@ -293,11 +400,12 @@ class StudioToolController(
 
     private fun executeActiveTool() {
         val tool = currentTool() ?: return
-        if (selectedFiles.isEmpty()) {
+        val files = StudioSessionState.toolFlow(studioKind).value.selectedFiles
+        if (files.isEmpty()) {
             Toast.makeText(context, "Select at least one file first.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (tool.fileMode == "multi_pdf" && selectedFiles.size < 2) {
+        if (tool.fileMode == "multi_pdf" && files.size < 2) {
             Toast.makeText(context, "Select at least 2 PDF files to merge.", Toast.LENGTH_SHORT).show()
             return
         }
@@ -305,47 +413,25 @@ class StudioToolController(
         val body = JSONObject()
         if (studioKind == "image") {
             body.put("operation", tool.operation)
-            body.put("inputPaths", JSONArray().apply { selectedFiles.forEach { put(it.path) } })
+            body.put("inputPaths", JSONArray().apply { files.forEach { put(it.path) } })
         } else {
             when (tool.fileMode) {
-                "multi_pdf" -> body.put("inputPaths", JSONArray().apply { selectedFiles.forEach { put(it.path) } })
-                "multi_image" -> body.put("imagePaths", JSONArray().apply { selectedFiles.forEach { put(it.path) } })
-                else -> body.put("inputPath", selectedFiles.first().path)
+                "multi_pdf" -> body.put("inputPaths", JSONArray().apply { files.forEach { put(it.path) } })
+                "multi_image" -> body.put("imagePaths", JSONArray().apply { files.forEach { put(it.path) } })
+                else -> body.put("inputPath", files.first().path)
             }
         }
 
-        // Populate dynamic field values cleanly
         for (field in tool.fields) {
-            val raw = formController.values[field.key]
-            when (field.type) {
-                "slider" -> {
-                    val f = (raw as? Number)?.toFloat() ?: raw?.toString()?.toFloatOrNull() ?: field.defaultValue?.toString()?.toFloatOrNull() ?: 0f
-                    if (field.scaleDivide != 1f) {
-                        body.put(field.key, (f / field.scaleDivide).toDouble())
-                    } else {
-                        body.put(field.key, f.roundToInt())
-                    }
+            if (field.type == "row" && field.children.isNotEmpty()) {
+                for (child in field.children) {
+                    putDynamicFieldValue(body, child)
                 }
-                "switch" -> {
-                    val b = (raw as? Boolean) ?: raw?.toString()?.equals("true", true) ?: false
-                    body.put(field.key, b)
-                }
-                "number" -> {
-                    val s = raw?.toString()?.trim().orEmpty()
-                    if (s.isNotBlank()) {
-                        s.toIntOrNull()?.let { body.put(field.key, it) }
-                    }
-                }
-                else -> {
-                    val s = raw?.toString() ?: ""
-                    if (s.isNotBlank() || field.key == "password") {
-                        body.put(field.key, s)
-                    }
-                }
+            } else {
+                putDynamicFieldValue(body, field)
             }
         }
 
-        // Special mapping for resize mode in Image Studio
         if (studioKind == "image" && tool.operation == "resize") {
             val mode = formController.getString("resizeMode", "dimensions")
             if (mode == "percent") {
@@ -355,32 +441,74 @@ class StudioToolController(
             }
         }
 
-        resultContainer?.removeAllViews()
-        progressBar?.visibility = View.VISIBLE
-        txtStatus?.visibility = View.VISIBLE
-        txtStatus?.text = "Starting local engine..."
-        btnSubmit?.isEnabled = false
+        StudioSessionState.updateTool(studioKind) {
+            it.copy(
+                isRunning = true,
+                statusText = "Starting local engine...",
+                errorMessage = null,
+                lastResult = null
+            )
+        }
 
-        scope.launch {
+        StudioSessionState.appScope.launch {
             try {
                 LocalStudioApiClient.ensureServerRunning(context) { msg ->
-                    txtStatus?.text = msg
+                    StudioSessionState.updateTool(studioKind) { it.copy(statusText = msg) }
                 }
-                txtStatus?.text = "Processing locally..."
+                StudioSessionState.updateTool(studioKind) { it.copy(statusText = "Processing ${files.size} file(s) locally...") }
                 val res = LocalStudioApiClient.requestJson("POST", tool.endpoint, body)
-                handleToolSuccess(tool, res)
+                val snapshot = buildResultSnapshot(tool, res)
+                StudioSessionState.updateTool(studioKind) {
+                    it.copy(
+                        isRunning = false,
+                        statusText = "",
+                        lastResult = snapshot
+                    )
+                }
             } catch (e: Exception) {
-                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-            } finally {
-                progressBar?.visibility = View.GONE
-                txtStatus?.visibility = View.GONE
-                btnSubmit?.isEnabled = true
+                StudioSessionState.updateTool(studioKind) {
+                    it.copy(
+                        isRunning = false,
+                        statusText = "",
+                        errorMessage = "Error: ${e.message}"
+                    )
+                }
             }
         }
     }
 
-    private fun handleToolSuccess(tool: UiToolSpec, res: JSONObject) {
-        val rc = resultContainer ?: return
+    private fun putDynamicFieldValue(body: JSONObject, field: UiFieldSpec) {
+        if (field.type in setOf("divider", "notice", "presets", "row")) return
+        val raw = formController.values[field.key]
+        when (field.type) {
+            "slider" -> {
+                val f = (raw as? Number)?.toFloat() ?: raw?.toString()?.toFloatOrNull() ?: field.defaultValue?.toString()?.toFloatOrNull() ?: 0f
+                if (field.scaleDivide != 1f) {
+                    body.put(field.key, (f / field.scaleDivide).toDouble())
+                } else {
+                    body.put(field.key, f.roundToInt())
+                }
+            }
+            "switch" -> {
+                val b = (raw as? Boolean) ?: raw?.toString()?.equals("true", true) ?: false
+                body.put(field.key, b)
+            }
+            "number" -> {
+                val s = raw?.toString()?.trim().orEmpty()
+                if (s.isNotBlank()) {
+                    s.toIntOrNull()?.let { body.put(field.key, it) }
+                }
+            }
+            else -> {
+                val s = raw?.toString() ?: ""
+                if (s.isNotBlank() || field.key == "password") {
+                    body.put(field.key, s)
+                }
+            }
+        }
+    }
+
+    private fun buildResultSnapshot(tool: UiToolSpec, res: JSONObject): StudioResultSnapshot? {
         val outputs = mutableListOf<OutputFileEntry>()
         var zipEndpoint: String? = null
         var summary = res.optString("message", "Completed")
@@ -401,7 +529,9 @@ class StudioToolController(
                 val item = arr.optJSONObject(i) ?: continue
                 if (!item.optBoolean("success")) continue
                 val p = item.optString("outputPath", "")
-                val name = item.optString("fileName", File(p).name)
+                val name = item.optString("outputFileName").ifBlank {
+                    item.optString("fileName", File(p).name)
+                }
                 val sizeFmt = item.optString("sizeFormatted", "")
                 val note = item.optString("note", "")
                 if (p.isNotBlank()) outputs.add(OutputFileEntry(name, p, sizeFmt, note))
@@ -428,14 +558,9 @@ class StudioToolController(
         }
 
         if (outputs.isEmpty()) {
-            Toast.makeText(context, summary, Toast.LENGTH_LONG).show()
-            return
+            return null
         }
-
-        StudioResultUiHelper.renderOutputCard(
-            context = context,
-            scope = scope,
-            container = rc,
+        return StudioResultSnapshot(
             title = "${tool.shortTitle} Complete",
             summaryLine = summary,
             outputs = outputs,

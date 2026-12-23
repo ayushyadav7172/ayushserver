@@ -140,6 +140,12 @@ object StudioResultUiHelper {
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             })
+            itemBox.addView(TextView(context).apply {
+                text = "Saved: ${entry.path}"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(context, R.color.accent_text))
+                setPadding(0, dp(2), 0, 0)
+            })
             if (entry.extraNote.isNotBlank()) {
                 itemBox.addView(TextView(context).apply {
                     text = entry.extraNote
