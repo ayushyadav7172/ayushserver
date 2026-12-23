@@ -176,7 +176,7 @@ class StudioMediaController(
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         fileInner.addView(TextView(context).apply {
-            text = "1. Select Video or Audio"
+            text = s.selectTitle
             textSize = 15f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
@@ -186,11 +186,11 @@ class StudioMediaController(
             setPadding(0, dp(10), 0, dp(8))
         }
         val btnPick = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
-            text = "Pick File"
+            text = s.pickLabel
             setOnClickListener { onRequestPickMedia() }
         }
         val btnBrowse = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Browse Storage"
+            text = s.browseLabel
             setOnClickListener {
                 StorageBrowserDialog.show(context, scope, "Select Media File", mediaExts, false) { picked ->
                     picked.firstOrNull()?.let { setSelectedFile(it) }
@@ -233,7 +233,7 @@ class StudioMediaController(
                 setPadding(dp(16), dp(14), dp(16), dp(14))
             }
             presetInner.addView(TextView(context).apply {
-                text = "Quick Presets (Dynamic)"
+                text = s.presetsTitle
                 textSize = 14f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
@@ -312,7 +312,7 @@ class StudioMediaController(
 
         // Run Operations Button
         btnRunMedia = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
-            text = "Run Media Operations"
+            text = s.runLabel
             textSize = 15f
             setOnClickListener { runMultiOp() }
         }
@@ -322,13 +322,15 @@ class StudioMediaController(
         )
 
         // Custom FFmpeg Command Card
-        val customCard = makeCard()
+        val customCard = makeCard().apply {
+            visibility = if (s.showCustomCommand) View.VISIBLE else View.GONE
+        }
         val customInner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         customInner.addView(TextView(context).apply {
-            text = "Advanced: Custom FFmpeg Command"
+            text = s.customCommandTitle
             textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))

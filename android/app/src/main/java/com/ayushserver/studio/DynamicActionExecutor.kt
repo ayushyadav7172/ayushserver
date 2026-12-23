@@ -91,6 +91,16 @@ object DynamicActionExecutor {
             raw == "sync_github" -> {
                 host.onSyncRequested()
             }
+            raw == "dashboard:refresh" -> {
+                scope.launch {
+                    try {
+                        LocalStudioApiClient.ensureServerRunning(context)
+                        host.onRefreshDashboardRequested()
+                    } catch (e: Exception) {
+                        Toast.makeText(context, e.message ?: "Failed to refresh", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             raw == "server:start" -> {
                 host.onStartServerRequested()
             }

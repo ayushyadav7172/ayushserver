@@ -78,6 +78,13 @@
   "mediaStudio": {
     "title": "Media Studio (FFmpeg)",
     "subtitle": "Convert, compress, trim, extract audio, or run custom FFmpeg commands natively in-app.",
+    "selectTitle": "1. Select Video or Audio",
+    "pickLabel": "Pick File",
+    "browseLabel": "Browse Storage",
+    "presetsTitle": "Quick Presets",
+    "runLabel": "Run Media Operations",
+    "showCustomCommand": true,
+    "customCommandTitle": "Advanced: Custom FFmpeg Command",
     "quickPresets": [
       {
         "id": "whatsapp",
@@ -294,6 +301,10 @@
   "pdfStudio": {
     "title": "PDF & Docs Studio",
     "subtitle": "All PDF operations run locally via qpdf, Ghostscript, Poppler & pdf-lib.",
+    "pickLabel": "Pick File(s)",
+    "browseLabel": "Browse Storage",
+    "clearLabel": "Clear",
+    "showClearButton": true,
     "tools": [
       {
         "id": "unlock",
@@ -496,6 +507,10 @@
   "imageStudio": {
     "title": "Image Studio (Sharp)",
     "subtitle": "Fast batch conversion, smart target-size compression, resize, and watermarking.",
+    "pickLabel": "Pick Image(s)",
+    "browseLabel": "Browse Storage",
+    "clearLabel": "Clear",
+    "showClearButton": true,
     "tools": [
       {
         "id": "convert",
@@ -748,13 +763,23 @@
   },
   "dashboard": {
     "title": "Dashboard & Control Center",
-    "subtitle": "Monitor active jobs, queue, cleanup, backups, Simple HTTP Server, and GitHub UI sync.",
+    "subtitle": "Monitor active jobs, queue, cleanup, backups, and Simple HTTP Server.",
+    "showRefreshButton": false,
+    "showSyncButton": false,
     "showSimpleServerCard": true,
     "showCleanupCard": true,
     "showBackupCard": true,
     "showJobsCard": true,
     "showToolsCard": true,
     "blocks": [
+      {
+        "id": "dash_top_actions",
+        "type": "button_row",
+        "visible": true,
+        "buttons": [
+          { "id": "refresh_metrics", "label": "Refresh Metrics", "style": "primary", "action": "dashboard:refresh", "weight": 1 }
+        ]
+      },
       { "id": "jobs", "type": "jobs", "title": "Queue & Recent Jobs", "visible": true },
       { "id": "simpleserver", "type": "simpleserver", "title": "Simple HTTP Server (SHTTPS)", "visible": true },
       { "id": "cleanup", "type": "cleanup", "title": "Storage Cleanup", "visible": true },

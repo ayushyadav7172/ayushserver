@@ -125,31 +125,42 @@ class StudioDashboardController(
             setPadding(0, dp(4), 0, dp(10))
         })
 
-        val topRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnRefresh = DynamicActionExecutor.createStyledButton(
-            context,
-            UiButtonSpec(label = "Refresh Metrics", style = "primary")
-        ).apply {
-            setOnClickListener {
-                scope.launch {
-                    try {
-                        LocalStudioApiClient.ensureServerRunning(context)
-                        refreshData()
-                    } catch (e: Exception) {
-                        Toast.makeText(context, e.message, Toast.LENGTH_LONG).show()
+        if (s.showRefreshButton || s.showSyncButton) {
+            val topRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            if (s.showRefreshButton) {
+                val btnRefresh = DynamicActionExecutor.createStyledButton(
+                    context,
+                    UiButtonSpec(label = "Refresh Metrics", style = "primary")
+                ).apply {
+                    setOnClickListener {
+                        scope.launch {
+                            try {
+                                LocalStudioApiClient.ensureServerRunning(context)
+                                refreshData()
+                            } catch (e: Exception) {
+                                Toast.makeText(context, e.message, Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 }
+                topRow.addView(
+                    btnRefresh,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (s.showSyncButton) marginEnd = dp(8)
+                    }
+                )
             }
+            if (s.showSyncButton) {
+                val btnSync = DynamicActionExecutor.createStyledButton(
+                    context,
+                    UiButtonSpec(label = "Sync UI (GitHub)", style = "tonal", action = "sync_github")
+                ).apply {
+                    setOnClickListener { host.onSyncRequested() }
+                }
+                topRow.addView(btnSync, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            rootContainer.addView(topRow)
         }
-        val btnSync = DynamicActionExecutor.createStyledButton(
-            context,
-            UiButtonSpec(label = "Sync UI (GitHub)", style = "tonal", action = "sync_github")
-        ).apply {
-            setOnClickListener { host.onSyncRequested() }
-        }
-        topRow.addView(btnRefresh, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-        topRow.addView(btnSync, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        rootContainer.addView(topRow)
 
         val blocks = s.blocks.filter { it.visible }
         for (block in blocks) {

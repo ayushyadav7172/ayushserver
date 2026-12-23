@@ -144,7 +144,7 @@ class StudioToolController(
         // File Picker Row
         val pickRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val btnPick = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
-            text = "Pick File(s)"
+            text = s.pickLabel
             setOnClickListener {
                 val tool = currentTool() ?: return@setOnClickListener
                 val multi = tool.fileMode != "single_pdf"
@@ -156,7 +156,7 @@ class StudioToolController(
             }
         }
         val btnBrowse = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Browse Storage"
+            text = s.browseLabel
             setOnClickListener {
                 val tool = currentTool() ?: return@setOnClickListener
                 val multi = tool.fileMode != "single_pdf"
@@ -174,15 +174,20 @@ class StudioToolController(
             }
         }
         val btnClear = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Clear"
+            text = s.clearLabel
+            visibility = if (s.showClearButton) View.VISIBLE else View.GONE
             setOnClickListener {
                 selectedFiles.clear()
                 renderSelectedFilesSummary()
             }
         }
         pickRow.addView(btnPick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { marginEnd = dp(6) })
-        pickRow.addView(btnBrowse, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply { marginEnd = dp(6) })
-        pickRow.addView(btnClear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        pickRow.addView(btnBrowse, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply {
+            if (s.showClearButton) marginEnd = dp(6)
+        })
+        if (s.showClearButton) {
+            pickRow.addView(btnClear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         inner.addView(pickRow)
 
         txtSelectedFiles = TextView(context).apply {

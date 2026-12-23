@@ -95,6 +95,13 @@ data class UiCustomCommandPreset(
 data class UiMediaStudioSchema(
     val title: String,
     val subtitle: String,
+    val selectTitle: String = "1. Select Video or Audio",
+    val pickLabel: String = "Pick File",
+    val browseLabel: String = "Browse Storage",
+    val presetsTitle: String = "Quick Presets",
+    val runLabel: String = "Run Media Operations",
+    val showCustomCommand: Boolean = true,
+    val customCommandTitle: String = "Advanced: Custom FFmpeg Command",
     val quickPresets: List<UiMediaQuickPreset>,
     val operations: List<UiMediaOperation>,
     val customCommands: List<UiCustomCommandPreset>
@@ -116,6 +123,10 @@ data class UiToolSpec(
 data class UiToolStudioSchema(
     val title: String,
     val subtitle: String,
+    val pickLabel: String = "Pick File(s)",
+    val browseLabel: String = "Browse Storage",
+    val clearLabel: String = "Clear",
+    val showClearButton: Boolean = true,
     val tools: List<UiToolSpec>
 )
 
@@ -126,6 +137,8 @@ data class UiHomeSchema(
 data class UiDashboardSchema(
     val title: String,
     val subtitle: String,
+    val showRefreshButton: Boolean,
+    val showSyncButton: Boolean,
     val showSimpleServerCard: Boolean,
     val showCleanupCard: Boolean,
     val showBackupCard: Boolean,
@@ -228,6 +241,8 @@ object StudioUiRepository {
         val imageObj = root.optJSONObject("imageStudio") ?: JSONObject()
         val dashObj = root.optJSONObject("dashboard") ?: JSONObject()
 
+        val showRefresh = dashObj.optBoolean("showRefreshButton", false)
+        val showSyncBtn = dashObj.optBoolean("showSyncButton", false)
         val showSimple = dashObj.optBoolean("showSimpleServerCard", true)
         val showCleanup = dashObj.optBoolean("showCleanupCard", true)
         val showBackup = dashObj.optBoolean("showBackupCard", true)
@@ -251,6 +266,13 @@ object StudioUiRepository {
             mediaStudio = UiMediaStudioSchema(
                 title = mediaObj.optString("title", "Media Studio (FFmpeg)"),
                 subtitle = mediaObj.optString("subtitle", "Convert, compress, trim, or extract audio natively."),
+                selectTitle = mediaObj.optString("selectTitle", "1. Select Video or Audio"),
+                pickLabel = mediaObj.optString("pickLabel", "Pick File"),
+                browseLabel = mediaObj.optString("browseLabel", "Browse Storage"),
+                presetsTitle = mediaObj.optString("presetsTitle", "Quick Presets"),
+                runLabel = mediaObj.optString("runLabel", "Run Media Operations"),
+                showCustomCommand = mediaObj.optBoolean("showCustomCommand", true),
+                customCommandTitle = mediaObj.optString("customCommandTitle", "Advanced: Custom FFmpeg Command"),
                 quickPresets = quickPresets,
                 operations = operations,
                 customCommands = customCmds
@@ -258,16 +280,26 @@ object StudioUiRepository {
             pdfStudio = UiToolStudioSchema(
                 title = pdfObj.optString("title", "PDF & Docs Studio"),
                 subtitle = pdfObj.optString("subtitle", "Local qpdf, Ghostscript, Poppler & pdf-lib."),
+                pickLabel = pdfObj.optString("pickLabel", "Pick File(s)"),
+                browseLabel = pdfObj.optString("browseLabel", "Browse Storage"),
+                clearLabel = pdfObj.optString("clearLabel", "Clear"),
+                showClearButton = pdfObj.optBoolean("showClearButton", true),
                 tools = parseTools(pdfObj.optJSONArray("tools"))
             ),
             imageStudio = UiToolStudioSchema(
                 title = imageObj.optString("title", "Image Studio (Sharp)"),
                 subtitle = imageObj.optString("subtitle", "Convert, compress, resize & watermark images."),
+                pickLabel = imageObj.optString("pickLabel", "Pick File(s)"),
+                browseLabel = imageObj.optString("browseLabel", "Browse Storage"),
+                clearLabel = imageObj.optString("clearLabel", "Clear"),
+                showClearButton = imageObj.optBoolean("showClearButton", true),
                 tools = parseTools(imageObj.optJSONArray("tools"))
             ),
             dashboard = UiDashboardSchema(
                 title = dashObj.optString("title", "Dashboard & Control Center"),
                 subtitle = dashObj.optString("subtitle", "Queue, cleanup, backups, Simple HTTP Server & sync."),
+                showRefreshButton = showRefresh,
+                showSyncButton = showSyncBtn,
                 showSimpleServerCard = showSimple,
                 showCleanupCard = showCleanup,
                 showBackupCard = showBackup,
