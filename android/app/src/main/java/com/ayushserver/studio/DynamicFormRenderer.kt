@@ -261,6 +261,7 @@ class DynamicFormController(
                         com.google.android.material.R.attr.textInputStyle
                     ).apply {
                         hint = field.label
+                        if (field.hint.isNotBlank()) placeholderText = field.hint
                         val lp = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -271,7 +272,6 @@ class DynamicFormController(
                     }
                     val edit = TextInputEditText(til.context).apply {
                         setText(values[fKey]?.toString() ?: field.defaultValue?.toString() ?: "")
-                        if (field.hint.isNotBlank()) hint = field.hint
                         setTextColor(ContextCompat.getColor(context, R.color.text_primary))
                         inputType = when (field.type) {
                             "number" -> InputType.TYPE_CLASS_NUMBER

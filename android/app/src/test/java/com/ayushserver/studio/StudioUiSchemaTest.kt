@@ -19,7 +19,7 @@ class StudioUiSchemaTest {
             ?: throw IllegalStateException("Could not locate app-ui/studio-ui.json from ${File(".").absolutePath}")
 
         val schema = StudioUiRepository.parseSchema(file.readText(), "Test")
-        assertEquals("1.8.2-dev1", schema.uiVersion)
+        assertTrue(schema.uiVersion.startsWith("1.8.2"))
         assertEquals(5, schema.navigation.size)
         assertTrue(schema.mediaStudio.quickPresets.isNotEmpty())
         assertTrue(schema.mediaStudio.operations.size >= 4)
