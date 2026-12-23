@@ -18,6 +18,7 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
   let baseUrl;
   let adminCookie = '';
   let createdAdminToken = '';
+  let createdTempAdminId = '';
   let savedStorageQuota = null;
   const cleanupPaths = [];
 
@@ -37,9 +38,18 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
       adminCookie = `ayush_auth_token=${sess.token}`;
       createdAdminToken = sess.token;
     } else {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = crypto.scryptSync('CiTempAdmin123!', salt, 64).toString('hex');
+      const u = databaseManager.createUser({
+        username: `ci_pro_admin_${Date.now()}`,
+        passwordHash,
+        salt,
+        role: 'admin'
+      });
+      createdTempAdminId = u.id;
       const sess = databaseManager.createAuthSession({
-        userId: null,
-        username: 'ci_pro_admin',
+        userId: u.id,
+        username: u.username,
         role: 'admin'
       });
       adminCookie = `ayush_auth_token=${sess.token}`;
@@ -60,6 +70,10 @@ describe('Pro Suite Features: Security Pack, Battery, Storage Quota, ZIP Downloa
     try { databaseManager.setSetting('server_max_storage_mb', savedStorageQuota); } catch (e) {}
     if (createdAdminToken) {
       try { databaseManager.deleteAuthSession(createdAdminToken); } catch (e) {}
+    }
+    if (createdTempAdminId) {
+      try { databaseManager.db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(createdTempAdminId); } catch (e) {}
+      try { databaseManager.db.prepare('DELETE FROM users WHERE id = ?').run(createdTempAdminId); } catch (e) {}
     }
     for (const p of cleanupPaths) {
       try { if (p && fs.existsSync(p)) fs.unlinkSync(p); } catch (e) {}
