@@ -25,3 +25,5 @@ android/keystore.properties
 android/*.jks
 android/dist/
 android/app/src/ultralite/assets/ayushserver_bundle.tgz
+android/app/src/main/assets/app-ui/
+android/app/src/ultralite/assets/app-ui/

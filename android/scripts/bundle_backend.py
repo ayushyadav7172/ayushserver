@@ -22,6 +22,7 @@ INCLUDE_FILES = [
 ]
 
 INCLUDE_DIRS = [
+    "app-ui",
     "public",
     "services",
     "utils",

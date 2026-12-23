@@ -583,6 +583,15 @@ app.get('/docs/API.md', (req, res) => {
   res.sendFile(path.join(__dirname, 'docs', 'API.md'));
 });
 
+app.get('/api/app-ui/schema', (req, res) => {
+  const schemaPath = path.join(__dirname, 'app-ui', 'studio-ui.json');
+  if (!fs.existsSync(schemaPath)) {
+    return res.status(404).json({ success: false, error: 'Dynamic UI schema not found.' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  return res.sendFile(schemaPath);
+});
+
 // Allowed Media Extensions for File Explorer
 const ALLOWED_MEDIA_EXTS = new Set([
   '.mp4', '.mkv', '.avi', '.mov', '.webm',
@@ -5625,6 +5634,21 @@ function isTunneledRequest(req) {
 function requireAdminAccess(options = {}) {
   const { blockPublicTunnelWithoutToken = false } = options;
   return (req, res, next) => {
+    // 0. Internal native Android app shell (loopback + ephemeral bridge secret)
+    const appBridgeToken = process.env.AYUSHSERVER_BRIDGE_TOKEN;
+    if (
+      process.env.AYUSHSERVER_ANDROID_APP === '1' &&
+      appBridgeToken &&
+      req.headers['x-android-app-token'] === appBridgeToken &&
+      !isTunneledRequest(req)
+    ) {
+      const remoteAddr = String(req.socket?.remoteAddress || '');
+      if (remoteAddr === '127.0.0.1' || remoteAddr === '::1' || remoteAddr === '::ffff:127.0.0.1') {
+        req.user = { userId: 'android_app', username: 'android_app', role: 'admin' };
+        return next();
+      }
+    }
+
     // 1. Session-authenticated Admin user
     if (req.user && req.user.role === 'admin') {
       return next();

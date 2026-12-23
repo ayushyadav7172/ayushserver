@@ -47,6 +47,7 @@ object ProjectCodeUpdater {
     )
 
     private val RUNTIME_DIRS = listOf(
+        "app-ui/",
         "public/",
         "services/",
         "utils/",
@@ -337,6 +338,23 @@ object ProjectCodeUpdater {
     }
 
     private fun verifyJsSyntax(context: Context, serverDir: File, stagingDir: File) {
+        // Validate any staged JSON schemas (e.g. app-ui/studio-ui.json) before applying
+        val jsonFiles = stagingDir.walkTopDown()
+            .filter { it.isFile && it.extension.equals("json", ignoreCase = true) }
+            .toList()
+        for (jf in jsonFiles) {
+            try {
+                val text = jf.readText().trim()
+                if (text.startsWith("[")) {
+                    org.json.JSONArray(text)
+                } else {
+                    JSONObject(text)
+                }
+            } catch (e: Exception) {
+                throw IllegalStateException("Invalid JSON in ${jf.name}: ${e.message}")
+            }
+        }
+
         val usrNode = File(TermuxAptUpdater.getUsrDir(context), "bin/node")
         val nativeDir = File(context.applicationInfo.nativeLibraryDir)
         val nodeBin = if (usrNode.exists() && usrNode.canExecute()) usrNode else File(nativeDir, "libayush_node.so")

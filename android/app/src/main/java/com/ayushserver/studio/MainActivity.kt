@@ -29,10 +29,41 @@ class MainActivity : AppCompatActivity() {
     private var selectedIp: String = "127.0.0.1"
     private var suppressSpinnerCallback: Boolean = false
 
+    private lateinit var currentSchema: StudioUiSchema
+    private lateinit var mediaController: StudioMediaController
+    private lateinit var pdfController: StudioToolController
+    private lateinit var imageController: StudioToolController
+    private lateinit var dashboardController: StudioDashboardController
+    private var activePickerTarget: String = "media"
+    private var isSyncingUi: Boolean = false
+
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
         NodeForegroundService.startServer(this)
+    }
+
+    private val singleFilePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            when (activePickerTarget) {
+                "media" -> mediaController.onPickedUris(listOf(uri))
+                "pdf" -> pdfController.onPickedUris(listOf(uri))
+                "image" -> imageController.onPickedUris(listOf(uri))
+            }
+        }
+    }
+
+    private val multiFilePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (!uris.isNullOrEmpty()) {
+            when (activePickerTarget) {
+                "pdf" -> pdfController.onPickedUris(uris)
+                "image" -> imageController.onPickedUris(uris)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,6 +72,52 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         prefs = ServerPreferences(this)
+
+        mediaController = StudioMediaController(
+            context = this,
+            scope = lifecycleScope,
+            rootContainer = binding.mediaTabContainer,
+            onRequestPickMedia = {
+                activePickerTarget = "media"
+                singleFilePickerLauncher.launch(arrayOf("video/*", "audio/*", "*/*"))
+            }
+        )
+        pdfController = StudioToolController(
+            context = this,
+            scope = lifecycleScope,
+            rootContainer = binding.pdfTabContainer,
+            studioKind = "pdf",
+            onRequestPickFiles = { mimes, multi ->
+                activePickerTarget = "pdf"
+                if (multi) multiFilePickerLauncher.launch(mimes) else singleFilePickerLauncher.launch(mimes)
+            }
+        )
+        imageController = StudioToolController(
+            context = this,
+            scope = lifecycleScope,
+            rootContainer = binding.imageTabContainer,
+            studioKind = "image",
+            onRequestPickFiles = { mimes, multi ->
+                activePickerTarget = "image"
+                if (multi) multiFilePickerLauncher.launch(mimes) else singleFilePickerLauncher.launch(mimes)
+            }
+        )
+        dashboardController = StudioDashboardController(
+            context = this,
+            scope = lifecycleScope,
+            rootContainer = binding.dashboardTabContainer,
+            onSyncRequested = { syncDynamicUiFromGitHub() }
+        )
+
+        loadAndApplyDynamicSchema()
+        setupBottomNavigation()
+
+        binding.btnQuickMedia.setOnClickListener { binding.bottomNav.selectedItemId = R.id.nav_media }
+        binding.btnQuickPdf.setOnClickListener { binding.bottomNav.selectedItemId = R.id.nav_pdf }
+        binding.btnQuickImage.setOnClickListener { binding.bottomNav.selectedItemId = R.id.nav_image }
+
+        binding.btnSyncUiHeader.setOnClickListener { syncDynamicUiFromGitHub() }
+        binding.btnSyncDynamicUi.setOnClickListener { syncDynamicUiFromGitHub() }
 
         binding.btnStartServer.setOnClickListener { startServerWithNotificationCheck() }
         binding.btnStopServer.setOnClickListener { NodeForegroundService.stopServer(this) }
@@ -108,12 +185,123 @@ class MainActivity : AppCompatActivity() {
         ) {
             startServerWithNotificationCheck()
         }
+
+        checkGitHubUiUpdateBadge()
     }
 
     override fun onResume() {
         super.onResume()
+        loadAndApplyDynamicSchema()
         refreshRuntimeSummary()
         refreshIpv4Addresses(showToast = false)
+    }
+
+    private fun setupBottomNavigation() {
+        binding.bottomNav.setOnItemSelectedListener { item ->
+            binding.tabHome.visibility = if (item.itemId == R.id.nav_home) View.VISIBLE else View.GONE
+            binding.tabMedia.visibility = if (item.itemId == R.id.nav_media) View.VISIBLE else View.GONE
+            binding.tabPdf.visibility = if (item.itemId == R.id.nav_pdf) View.VISIBLE else View.GONE
+            binding.tabImage.visibility = if (item.itemId == R.id.nav_image) View.VISIBLE else View.GONE
+            binding.tabDashboard.visibility = if (item.itemId == R.id.nav_dashboard) View.VISIBLE else View.GONE
+
+            if (item.itemId == R.id.nav_dashboard) {
+                dashboardController.refreshData()
+            }
+            true
+        }
+    }
+
+    private fun loadAndApplyDynamicSchema() {
+        currentSchema = StudioUiRepository.loadSchema(this)
+        binding.txtAppTitle.text = currentSchema.appTitle
+        binding.txtSubtitle.text = currentSchema.appSubtitle
+
+        if (currentSchema.announcement.isNotBlank()) {
+            binding.txtDynamicAnnouncement.text = currentSchema.announcement
+            binding.txtDynamicAnnouncement.visibility = View.VISIBLE
+        } else {
+            binding.txtDynamicAnnouncement.visibility = View.GONE
+        }
+
+        val sha = ProjectCodeUpdater.getLocalCommitSha(this).ifBlank { "bundled" }.take(7)
+        binding.txtDynamicUiInfo.text =
+            "UI Schema: v${currentSchema.uiVersion} (${currentSchema.sourceLabel})\n" +
+            "Project Commit: $sha (branch: main)\n" +
+            "Changes pushed to app-ui/studio-ui.json on GitHub update the native UI immediately on Sync."
+
+        val navMap = currentSchema.navigation.associateBy { it.id }
+        val menu = binding.bottomNav.menu
+        navMap["home"]?.let { menu.findItem(R.id.nav_home)?.apply { title = it.title; isVisible = it.enabled } }
+        navMap["media"]?.let { menu.findItem(R.id.nav_media)?.apply { title = it.title; isVisible = it.enabled } }
+        navMap["pdf"]?.let { menu.findItem(R.id.nav_pdf)?.apply { title = it.title; isVisible = it.enabled } }
+        navMap["image"]?.let { menu.findItem(R.id.nav_image)?.apply { title = it.title; isVisible = it.enabled } }
+        navMap["dashboard"]?.let { menu.findItem(R.id.nav_dashboard)?.apply { title = it.title; isVisible = it.enabled } }
+
+        mediaController.bindSchema(currentSchema.mediaStudio)
+        pdfController.bindSchema(currentSchema.pdfStudio)
+        imageController.bindSchema(currentSchema.imageStudio)
+        dashboardController.bindSchema(currentSchema.dashboard)
+    }
+
+    private fun checkGitHubUiUpdateBadge() {
+        lifecycleScope.launch {
+            try {
+                val res = ProjectCodeUpdater.checkMainBranch(this@MainActivity)
+                if (res.updateAvailable) {
+                    binding.btnSyncUiHeader.text = "Sync (${res.changedRuntimeFiles.size})"
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun syncDynamicUiFromGitHub() {
+        if (isSyncingUi) return
+        isSyncingUi = true
+        binding.btnSyncUiHeader.isEnabled = false
+        binding.btnSyncDynamicUi.isEnabled = false
+        binding.btnSyncUiHeader.text = "Syncing..."
+        binding.txtDynamicUiInfo.text = "Checking GitHub main branch for UI & backend updates..."
+
+        lifecycleScope.launch {
+            try {
+                val check = ProjectCodeUpdater.checkMainBranch(this@MainActivity)
+                if (!check.updateAvailable) {
+                    loadAndApplyDynamicSchema()
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Already up to date (${check.remoteCommitSha.take(7)})",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    val result = ProjectCodeUpdater.syncFromMainBranch(this@MainActivity, check) { msg, pct ->
+                        runOnUiThread {
+                            binding.txtDynamicUiInfo.text = "[$pct%] $msg"
+                        }
+                    }
+                    loadAndApplyDynamicSchema()
+                    val backendChanged = check.changedRuntimeFiles.any {
+                        it.endsWith(".js") || it == "package.json"
+                    }
+                    if (backendChanged && ServerStateBus.state.value.status == ServerStatus.RUNNING) {
+                        NodeForegroundService.restartServer(this@MainActivity)
+                    }
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Synced ${result.filesUpdated} file(s) to ${result.updatedCommitSha.take(7)}!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: Exception) {
+                binding.txtDynamicUiInfo.text = "Sync failed: ${e.message}"
+                Toast.makeText(this@MainActivity, "Sync error: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                isSyncingUi = false
+                binding.btnSyncUiHeader.isEnabled = true
+                binding.btnSyncDynamicUi.isEnabled = true
+                binding.btnSyncUiHeader.text = "Sync UI"
+            }
+        }
     }
 
     private fun startServerWithNotificationCheck() {

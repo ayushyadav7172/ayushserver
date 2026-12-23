@@ -169,6 +169,7 @@ class NodeForegroundService : Service() {
                 bridgeServer = AndroidBridgeServer(this, envData.dataDir).apply { start() }
             }
             val bridge = bridgeServer!!
+            ServerStateBus.updateState { it.copy(internalAppToken = bridge.token) }
 
             val nativeDir = File(applicationInfo.nativeLibraryDir)
             val usrDir = TermuxAptUpdater.getUsrDir(this)

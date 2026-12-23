@@ -1,0 +1,667 @@
+{
+  "schemaVersion": 1,
+  "uiVersion": "1.8.2-dev1",
+  "appTitle": "AyushServer Studio",
+  "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
+  "announcement": "",
+  "navigation": [
+    { "id": "home", "title": "Home", "enabled": true },
+    { "id": "media", "title": "Media", "enabled": true },
+    { "id": "pdf", "title": "PDF", "enabled": true },
+    { "id": "image", "title": "Image", "enabled": true },
+    { "id": "dashboard", "title": "Dashboard", "enabled": true }
+  ],
+  "mediaStudio": {
+    "title": "Media Studio (FFmpeg)",
+    "subtitle": "Convert, compress, trim, extract audio, or run custom FFmpeg commands natively in-app.",
+    "quickPresets": [
+      {
+        "id": "whatsapp",
+        "label": "WhatsApp 720p",
+        "badge": "Compact",
+        "description": "720p MP4 with CRF 28 for small file size",
+        "values": {
+          "format.enabled": true,
+          "format.format": "mp4",
+          "format.lossless": false,
+          "resize.enabled": true,
+          "resize.width": "1280",
+          "resize.height": "720",
+          "resize.crf": 28,
+          "audioOnly.enabled": false
+        }
+      },
+      {
+        "id": "hd1080",
+        "label": "1080p HD",
+        "badge": "High Quality",
+        "description": "1080p MP4 with CRF 20",
+        "values": {
+          "format.enabled": true,
+          "format.format": "mp4",
+          "format.lossless": false,
+          "resize.enabled": true,
+          "resize.width": "1920",
+          "resize.height": "1080",
+          "resize.crf": 20,
+          "audioOnly.enabled": false
+        }
+      },
+      {
+        "id": "mp3",
+        "label": "MP3 Audio",
+        "badge": "Audio",
+        "description": "Extract high-compatibility MP3 audio",
+        "values": {
+          "format.enabled": true,
+          "format.format": "mp3",
+          "format.lossless": false,
+          "resize.enabled": false,
+          "audioOnly.enabled": true
+        }
+      },
+      {
+        "id": "lossless_mkv_mp4",
+        "label": "Remux MP4",
+        "badge": "Lossless",
+        "description": "Fast stream copy to MP4 without re-encoding",
+        "values": {
+          "format.enabled": true,
+          "format.format": "mp4",
+          "format.lossless": true,
+          "resize.enabled": false,
+          "audioOnly.enabled": false
+        }
+      }
+    ],
+    "operations": [
+      {
+        "id": "format",
+        "title": "Convert Format",
+        "tag": "Container",
+        "enabledByDefault": true,
+        "fields": [
+          {
+            "key": "format",
+            "label": "Target format",
+            "type": "select",
+            "default": "mp4",
+            "options": [
+              { "value": "mp4", "label": "MP4 — H.264 + AAC" },
+              { "value": "mkv", "label": "MKV — Matroska" },
+              { "value": "mp3", "label": "MP3 — Audio" },
+              { "value": "wav", "label": "WAV — PCM Audio" }
+            ]
+          },
+          {
+            "key": "lossless",
+            "label": "Lossless mode (stream copy)",
+            "type": "switch",
+            "default": false,
+            "hint": "Remuxes without re-encoding when compatible — instant and lossless."
+          }
+        ]
+      },
+      {
+        "id": "resize",
+        "title": "Compress / Resize",
+        "tag": "Quality",
+        "enabledByDefault": false,
+        "fields": [
+          {
+            "key": "resolutionPresets",
+            "label": "Resolution Presets",
+            "type": "presets",
+            "items": [
+              { "label": "1080p", "sets": { "resize.width": "1920", "resize.height": "1080" } },
+              { "label": "720p", "sets": { "resize.width": "1280", "resize.height": "720" } },
+              { "label": "480p", "sets": { "resize.width": "854", "resize.height": "480" } }
+            ]
+          },
+          {
+            "key": "width",
+            "label": "Width (px)",
+            "type": "number",
+            "default": "",
+            "hint": "e.g. 1280"
+          },
+          {
+            "key": "height",
+            "label": "Height (px)",
+            "type": "number",
+            "default": "",
+            "hint": "e.g. 720"
+          },
+          {
+            "key": "crf",
+            "label": "CRF Quality (18 best · 28 smaller)",
+            "type": "slider",
+            "min": 18,
+            "max": 35,
+            "step": 1,
+            "default": 23
+          },
+          {
+            "key": "hardwareAccel",
+            "label": "Hardware acceleration (MediaCodec)",
+            "type": "switch",
+            "default": false,
+            "hint": "Uses Android h264_mediacodec encoder for faster compression."
+          },
+          {
+            "key": "hwBitrate",
+            "label": "Hardware Target Bitrate",
+            "type": "select",
+            "default": "2M",
+            "options": [
+              { "value": "1M", "label": "1 Mbps — High compression" },
+              { "value": "2M", "label": "2 Mbps — Balanced" },
+              { "value": "4M", "label": "4 Mbps — High quality" },
+              { "value": "6M", "label": "6 Mbps — Ultra" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "trim",
+        "title": "Trim Video / Audio",
+        "tag": "Time Cut",
+        "enabledByDefault": false,
+        "fields": [
+          {
+            "key": "start",
+            "label": "Start (HH:MM:SS)",
+            "type": "text",
+            "default": "00:00:00",
+            "hint": "00:00:00"
+          },
+          {
+            "key": "end",
+            "label": "End (HH:MM:SS)",
+            "type": "text",
+            "default": "",
+            "hint": "00:01:00"
+          }
+        ]
+      },
+      {
+        "id": "audioOnly",
+        "title": "Extract Audio Only",
+        "tag": "-vn",
+        "enabledByDefault": false,
+        "fields": [
+          {
+            "key": "muteAudio",
+            "label": "Mute audio instead (remove audio track)",
+            "type": "switch",
+            "default": false
+          }
+        ]
+      }
+    ],
+    "customCommands": [
+      {
+        "label": "Copy Faststart MP4",
+        "command": "ffmpeg -i {input} -c copy -movflags +faststart {output_dir}/faststart_output.mp4"
+      },
+      {
+        "label": "GIF 480p 12fps",
+        "command": "ffmpeg -i {input} -vf \"fps=12,scale=480:-1:flags=lanczos\" -y {output_dir}/preview.gif"
+      },
+      {
+        "label": "Mute Video",
+        "command": "ffmpeg -i {input} -c:v copy -an -y {output_dir}/muted.mp4"
+      }
+    ]
+  },
+  "pdfStudio": {
+    "title": "PDF & Docs Studio",
+    "subtitle": "All PDF operations run locally via qpdf, Ghostscript, Poppler & pdf-lib.",
+    "tools": [
+      {
+        "id": "unlock",
+        "shortTitle": "Unlock",
+        "title": "Remove PDF Password",
+        "description": "Decrypt a password-protected PDF cleanly using qpdf.",
+        "tag": "qpdf",
+        "endpoint": "/api/pdf/unlock",
+        "fileMode": "single_pdf",
+        "submitLabel": "Unlock PDF",
+        "fields": [
+          {
+            "key": "password",
+            "label": "PDF Password",
+            "type": "password",
+            "default": "",
+            "hint": "Leave blank if owner-locked only"
+          }
+        ]
+      },
+      {
+        "id": "merge",
+        "shortTitle": "Merge",
+        "title": "Merge PDFs",
+        "description": "Combine 2 or more PDF files in order into a single document.",
+        "tag": "pdf-lib",
+        "endpoint": "/api/pdf/merge",
+        "fileMode": "multi_pdf",
+        "submitLabel": "Merge PDFs",
+        "fields": []
+      },
+      {
+        "id": "compress",
+        "shortTitle": "Compress",
+        "title": "Compress PDF",
+        "description": "Reduce PDF file size using Ghostscript optimization presets.",
+        "tag": "Ghostscript",
+        "endpoint": "/api/pdf/compress",
+        "fileMode": "single_pdf",
+        "submitLabel": "Compress PDF",
+        "fields": [
+          {
+            "key": "level",
+            "label": "Compression Level",
+            "type": "select",
+            "default": "balanced",
+            "options": [
+              { "value": "light", "label": "Light — High quality (150-300 DPI)" },
+              { "value": "balanced", "label": "Balanced — Recommended (ebook)" },
+              { "value": "strong", "label": "Strong — Smallest file (screen)" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "split",
+        "shortTitle": "Split",
+        "title": "Split PDF Pages",
+        "description": "Extract specific pages or ranges (e.g. 1-3, 5, 8-10).",
+        "tag": "pdf-lib",
+        "endpoint": "/api/pdf/split",
+        "fileMode": "single_pdf",
+        "submitLabel": "Extract Pages",
+        "fields": [
+          {
+            "key": "pages",
+            "label": "Page Ranges",
+            "type": "text",
+            "default": "1-3",
+            "hint": "e.g. 1-3, 5, 7-9"
+          }
+        ]
+      },
+      {
+        "id": "rotate",
+        "shortTitle": "Rotate",
+        "title": "Rotate PDF",
+        "description": "Rotate all pages clockwise by 90°, 180°, or 270°.",
+        "tag": "pdf-lib",
+        "endpoint": "/api/pdf/rotate",
+        "fileMode": "single_pdf",
+        "submitLabel": "Rotate PDF",
+        "fields": [
+          {
+            "key": "angle",
+            "label": "Rotation Angle",
+            "type": "select",
+            "default": "90",
+            "options": [
+              { "value": "90", "label": "90° Clockwise" },
+              { "value": "180", "label": "180° Flip" },
+              { "value": "270", "label": "270° (90° Counter-Clockwise)" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "images_to_pdf",
+        "shortTitle": "Img → PDF",
+        "title": "Images to PDF",
+        "description": "Convert one or more JPG/PNG/WebP images into an A4 PDF.",
+        "tag": "pdf-lib",
+        "endpoint": "/api/pdf/images-to-pdf",
+        "fileMode": "multi_image",
+        "submitLabel": "Create PDF",
+        "fields": []
+      },
+      {
+        "id": "pdf_to_images",
+        "shortTitle": "PDF → Img",
+        "title": "PDF to Images",
+        "description": "Render PDF pages as crisp JPG or PNG images using pdftoppm.",
+        "tag": "Poppler",
+        "endpoint": "/api/pdf/pdf-to-images",
+        "fileMode": "single_pdf",
+        "submitLabel": "Export Images",
+        "fields": [
+          {
+            "key": "format",
+            "label": "Image Format",
+            "type": "select",
+            "default": "jpg",
+            "options": [
+              { "value": "jpg", "label": "JPG — Smaller size" },
+              { "value": "png", "label": "PNG — Lossless crisp text" }
+            ]
+          },
+          {
+            "key": "dpi",
+            "label": "DPI Resolution",
+            "type": "slider",
+            "min": 72,
+            "max": 300,
+            "step": 12,
+            "default": 156
+          },
+          {
+            "key": "firstPage",
+            "label": "First Page (optional)",
+            "type": "number",
+            "default": "",
+            "hint": "1"
+          },
+          {
+            "key": "lastPage",
+            "label": "Last Page (optional)",
+            "type": "number",
+            "default": "",
+            "hint": "All"
+          }
+        ]
+      },
+      {
+        "id": "watermark",
+        "shortTitle": "Watermark",
+        "title": "Stamp PDF Watermark",
+        "description": "Overlay diagonal or footer text across every page.",
+        "tag": "pdf-lib",
+        "endpoint": "/api/pdf/watermark",
+        "fileMode": "single_pdf",
+        "submitLabel": "Apply Watermark",
+        "fields": [
+          {
+            "key": "text",
+            "label": "Watermark Text",
+            "type": "text",
+            "default": "CONFIDENTIAL",
+            "hint": "Enter watermark text"
+          },
+          {
+            "key": "position",
+            "label": "Placement",
+            "type": "select",
+            "default": "diagonal",
+            "options": [
+              { "value": "diagonal", "label": "Diagonal Center" },
+              { "value": "footer", "label": "Page Footer" }
+            ]
+          },
+          {
+            "key": "opacity",
+            "label": "Opacity (%)",
+            "type": "slider",
+            "min": 10,
+            "max": 90,
+            "step": 5,
+            "default": 30,
+            "scaleDivide": 100
+          }
+        ]
+      }
+    ]
+  },
+  "imageStudio": {
+    "title": "Image Studio (Sharp)",
+    "subtitle": "Fast batch conversion, smart target-size compression, resize, and watermarking.",
+    "tools": [
+      {
+        "id": "convert",
+        "shortTitle": "Convert",
+        "title": "Convert Image Format",
+        "description": "Batch convert images to JPG, PNG, WebP, or AVIF.",
+        "tag": "Format",
+        "endpoint": "/api/image/process",
+        "operation": "convert",
+        "fileMode": "multi_image",
+        "submitLabel": "Convert Images",
+        "fields": [
+          {
+            "key": "format",
+            "label": "Output Format",
+            "type": "select",
+            "default": "webp",
+            "options": [
+              { "value": "jpeg", "label": "JPG (MozJPEG)" },
+              { "value": "png", "label": "PNG (Lossless)" },
+              { "value": "webp", "label": "WebP (Modern)" },
+              { "value": "avif", "label": "AVIF (Next-Gen Compact)" }
+            ]
+          },
+          {
+            "key": "quality",
+            "label": "Quality (%)",
+            "type": "slider",
+            "min": 10,
+            "max": 100,
+            "step": 5,
+            "default": 85
+          },
+          {
+            "key": "stripMetadata",
+            "label": "Strip EXIF metadata",
+            "type": "switch",
+            "default": true
+          }
+        ]
+      },
+      {
+        "id": "compress_percent",
+        "shortTitle": "Compress %",
+        "title": "Compress by Percentage",
+        "description": "Reduce file quality/size by target quality percentage.",
+        "tag": "Sharp",
+        "endpoint": "/api/image/process",
+        "operation": "compress-percent",
+        "fileMode": "multi_image",
+        "submitLabel": "Compress Images",
+        "fields": [
+          {
+            "key": "percent",
+            "label": "Compression Strength / Target %",
+            "type": "slider",
+            "min": 10,
+            "max": 95,
+            "step": 5,
+            "default": 60
+          },
+          {
+            "key": "format",
+            "label": "Output Format (optional)",
+            "type": "select",
+            "default": "jpeg",
+            "options": [
+              { "value": "jpeg", "label": "JPG" },
+              { "value": "webp", "label": "WebP" },
+              { "value": "png", "label": "PNG" },
+              { "value": "avif", "label": "AVIF" }
+            ]
+          },
+          {
+            "key": "stripMetadata",
+            "label": "Strip EXIF metadata",
+            "type": "switch",
+            "default": true
+          }
+        ]
+      },
+      {
+        "id": "compress_target",
+        "shortTitle": "Target Size",
+        "title": "Compress to Target Size",
+        "description": "Automatically tune compression to hit a target file size (e.g. 200 KB).",
+        "tag": "Smart KB/MB",
+        "endpoint": "/api/image/process",
+        "operation": "compress-target",
+        "fileMode": "multi_image",
+        "submitLabel": "Compress to Size",
+        "fields": [
+          {
+            "key": "targetSize",
+            "label": "Target Size (e.g. 250 KB or 1.5 MB)",
+            "type": "text",
+            "default": "300 KB",
+            "hint": "250 KB"
+          },
+          {
+            "key": "format",
+            "label": "Output Format",
+            "type": "select",
+            "default": "jpeg",
+            "options": [
+              { "value": "jpeg", "label": "JPG (Best for exact KB)" },
+              { "value": "webp", "label": "WebP" },
+              { "value": "avif", "label": "AVIF" }
+            ]
+          },
+          {
+            "key": "stripMetadata",
+            "label": "Strip EXIF metadata",
+            "type": "switch",
+            "default": true
+          }
+        ]
+      },
+      {
+        "id": "resize",
+        "shortTitle": "Resize",
+        "title": "Resize Images",
+        "description": "Resize by exact width/height pixels or percentage.",
+        "tag": "Scale",
+        "endpoint": "/api/image/process",
+        "operation": "resize",
+        "fileMode": "multi_image",
+        "submitLabel": "Resize Images",
+        "fields": [
+          {
+            "key": "resizeMode",
+            "label": "Resize Mode",
+            "type": "select",
+            "default": "dimensions",
+            "options": [
+              { "value": "dimensions", "label": "Dimensions (Width / Height)" },
+              { "value": "percent", "label": "Percentage Scale" }
+            ]
+          },
+          {
+            "key": "width",
+            "label": "Width (px)",
+            "type": "number",
+            "default": "1280",
+            "hint": "1280"
+          },
+          {
+            "key": "height",
+            "label": "Height (px)",
+            "type": "number",
+            "default": "",
+            "hint": "Auto"
+          },
+          {
+            "key": "resizePercent",
+            "label": "Scale % (when Percentage Mode selected)",
+            "type": "slider",
+            "min": 10,
+            "max": 200,
+            "step": 10,
+            "default": 50
+          },
+          {
+            "key": "quality",
+            "label": "Output Quality (%)",
+            "type": "slider",
+            "min": 20,
+            "max": 100,
+            "step": 5,
+            "default": 90
+          }
+        ]
+      },
+      {
+        "id": "watermark",
+        "shortTitle": "Watermark",
+        "title": "Add Text Watermark",
+        "description": "Stamp customizable text watermark on images.",
+        "tag": "Overlay",
+        "endpoint": "/api/image/process",
+        "operation": "watermark",
+        "fileMode": "multi_image",
+        "submitLabel": "Apply Watermark",
+        "fields": [
+          {
+            "key": "watermarkText",
+            "label": "Watermark Text",
+            "type": "text",
+            "default": "AyushServer",
+            "hint": "Enter text"
+          },
+          {
+            "key": "watermarkPosition",
+            "label": "Position",
+            "type": "select",
+            "default": "southeast",
+            "options": [
+              { "value": "southeast", "label": "Bottom Right" },
+              { "value": "southwest", "label": "Bottom Left" },
+              { "value": "northeast", "label": "Top Right" },
+              { "value": "northwest", "label": "Top Left" },
+              { "value": "center", "label": "Center" },
+              { "value": "diagonal", "label": "Diagonal" },
+              { "value": "tile", "label": "Tiled Grid" }
+            ]
+          },
+          {
+            "key": "watermarkColor",
+            "label": "Text Color",
+            "type": "select",
+            "default": "white",
+            "options": [
+              { "value": "white", "label": "White" },
+              { "value": "black", "label": "Black" },
+              { "value": "gold", "label": "Gold" }
+            ]
+          },
+          {
+            "key": "watermarkSize",
+            "label": "Text Size",
+            "type": "select",
+            "default": "medium",
+            "options": [
+              { "value": "small", "label": "Small" },
+              { "value": "medium", "label": "Medium" },
+              { "value": "large", "label": "Large" }
+            ]
+          },
+          {
+            "key": "watermarkOpacity",
+            "label": "Opacity (%)",
+            "type": "slider",
+            "min": 10,
+            "max": 100,
+            "step": 5,
+            "default": 45,
+            "scaleDivide": 100
+          }
+        ]
+      }
+    ]
+  },
+  "dashboard": {
+    "title": "Dashboard & Control Center",
+    "subtitle": "Monitor active jobs, queue, cleanup, backups, Simple HTTP Server, and GitHub UI sync.",
+    "showSimpleServerCard": true,
+    "showCleanupCard": true,
+    "showBackupCard": true,
+    "showJobsCard": true,
+    "showToolsCard": true
+  }
+}

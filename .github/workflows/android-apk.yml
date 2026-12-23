@@ -44,6 +44,9 @@ jobs:
           python3 android/scripts/bundle_backend.py \
             --repo-root . \
             --output-dir android/app/src/main/assets
+          mkdir -p android/app/src/main/assets/app-ui android/app/src/ultralite/assets/app-ui
+          cp app-ui/studio-ui.json android/app/src/main/assets/app-ui/studio-ui.json
+          cp app-ui/studio-ui.json android/app/src/ultralite/assets/app-ui/studio-ui.json
           cp android/app/src/main/assets/bundle_manifest.json android/app/src/ultralite/assets/bundle_manifest.json
 
       - name: Build Debug and Release APKs (Ultra-Lite)

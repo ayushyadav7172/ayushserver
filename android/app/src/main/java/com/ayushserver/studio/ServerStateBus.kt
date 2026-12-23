@@ -21,7 +21,8 @@ data class ServerUiState(
     val bindHost: String = "127.0.0.1",
     val port: Int = 3000,
     val startedAtMs: Long = 0L,
-    val wakeLockHeld: Boolean = false
+    val wakeLockHeld: Boolean = false,
+    val internalAppToken: String = ""
 )
 
 class ServerLogBuffer(private val maxLines: Int = 1500) {

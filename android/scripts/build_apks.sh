@@ -13,6 +13,9 @@ echo "[1/4] Bundling AyushServer production backend..."
 python3 "$SCRIPT_DIR/bundle_backend.py" \
   --repo-root "$REPO_ROOT" \
   --output-dir "$ANDROID_DIR/app/src/main/assets"
+mkdir -p "$ANDROID_DIR/app/src/main/assets/app-ui" "$ANDROID_DIR/app/src/ultralite/assets/app-ui"
+cp "$REPO_ROOT/app-ui/studio-ui.json" "$ANDROID_DIR/app/src/main/assets/app-ui/studio-ui.json"
+cp "$REPO_ROOT/app-ui/studio-ui.json" "$ANDROID_DIR/app/src/ultralite/assets/app-ui/studio-ui.json"
 cp "$ANDROID_DIR/app/src/main/assets/bundle_manifest.json" "$ANDROID_DIR/app/src/ultralite/assets/bundle_manifest.json"
 
 if [ "$FLAVOR" = "full" ] && [ -d "/data/data/com.termux/files/usr/bin" ] && [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then

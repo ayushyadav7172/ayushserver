@@ -1,0 +1,36 @@
+package com.ayushserver.studio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class StudioUiSchemaTest {
+
+    @Test
+    fun `parses bundled studio-ui json completely`() {
+        val candidates = listOf(
+            File("../app-ui/studio-ui.json"),
+            File("../../app-ui/studio-ui.json"),
+            File("app-ui/studio-ui.json")
+        )
+        val file = candidates.firstOrNull { it.exists() }
+            ?: throw IllegalStateException("Could not locate app-ui/studio-ui.json from ${File(".").absolutePath}")
+
+        val schema = StudioUiRepository.parseSchema(file.readText(), "Test")
+        assertEquals("1.8.2-dev1", schema.uiVersion)
+        assertEquals(5, schema.navigation.size)
+        assertTrue(schema.mediaStudio.quickPresets.isNotEmpty())
+        assertTrue(schema.mediaStudio.operations.size >= 4)
+        assertEquals(8, schema.pdfStudio.tools.size)
+        assertEquals(5, schema.imageStudio.tools.size)
+    }
+
+    @Test
+    fun `project code updater recognizes app-ui dynamic schema path`() {
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/studio-ui.json"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("server.js"))
+        assertFalse(ProjectCodeUpdater.isRuntimeProjectPath("android/app/build.gradle.kts"))
+    }
+}
