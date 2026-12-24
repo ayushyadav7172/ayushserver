@@ -20,6 +20,13 @@ const { backupManager } = require('./services/backup-manager');
 const { healthMonitor } = require('./services/health-monitor');
 const { analyticsService } = require('./services/analytics-service');
 const {
+  CONTAINER_RULES,
+  detectFfmpegEncoders,
+  getCachedFfmpegEncoders,
+  resolveMediaConversionPlan,
+  verifyConvertedOutput
+} = require('./utils/ffmpegMediaHelper');
+const {
   GUEST_DISABLED_INACTIVITY_MS,
   isGuestAllowed,
   setGuestAllowed,
@@ -701,7 +708,9 @@ function syncActiveJobFromJob(job) {
     outputPath: job.outputPath || '',
     commandString: job.commandString || '',
     error: job.error || null,
-    outputFile: job.outputFile || null
+    outputFile: job.outputFile || null,
+    warnings: Array.isArray(job.warnings) ? job.warnings : [],
+    verification: job.verification || null
   };
 }
 
@@ -732,6 +741,8 @@ let activeJob = {
   commandString: '',
   error: null,
   outputFile: null,
+  warnings: [],
+  verification: null,
   isRemoteUpload: false
 };
 
@@ -769,6 +780,8 @@ function formatJobForClient(job) {
     commandString: job.commandString || '',
     error: job.error || null,
     outputFile: job.outputFile || null,
+    warnings: Array.isArray(job.warnings) ? job.warnings : [],
+    verification: job.verification || null,
     isRemoteUpload: Boolean(job.isRemoteUpload)
   };
 }
@@ -1448,7 +1461,9 @@ function analyzeMedia(filePath) {
               label: label,
               channels: s.channels || 2,
               sampleRate: s.sample_rate ? s.sample_rate + ' Hz' : null,
-              bitrate: s.bit_rate ? Math.round(parseInt(s.bit_rate, 10) / 1000) + ' kbps' : null
+              sampleRateHz: s.sample_rate ? parseInt(s.sample_rate, 10) : null,
+              bitrate: s.bit_rate ? Math.round(parseInt(s.bit_rate, 10) / 1000) + ' kbps' : null,
+              bitrateKbps: s.bit_rate ? Math.round(parseInt(s.bit_rate, 10) / 1000) : null
             });
           }
         }
@@ -1500,11 +1515,14 @@ function analyzeMedia(filePath) {
           hasSubtitles: subtitleStreams.length > 0,
           video: videoStream ? {
             codec: videoStream.codec_name,
+            pixFmt: videoStream.pix_fmt || null,
             width: videoStream.width,
             height: videoStream.height,
             fps: parseFps(videoStream.r_frame_rate || videoStream.avg_frame_rate),
-            bitrate: videoStream.bit_rate ? Math.round(parseInt(videoStream.bit_rate, 10) / 1000) + ' kbps' : null
+            bitrate: videoStream.bit_rate ? Math.round(parseInt(videoStream.bit_rate, 10) / 1000) + ' kbps' : null,
+            bitrateKbps: videoStream.bit_rate ? Math.round(parseInt(videoStream.bit_rate, 10) / 1000) : null
           } : null,
+          bitrateKbps: format.bit_rate ? Math.round(parseInt(format.bit_rate, 10) / 1000) : null,
           audioStreams,
           subtitleStreams,
           format: format.format_name || path.extname(filePath).replace('.', ''),
@@ -1854,72 +1872,67 @@ function resolveAudioTrack(track, mediaInfo = {}) {
   throw createHttpError(400, `Unknown audio track "${raw}".`);
 }
 
-// Dynamic FFmpeg Command Builder for Multi-Operation, Audio Tracks, Subtitles & Hardware Accel
-function buildDynamicFfmpegArgs({ inputPath, operations = {}, audioTracks = [], subtitleConfig = {}, outputPath, mediaInfo = {}, isLosslessCopy }) {
+// Dynamic FFmpeg Command Builder for Independent Video + Audio Settings, Compatibility Guards & Stream Mapping
+function buildDynamicFfmpegArgs({
+  inputPath,
+  operations = {},
+  audioTracks = [],
+  subtitleConfig = {},
+  outputPath,
+  mediaInfo = {},
+  isLosslessCopy,
+  capabilities = null,
+  plan: precomputedPlan = null
+}) {
   const args = ['-hide_banner', '-stats'];
 
-  // Containers that can only ever hold audio. Selecting one must implicitly
-  // behave like "extract audio only", otherwise we would emit an invalid
-  // "-map 0:v ... output.mp3" command that FFmpeg always rejects.
-  const AUDIO_CONTAINER_FORMATS = new Set(['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus']);
-
-  const muteAudio = Boolean(operations && (operations.muteAudio || operations.mute));
-  const audioStreams = Array.isArray(mediaInfo.audioStreams) ? mediaInfo.audioStreams : [];
-  const hasAudio = mediaInfo.hasAudio === true || audioStreams.length > 0 || Boolean(mediaInfo.audio);
-
-  // Drop empty/invalid selections before resolving so a stray blank checkbox
-  // value can never abort the whole job with "Empty audio track selection."
+  const muteAudio = Boolean(
+    operations &&
+    (operations.muteAudio || operations.mute || operations.audio?.mode === 'mute' || operations.audio?.codec === 'none')
+  );
   const resolvedAudioTracks = (Array.isArray(audioTracks) ? audioTracks : [])
     .map(t => String(t === null || t === undefined ? '' : t).trim())
     .filter(Boolean)
     .map(track => resolveAudioTrack(track, mediaInfo));
 
-  const formatRaw = operations && (typeof operations.format === 'string' ? operations.format : operations.format?.format);
-  const requestedAudioOnly = Boolean(operations && (operations.audioOnly === true || operations.audioOnly?.enabled));
-  let targetFormat = String(formatRaw || '').toLowerCase();
-  const isAudioOnly = requestedAudioOnly || AUDIO_CONTAINER_FORMATS.has(targetFormat);
-  if (!targetFormat) {
-    targetFormat = (isAudioOnly ? 'mp3' : (path.extname(inputPath).replace('.', '') || 'mp4')).toLowerCase();
-  }
-
-  // Robust video detection. analyzeMedia() always reports hasVideo/video, but
-  // probeMedia() only reports `video` (null when there is no video stream), and
-  // an unknown mediaInfo must still default to "video present".
-  const hasVideo = mediaInfo.hasVideo === false
-    ? false
-    : (mediaInfo.video === null ? false : true);
-
-  // Subtitle burn check
-  const subMode = (subtitleConfig && subtitleConfig.mode) ? subtitleConfig.mode : 'keep';
-  const hasSubSelection = subtitleConfig && ((typeof subtitleConfig.burnIndex === 'number') || (Array.isArray(subtitleConfig.tracks) && subtitleConfig.tracks.length > 0));
-  const isBurnSubtitles = !isAudioOnly && subMode === 'burn' && hasSubSelection;
-
-  // Burning subtitles forces re-encoding, disabling lossless mode
-  const isLossless = Boolean(
-    !isBurnSubtitles &&
-    (isLosslessCopy || operations.isLosslessCopy || operations.lossless || operations.videoMode === 'original' || operations.videoMode === 'copy')
+  const formatRaw = operations && (
+    (typeof operations.format === 'string' ? operations.format : operations.format?.format) ||
+    operations.video?.format ||
+    operations.output?.format
   );
 
-  // Hardware acceleration (MediaCodec on Android)
-  const isHwAccel = Boolean(operations.hardwareAccel || operations.fastMode || operations.hwAccel);
-  const targetBitrate = operations.bitrate || '2M';
+  const plan = precomputedPlan || resolveMediaConversionPlan({
+    inputPath,
+    targetFormat: formatRaw,
+    operations,
+    audioTracks: resolvedAudioTracks,
+    subtitleConfig,
+    mediaInfo,
+    isLosslessCopy,
+    muteAudio,
+    capabilities
+  });
 
-  // 4. Trim: If trim is checked, add -ss [start] -to [end] BEFORE -i for fast input seeking
+  const targetFormat = plan.targetFormat;
+  const isAudioOnly = plan.isAudioOnly;
+  const { videoPlan, audioPlan, hasVideo, isTrimEnabled, isBurnSubtitles } = plan;
+
+  // 1. Trim: placed BEFORE -i for fast input seeking
   const trim = operations.trim;
-  const isTrimEnabled = trim && (trim.enabled !== false) && (trim.start || trim.end);
-  if (isTrimEnabled) {
-    if (trim.start) {
-      args.push('-ss', String(trim.start));
-    }
-    if (trim.end) {
-      args.push('-to', String(trim.end));
-    }
+  if (isTrimEnabled && trim) {
+    if (trim.start) args.push('-ss', String(trim.start));
+    if (trim.end) args.push('-to', String(trim.end));
   }
 
-  // 1. Input file (placed AFTER -ss/-to for fast seek)
+  // 2. Input file
   args.push('-i', inputPath);
 
-  // 2. Audio Mapping
+  // Preserve metadata & audio language tags where container supports it
+  if (plan.preserveMetadata) {
+    args.push('-map_metadata', '0');
+  }
+
+  // 3. Stream Mapping
   if (isAudioOnly) {
     args.push('-vn');
 
@@ -1930,8 +1943,9 @@ function buildDynamicFfmpegArgs({ inputPath, operations = {}, audioTracks = [], 
       throw createHttpError(400, 'This file has no audio tracks to extract.');
     }
 
+    const singleTrackOnly = targetFormat === 'mp3' || targetFormat === 'wav' || targetFormat === 'flac' || targetFormat === 'opus' || targetFormat === 'ogg';
     if (resolvedAudioTracks.length > 0) {
-      if (targetFormat === 'mp3' || targetFormat === 'wav') {
+      if (singleTrackOnly) {
         args.push('-map', resolvedAudioTracks[0]);
       } else {
         for (const track of resolvedAudioTracks) {
@@ -1939,16 +1953,14 @@ function buildDynamicFfmpegArgs({ inputPath, operations = {}, audioTracks = [], 
         }
       }
     } else {
-      args.push('-map', targetFormat === 'mp3' || targetFormat === 'wav' ? '0:a:0?' : '0:a?');
+      args.push('-map', singleTrackOnly ? '0:a:0?' : '0:a?');
     }
   } else {
-    // Video included. Use the optional "0:v?" form so a mis-detected video
-    // stream degrades gracefully instead of aborting the whole job.
     if (hasVideo) {
       args.push('-map', '0:v?');
     }
 
-    if (muteAudio) {
+    if (muteAudio || audioPlan.action === 'mute' || audioPlan.action === 'no_source') {
       args.push('-an');
     } else if (resolvedAudioTracks.length > 0) {
       for (const track of resolvedAudioTracks) {
@@ -1958,34 +1970,22 @@ function buildDynamicFfmpegArgs({ inputPath, operations = {}, audioTracks = [], 
       args.push('-map', '0:a?');
     }
 
-    // 2b. Subtitles Mapping (Soft Subtitles - if mode is 'keep')
-    if (!isBurnSubtitles && subtitleConfig && Array.isArray(subtitleConfig.tracks) && subtitleConfig.tracks.length > 0) {
+    // Soft subtitles mapping (only for containers that support subtitle tracks cleanly)
+    const supportsSoftSubs = !['webm', 'avi', 'gif'].includes(targetFormat);
+    if (!isBurnSubtitles && supportsSoftSubs && subtitleConfig && Array.isArray(subtitleConfig.tracks) && subtitleConfig.tracks.length > 0) {
       for (const strk of subtitleConfig.tracks) {
         args.push('-map', strk.startsWith('0:') ? strk : `0:s:m:language:${strk}`);
       }
     }
   }
 
-  // 3. Video Filters: Resize + Subtitle Burn
-  const resize = operations.resize;
-  const isResizeEnabled = resize && (resize.enabled !== false) && (resize.width != null || resize.height != null || resize.preset);
+  // 4. Video Filters (Resize + Subtitle Burn; GIF handles its own palette filter)
   const videoFilters = [];
-
-  if (!isAudioOnly && isResizeEnabled) {
-    const rawW = parseInt(resize.width, 10);
-    const rawH = parseInt(resize.height, 10);
-    const toEven = (v) => (v > 0 ? Math.max(2, v % 2 === 0 ? v : v - 1) : null);
-    const w = toEven(rawW);
-    const h = toEven(rawH);
-    if (w && h) {
-      videoFilters.push(`scale=${w}:${h}`);
-    } else if (w) {
-      videoFilters.push(`scale=${w}:-2`);
-    } else if (h) {
-      videoFilters.push(`scale=-2:${h}`);
-    } else {
-      videoFilters.push('scale=1280:720');
-    }
+  if (!isAudioOnly && targetFormat !== 'gif' && videoPlan.dimensions) {
+    const { width: w, height: h } = videoPlan.dimensions;
+    if (w && h) videoFilters.push(`scale=${w}:${h}`);
+    else if (w) videoFilters.push(`scale=${w}:-2`);
+    else if (h) videoFilters.push(`scale=-2:${h}`);
   }
 
   if (isBurnSubtitles) {
@@ -1994,77 +1994,97 @@ function buildDynamicFfmpegArgs({ inputPath, operations = {}, audioTracks = [], 
     videoFilters.push(`subtitles='${escapedSubPath}':si=${burnIdx}`);
   }
 
-  if (videoFilters.length > 0) {
+  if (videoFilters.length > 0 && targetFormat !== 'gif') {
     args.push('-vf', videoFilters.join(','));
   }
 
-  // 5. Codecs (trim args already placed before -i for fast seeking)
-  const hasVideoFilters = videoFilters.length > 0;
-  const hasFilters = hasVideoFilters || isTrimEnabled;
-  const crf = (resize && resize.crf) ? String(resize.crf) : '23';
+  // Audio Filters (e.g., volume gain)
+  if (audioPlan.action === 'transcode' && audioPlan.volumeGain != null) {
+    args.push('-af', `volume=${audioPlan.volumeGain}`);
+  }
 
-  if (isAudioOnly) {
-    if (targetFormat === 'mp3') {
-      args.push('-c:a', 'libmp3lame', '-q:a', '2');
-    } else if (targetFormat === 'wav') {
-      args.push('-c:a', 'pcm_s16le');
-    } else if (targetFormat === 'aac' || targetFormat === 'm4a' || targetFormat === 'mp4' || targetFormat === 'mkv') {
-      // Audio-only output into a video container (e.g. MP4/MKV) must use AAC;
-      // the previous fallback emitted an MP3 stream that these muxers reject.
-      args.push('-c:a', 'aac', '-b:a', '192k');
-    } else if (targetFormat === 'flac') {
-      args.push('-c:a', 'flac');
-    } else if (targetFormat === 'ogg') {
-      args.push('-c:a', 'libvorbis', '-q:a', '4');
-    } else if (targetFormat === 'opus') {
-      args.push('-c:a', 'libopus', '-b:a', '192k');
-    } else {
-      args.push('-c:a', 'libmp3lame');
-    }
-  } else {
-    // Subtitle codec configuration for soft subtitles
-    if (!isBurnSubtitles && subtitleConfig && Array.isArray(subtitleConfig.tracks) && subtitleConfig.tracks.length > 0) {
-      if (targetFormat === 'mp4') {
-        args.push('-c:s', 'mov_text');
-      } else {
-        args.push('-c:s', 'copy');
+  // 5. Subtitle Codec
+  if (!isAudioOnly && !isBurnSubtitles && !['webm', 'avi', 'gif'].includes(targetFormat) &&
+      subtitleConfig && Array.isArray(subtitleConfig.tracks) && subtitleConfig.tracks.length > 0) {
+    args.push('-c:s', (targetFormat === 'mp4' || targetFormat === 'mov' || targetFormat === 'm4v') ? 'mov_text' : 'copy');
+  }
+
+  // 6. Video Codec & Encoding Parameters
+  if (!isAudioOnly && hasVideo) {
+    if (targetFormat === 'gif') {
+      const gifW = videoPlan.dimensions?.width || 480;
+      const gifFps = videoPlan.fps || 15;
+      args.push('-vf', `fps=${gifFps},scale=${gifW}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`);
+    } else if (videoPlan.action === 'copy') {
+      args.push('-c:v', 'copy');
+    } else if (videoPlan.action === 'transcode') {
+      const enc = videoPlan.encoder || 'libx264';
+      args.push('-c:v', enc);
+
+      if (videoPlan.hwAccel || enc.includes('mediacodec') || enc.includes('v4l2m2m')) {
+        args.push('-b:v', `${videoPlan.bitrateKbps || 2000}k`);
+      } else if (enc === 'libx264' || enc === 'libx265') {
+        if (videoPlan.bitrateKbps) {
+          args.push('-b:v', `${videoPlan.bitrateKbps}k`);
+        } else {
+          args.push('-crf', String(videoPlan.crf || '23'));
+        }
+        if (videoPlan.preset) args.push('-preset', String(videoPlan.preset));
+      } else if (enc === 'libvpx-vp9') {
+        if (videoPlan.bitrateKbps) {
+          args.push('-b:v', `${videoPlan.bitrateKbps}k`);
+        } else {
+          args.push('-crf', String(videoPlan.crf || '31'), '-b:v', '0');
+        }
+      } else if (enc === 'libsvtav1' || enc === 'libaom-av1' || enc === 'librav1e') {
+        if (videoPlan.bitrateKbps) {
+          args.push('-b:v', `${videoPlan.bitrateKbps}k`);
+        } else {
+          args.push('-crf', String(videoPlan.crf || '32'));
+        }
+        if (enc === 'libaom-av1') args.push('-b:v', '0', '-cpu-used', '6');
+        else if (enc === 'libsvtav1') args.push('-preset', '8');
+      } else if (enc === 'mpeg4') {
+        if (videoPlan.bitrateKbps) args.push('-b:v', `${videoPlan.bitrateKbps}k`);
+        else args.push('-q:v', '4');
       }
-    }
 
-    const audioCopyArgs = muteAudio ? [] : ['-c:a', 'copy'];
-
-    if (isLossless && !hasVideoFilters) {
-      // True Lossless Container Change (direct stream copy) — works with trim too
-      args.push('-c:v', 'copy', ...audioCopyArgs);
-      if (targetFormat === 'mp4') args.push('-movflags', '+faststart');
-    } else {
-      // Video re-encoding (Hardware Acceleration vs Software libx264)
-      const videoCodecArgs = isHwAccel
-        ? ['-c:v', 'h264_mediacodec', '-b:v', targetBitrate]
-        : ['-c:v', 'libx264', '-crf', crf, '-preset', 'fast'];
-
-      if (isLossless && hasFilters) {
-        // Filters require video re-encoding fallback, but maintain lossless audio copy
-        args.push(...videoCodecArgs, ...audioCopyArgs);
-        if (targetFormat === 'mp4') args.push('-movflags', '+faststart');
-      } else if (targetFormat === 'webm') {
-        args.push('-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0');
-        if (!muteAudio) args.push('-c:a', 'libopus');
-      } else if (targetFormat === 'avi') {
-        args.push('-c:v', 'mpeg4', '-q:v', '4');
-        if (!muteAudio) args.push('-c:a', 'mp3');
-      } else if (targetFormat === 'mkv') {
-        args.push(...videoCodecArgs);
-        if (!muteAudio) args.push('-c:a', 'aac');
-      } else {
-        args.push(...videoCodecArgs);
-        if (!muteAudio) args.push('-c:a', 'aac', '-b:a', '192k');
-        if (targetFormat === 'mp4') args.push('-movflags', '+faststart');
+      if (videoPlan.pixelFormat) {
+        args.push('-pix_fmt', videoPlan.pixelFormat);
+      }
+      if (videoPlan.fps) {
+        args.push('-r', String(videoPlan.fps));
       }
     }
   }
 
-  // 6. Overwrite output directly
+  // 7. Audio Codec & Independent Audio Parameters
+  if (audioPlan.action === 'copy') {
+    args.push('-c:a', 'copy');
+  } else if (audioPlan.action === 'transcode') {
+    args.push('-c:a', audioPlan.encoder || 'aac');
+    if (audioPlan.profile) {
+      args.push('-profile:a', audioPlan.profile);
+    }
+    if (audioPlan.bitrateKbps) {
+      args.push('-b:a', `${audioPlan.bitrateKbps}k`);
+    } else if (audioPlan.codec === 'mp3') {
+      args.push('-q:a', '2');
+    }
+    if (audioPlan.sampleRate) {
+      args.push('-ar', String(audioPlan.sampleRate));
+    }
+    if (audioPlan.channels) {
+      args.push('-ac', String(audioPlan.channels));
+    }
+  }
+
+  // 8. Container-level faststart for streaming & browser instant seeking
+  if (plan.faststart && (targetFormat === 'mp4' || targetFormat === 'mov' || targetFormat === 'm4v' || targetFormat === 'm4a')) {
+    args.push('-movflags', '+faststart');
+  }
+
+  // 9. Overwrite output directly
   args.push('-y', outputPath);
   return args;
 }
@@ -2079,23 +2099,23 @@ function buildFfmpegArgs(operation, options, inputPaths, outputPath, primaryDura
       const fmt = (options.format || 'mp4').toLowerCase();
       const videoMode = options.videoMode || 'original'; // 'original' (lossless stream copy) or 'reencode'
       args.push('-i', primaryInput);
-      if (fmt === 'mp4') {
+      if (fmt === 'mp4' || fmt === 'mov') {
         if (videoMode === 'original' || videoMode === 'copy') {
-          // Remux MKV/other container to MP4 with 100% original video quality!
-          args.push('-c:v', 'copy', '-c:a', 'aac', '-movflags', '+faststart');
+          // Remux MKV/other container video cleanly while ensuring browser-compatible AAC-LC audio
+          args.push('-map_metadata', '0', '-c:v', 'copy', '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '192k', '-movflags', '+faststart');
         } else {
-          args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart');
+          args.push('-map_metadata', '0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '192k', '-movflags', '+faststart');
         }
       } else if (fmt === 'webm') {
         args.push('-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0', '-c:a', 'libopus', '-b:a', '128k');
       } else if (fmt === 'mkv') {
         if (videoMode === 'original' || videoMode === 'copy') {
-          args.push('-c:v', 'copy', '-c:a', 'copy');
+          args.push('-map_metadata', '0', '-c:v', 'copy', '-c:a', 'copy');
         } else {
-          args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '22', '-c:a', 'aac');
+          args.push('-map_metadata', '0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '22', '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '192k');
         }
       } else if (fmt === 'avi') {
-        args.push('-c:v', 'mpeg4', '-q:v', '4', '-c:a', 'mp3');
+        args.push('-c:v', 'mpeg4', '-q:v', '4', '-c:a', 'libmp3lame', '-b:a', '192k');
       } else if (fmt === 'gif') {
         args.push('-vf', 'fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse');
       }
@@ -2139,11 +2159,13 @@ function buildFfmpegArgs(operation, options, inputPaths, outputPath, primaryDura
       if (audioFmt === 'mp3') {
         args.push('-c:a', 'libmp3lame', '-q:a', '2');
       } else if (audioFmt === 'aac' || audioFmt === 'm4a') {
-        args.push('-c:a', 'aac', '-b:a', '192k');
+        args.push('-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '192k');
       } else if (audioFmt === 'wav') {
         args.push('-c:a', 'pcm_s16le');
       } else if (audioFmt === 'flac') {
         args.push('-c:a', 'flac');
+      } else if (audioFmt === 'opus') {
+        args.push('-c:a', 'libopus', '-b:a', '192k');
       } else if (audioFmt === 'ogg') {
         args.push('-c:a', 'libvorbis', '-q:a', '4');
       }
@@ -2155,7 +2177,7 @@ function buildFfmpegArgs(operation, options, inputPaths, outputPath, primaryDura
       const preset = options.preset || 'fast';
       const codec = options.codec || 'libx264';
       const audioBitrate = options.audioBitrate || '128k';
-      args.push('-i', primaryInput, '-c:v', codec, '-crf', crf, '-preset', preset, '-c:a', 'aac', '-b:a', audioBitrate, '-movflags', '+faststart');
+      args.push('-i', primaryInput, '-c:v', codec, '-crf', crf, '-preset', preset, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', audioBitrate, '-movflags', '+faststart');
       break;
     }
 
@@ -2600,7 +2622,15 @@ function _executeJobInternal(job) {
         }
 
         const totDurStr = job.totalDuration || formatTime(effectiveDuration);
-        console.log(`[FFmpeg Progress] Job ${job.id}: ${progressPercent}% | Time: ${formattedCurTime} / ${totDurStr} | Speed: ${curSpeed}`);
+        const speedNum = parseFloat(String(curSpeed || '').replace(/x$/i, ''));
+        let remainingSeconds = null;
+        let etaFormatted = null;
+        if (effectiveDuration > 0 && curSec < effectiveDuration && Number.isFinite(speedNum) && speedNum > 0) {
+          remainingSeconds = Math.max(0, Math.round((effectiveDuration - curSec) / speedNum));
+          etaFormatted = formatTime(remainingSeconds);
+        }
+
+        console.log(`[FFmpeg Progress] Job ${job.id}: ${progressPercent}% | Time: ${formattedCurTime} / ${totDurStr} | Speed: ${curSpeed}${etaFormatted ? ` | ETA: ${etaFormatted}` : ''}`);
 
         notifyJobSubscribers(job.id, {
           type: 'progress',
@@ -2609,6 +2639,8 @@ function _executeJobInternal(job) {
           currentTime: formattedCurTime,
           totalDuration: totDurStr,
           speed: curSpeed,
+          remainingSeconds,
+          etaFormatted,
           activeJob: {
             status: job.status,
             filePath: job.filePath,
@@ -2617,6 +2649,7 @@ function _executeJobInternal(job) {
             currentTime: formattedCurTime,
             totalDuration: totDurStr,
             speed: curSpeed,
+            etaFormatted,
             outputPath: job.outputPath
           }
         });
@@ -2728,8 +2761,22 @@ function _executeJobInternal(job) {
         if (code === 0 && (fileExists || (job.isCustom && !job.outputPath))) {
           if (fileExists) {
             const stat = fs.statSync(resolvedOutput);
-            const meta = await probeMedia(resolvedOutput).catch(() => null);
+            const meta = await analyzeMedia(resolvedOutput).catch(async () => await probeMedia(resolvedOutput).catch(() => null));
+            const outExt = path.extname(resolvedOutput).replace('.', '').toLowerCase();
+            const verification = await verifyConvertedOutput(resolvedOutput, {
+              analyzeMediaFn: async () => meta,
+              expectVideo: job.expectVideo !== undefined ? job.expectVideo : (meta ? Boolean(meta.video || meta.hasVideo) : false),
+              expectAudio: job.expectAudio !== undefined ? job.expectAudio : false,
+              targetFormat: outExt
+            }).catch(() => null);
 
+            const combinedWarnings = Array.from(new Set([
+              ...(Array.isArray(job.planWarnings) ? job.planWarnings : []),
+              ...(verification && Array.isArray(verification.warnings) ? verification.warnings : [])
+            ]));
+
+            job.warnings = combinedWarnings;
+            job.verification = verification;
             job.outputFile = {
               filename: path.basename(resolvedOutput),
               path: resolvedOutput,
@@ -2739,6 +2786,8 @@ function _executeJobInternal(job) {
               previewUrl: `/api/stream-file?path=${encodeURIComponent(resolvedOutput)}`,
               downloadUrl: buildOutputDownloadUrl(resolvedOutput),
               metadata: meta,
+              verification,
+              warnings: combinedWarnings,
               expiresAt: Date.now() + (30 * 60 * 1000)
             };
           }
@@ -2751,6 +2800,8 @@ function _executeJobInternal(job) {
             activeJob.status = 'completed';
             activeJob.progress = 100;
             activeJob.currentTime = activeJob.totalDuration;
+            activeJob.warnings = job.warnings || [];
+            activeJob.verification = job.verification || null;
             if (job.outputFile) activeJob.outputFile = job.outputFile;
             activeJob.filePath = '';
             activeJob.outputPath = '';
@@ -2775,6 +2826,8 @@ function _executeJobInternal(job) {
             currentTime: clientPayload.totalDuration,
             totalDuration: clientPayload.totalDuration,
             speed: clientPayload.speed,
+            warnings: job.warnings || [],
+            verification: job.verification || null,
             activeJob: clientPayload,
             outputFile: job.outputFile
           });
@@ -4633,11 +4686,36 @@ app.get('/api/analyze-media', async (req, res) => {
       return res.status(400).json({ error: `Target path is not a file: ${rawPath}` });
     }
 
-    const analysis = await analyzeMedia(resolved);
+    const [analysis, capabilities] = await Promise.all([
+      analyzeMedia(resolved),
+      detectFfmpegEncoders().catch(() => getCachedFfmpegEncoders())
+    ]);
+    analysis.encoders = capabilities;
     res.json(analysis);
   } catch (err) {
     console.error('[analyze-media] Error:', err.message);
     res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+// 4a-bis. FFmpeg Capabilities & Supported Codecs/Containers
+app.get('/api/ffmpeg/capabilities', async (req, res) => {
+  try {
+    const encoders = await detectFfmpegEncoders();
+    const containers = {};
+    for (const [fmt, rule] of Object.entries(CONTAINER_RULES)) {
+      containers[fmt] = {
+        videoCodecs: rule.videoCodecs ? Array.from(rule.videoCodecs) : [],
+        browserVideoCodecs: rule.browserVideoCodecs ? Array.from(rule.browserVideoCodecs) : [],
+        audioCodecs: rule.audioCodecs ? Array.from(rule.audioCodecs) : [],
+        browserAudioCodecs: rule.browserAudioCodecs ? Array.from(rule.browserAudioCodecs) : [],
+        defaultVideo: rule.defaultVideo || null,
+        defaultAudio: rule.defaultAudio || null
+      };
+    }
+    res.json({ success: true, encoders, containers });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -4869,16 +4947,21 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
     if (isMultiOp) {
       const hasAnyOperation = Boolean(
         (operations.format && operations.format.enabled !== false) ||
+        (operations.video && operations.video.enabled !== false) ||
+        (operations.audio && operations.audio.enabled !== false) ||
         (operations.resize && operations.resize.enabled !== false) ||
         (operations.trim && operations.trim.enabled !== false) ||
         (operations.audioOnly === true || (operations.audioOnly && operations.audioOnly.enabled))
       );
       if (!hasAnyOperation) {
-        return res.status(400).json({ error: 'Select at least one operation (Convert, Compress/Resize, Trim, or Extract audio).' });
+        return res.status(400).json({ error: 'Select at least one operation (Convert, Video/Audio Settings, Compress/Resize, Trim, or Extract audio).' });
       }
 
       const isAudioOnly = Boolean(operations.audioOnly === true || operations.audioOnly?.enabled);
-      const rawFmt = operations.format ? (typeof operations.format === 'string' ? operations.format : operations.format.format) : null;
+      const rawFmt =
+        (operations.format ? (typeof operations.format === 'string' ? operations.format : operations.format.format) : null) ||
+        operations.video?.format ||
+        operations.output?.format;
       const fmt = rawFmt ? normalizeOutputFormatName(rawFmt) : null;
 
       if (isAudioOnly) {
@@ -4973,15 +5056,33 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
     const effectiveMuteAudio = Boolean(muteAudio || (operations && (operations.muteAudio || operations.mute)));
 
     let ffmpegArgs = [];
+    let conversionPlan = null;
     if (isMultiOp) {
+      const capabilities = await detectFfmpegEncoders().catch(() => getCachedFfmpegEncoders());
+      const mergedOps = { ...operations, hardwareAccel: effectiveHwAccel, muteAudio: effectiveMuteAudio };
+      const formatRaw = (typeof mergedOps.format === 'string' ? mergedOps.format : mergedOps.format?.format) || mergedOps.video?.format || mergedOps.output?.format;
+      conversionPlan = resolveMediaConversionPlan({
+        inputPath: resolvedPath,
+        targetFormat: formatRaw,
+        operations: mergedOps,
+        audioTracks: Array.isArray(audioTracks) ? audioTracks : [],
+        subtitleConfig: effectiveSubConfig,
+        mediaInfo: meta,
+        isLosslessCopy: effectiveLossless,
+        muteAudio: effectiveMuteAudio,
+        capabilities
+      });
+
       ffmpegArgs = buildDynamicFfmpegArgs({
         inputPath: resolvedPath,
-        operations: { ...operations, hardwareAccel: effectiveHwAccel, muteAudio: effectiveMuteAudio },
+        operations: mergedOps,
         audioTracks: Array.isArray(audioTracks) ? audioTracks : [],
         subtitleConfig: effectiveSubConfig,
         outputPath,
         mediaInfo: meta,
-        isLosslessCopy: effectiveLossless
+        isLosslessCopy: effectiveLossless,
+        capabilities,
+        plan: conversionPlan
       });
     } else {
       ffmpegArgs = buildFfmpegArgs(operation, options, [resolvedPath], outputPath, totalDurationSec || meta.duration);
@@ -4990,6 +5091,13 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
     const jobId = `job_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const commandString = buildSafeFfmpegCommand(ffmpegArgs, resolvedPath, outputPath, 'ffmpeg');
     const clientSessionId = req.body.sessionId || req.headers['x-session-id'] || null;
+    const expectVideo = conversionPlan
+      ? (!conversionPlan.isAudioOnly && conversionPlan.hasVideo)
+      : (operation !== 'extract_audio' && meta?.hasVideo !== false);
+    const expectAudio = conversionPlan
+      ? (conversionPlan.audioPlan.action !== 'mute' && conversionPlan.audioPlan.action !== 'no_source' && conversionPlan.targetFormat !== 'gif')
+      : (meta?.hasAudio !== false && operation !== 'gif');
+    const planWarnings = conversionPlan ? conversionPlan.warnings : [];
 
     const jobPayload = {
       id: jobId,
@@ -5001,6 +5109,10 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
       isHardwareAccel: effectiveHwAccel,
       isRemoteUpload,
       meta,
+      expectVideo,
+      expectAudio,
+      planWarnings,
+      warnings: planWarnings,
       status: 'queued',
       isDirectPath: true,
       createdAt: Date.now(),
@@ -5031,6 +5143,8 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
       name: canonicalJob.name,
       outputPath,
       commandString: canonicalJob.commandString,
+      plan: conversionPlan,
+      warnings: planWarnings,
       activeJob: activeJob.jobId === jobId ? activeJob : formatJobForClient(canonicalJob)
     });
   } catch (err) {
@@ -5433,23 +5547,34 @@ app.get('/api/stream-file', (req, res) => {
       return res.status(403).send('Only media files can be streamed.');
     }
 
-    let contentType = 'application/octet-stream';
-    if (ext === '.mp4') contentType = 'video/mp4';
-    else if (ext === '.webm') contentType = 'video/webm';
-    else if (ext === '.mkv') contentType = 'video/x-matroska';
-    else if (ext === '.mp3') contentType = 'audio/mpeg';
-    else if (ext === '.wav') contentType = 'audio/wav';
-    else if (ext === '.aac') contentType = 'audio/aac';
-    else if (ext === '.m4a') contentType = 'audio/mp4';
-    else if (ext === '.ogg') contentType = 'audio/ogg';
-    else if (ext === '.flac') contentType = 'audio/flac';
-    else if (ext === '.gif') contentType = 'image/gif';
-    else if (ext === '.pdf') contentType = 'application/pdf';
-    else if (ext === '.jpg' || ext === '.jpeg') contentType = 'image/jpeg';
-    else if (ext === '.png') contentType = 'image/png';
-    else if (ext === '.webp') contentType = 'image/webp';
-    else if (ext === '.txt' || ext === '.log') contentType = 'text/plain';
+    const STREAM_MIME_TYPES = {
+      '.mp4': 'video/mp4',
+      '.m4v': 'video/mp4',
+      '.mov': 'video/quicktime',
+      '.webm': 'video/webm',
+      '.mkv': 'video/x-matroska',
+      '.avi': 'video/x-msvideo',
+      '.ts': 'video/mp2t',
+      '.3gp': 'video/3gpp',
+      '.mp3': 'audio/mpeg',
+      '.wav': 'audio/wav',
+      '.aac': 'audio/aac',
+      '.m4a': 'audio/mp4',
+      '.ogg': 'audio/ogg',
+      '.opus': 'audio/opus',
+      '.flac': 'audio/flac',
+      '.gif': 'image/gif',
+      '.pdf': 'application/pdf',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.png': 'image/png',
+      '.webp': 'image/webp',
+      '.txt': 'text/plain',
+      '.log': 'text/plain'
+    };
+    const contentType = STREAM_MIME_TYPES[ext] || 'application/octet-stream';
 
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     if (isDownload) {
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(path.basename(filePath))}"`);
     }
@@ -5469,10 +5594,20 @@ app.get('/api/stream-file', (req, res) => {
 
     if (range) {
       const parts = range.replace(/bytes=/, '').split('-');
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      let start = parts[0] ? parseInt(parts[0], 10) : NaN;
+      let end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
 
-      if (isNaN(start) || start >= fileSize || end >= fileSize || start > end) {
+      if (isNaN(start) && !isNaN(end) && end > 0) {
+        // Suffix byte range (bytes=-500)
+        start = Math.max(0, fileSize - end);
+        end = fileSize - 1;
+      } else {
+        if (isNaN(end) || end >= fileSize) {
+          end = fileSize - 1;
+        }
+      }
+
+      if (isNaN(start) || start < 0 || start >= fileSize || start > end) {
         res.setHeader('Content-Range', `bytes */${fileSize}`);
         return res.status(416).send('Requested range not satisfiable');
       }
@@ -6681,6 +6816,7 @@ function initServices() {
     cleanupManager.init(filePath => isFileInActiveProcessing(filePath));
     backupManager.init();
     queueManager.setExecutor(executeJob);
+    detectFfmpegEncoders().catch(() => {});
     console.log('[Services] Database, Queue, Cleanup, and Backup managers initialized.');
   } catch (err) {
     console.error('[Services] Failed to initialize background services:', err.message);
@@ -6804,5 +6940,9 @@ module.exports = {
   isOriginAllowed,
   corsOptions,
   getLocalIP,
-  getNetworkInterfacesSummary
+  getNetworkInterfacesSummary,
+  buildDynamicFfmpegArgs,
+  detectFfmpegEncoders,
+  resolveMediaConversionPlan,
+  verifyConvertedOutput
 };

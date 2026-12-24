@@ -8,6 +8,7 @@ let currentParentDir = null;
 let currentJobId = null;
 let isConversionRunning = false;
 let eventSource = null;
+let ffmpegCapabilities = null;
 
 // DOM Elements
 const sidebar = document.getElementById('appSidebar');
@@ -700,7 +701,12 @@ function updateProgressStats({ progress, currentTime, totalDuration, speed, file
   const liveStatus = document.getElementById('termuxLiveStatus');
   if (liveStatus) {
     const rawSpd = (!speed || speed === 'N/A' || speed.trim() === 'N/A') ? 'Calculating...' : speed.trim();
-    liveStatus.textContent = `Time: ${curTime} / ${totDur} | Speed: ${rawSpd} | ${p}%`;
+    const etaPart = arguments[0]?.etaFormatted ? ` | ETA: ${arguments[0].etaFormatted}` : '';
+    liveStatus.textContent = `Time: ${curTime} / ${totDur} | Speed: ${rawSpd}${etaPart} | ${p}%`;
+  }
+  const etaEl = document.getElementById('activeEtaDisplay');
+  if (etaEl) {
+    etaEl.textContent = (arguments[0] && arguments[0].etaFormatted) ? arguments[0].etaFormatted : (p >= 100 ? '00:00:00' : '--:--:--');
   }
 }
 
@@ -1058,6 +1064,44 @@ async function checkSystemInfo() {
     }
   } catch (err) {
     if (ffmpegVersionText) ffmpegVersionText.textContent = 'FFmpeg Ready';
+  }
+
+  // Probe available FFmpeg encoders asynchronously
+  try {
+    const capRes = await fetch('/api/ffmpeg/capabilities');
+    const capData = await readApiPayload(capRes);
+    if (capRes.ok && capData.success && capData.encoders) {
+      ffmpegCapabilities = capData.encoders;
+      applyEncoderAvailabilityToUi(ffmpegCapabilities);
+    }
+  } catch (_) {}
+}
+
+function applyEncoderAvailabilityToUi(caps) {
+  if (!caps) return;
+  const vSel = document.getElementById('opVideoCodec');
+  if (vSel && caps.video) {
+    Array.from(vSel.options).forEach(opt => {
+      const val = opt.value;
+      if (caps.video[val] && !caps.video[val].available) {
+        opt.disabled = true;
+        if (!opt.textContent.includes('(Unavailable)')) {
+          opt.textContent += ' (Unavailable in FFmpeg)';
+        }
+      }
+    });
+  }
+  const aSel = document.getElementById('opAudioCodec');
+  if (aSel && caps.audio) {
+    Array.from(aSel.options).forEach(opt => {
+      const val = opt.value;
+      if (caps.audio[val] && !caps.audio[val].available) {
+        opt.disabled = true;
+        if (!opt.textContent.includes('(Unavailable)')) {
+          opt.textContent += ' (Unavailable in FFmpeg)';
+        }
+      }
+    });
   }
 }
 
@@ -1465,6 +1509,16 @@ function populateSelectedMediaUI(data) {
   // 4. Populate Audio Tracks Checklist (dynamically rendered, checked by default)
   renderAudioTrackCheckboxes(audioStreams);
 
+  // Toggle audio missing banner in Audio Settings
+  const audioMissingNotice = document.getElementById('audioMissingNotice');
+  const audioSectionBadge = document.getElementById('audioSectionBadge');
+  if (audioMissingNotice) {
+    audioMissingNotice.style.display = audioStreams.length === 0 ? 'block' : 'none';
+  }
+  if (audioSectionBadge) {
+    audioSectionBadge.textContent = audioStreams.length === 0 ? 'No Audio' : `${audioStreams.length} Track${audioStreams.length > 1 ? 's' : ''}`;
+  }
+
   // 4b. Populate Subtitle Tracks Checklist
   renderSubtitleTrackCheckboxes(subtitleStreams);
 
@@ -1475,10 +1529,15 @@ function populateSelectedMediaUI(data) {
   }
   const resizeW = document.getElementById('opResizeWidth');
   const resizeH = document.getElementById('opResizeHeight');
+  const resSelect = document.getElementById('opVideoResolution');
   if (selectedMedia.video) {
     if (resizeW) resizeW.value = selectedMedia.video.width || '';
     if (resizeH) resizeH.value = selectedMedia.video.height || '';
+  } else {
+    if (resizeW) resizeW.value = '';
+    if (resizeH) resizeH.value = '';
   }
+  if (resSelect) resSelect.value = 'original';
 
   // Update Summary & Debug Command Preview
   updateOperationsSummary();
@@ -1745,170 +1804,219 @@ function quotePath(p) {
   return `"${escaped}"`;
 }
 
-function updateOperationsSummary() {
-  const summaryBox = document.getElementById('operationsSummaryText');
-  const debugDisplay = document.getElementById('debugCommandDisplay');
-  const debugBadge = document.getElementById('debugStatusBadge');
-
+function getMediaUiState() {
   const opCheckFormat = document.getElementById('opCheckFormat');
   const opFormatSelect = document.getElementById('opFormatSelect');
   const opCheckLossless = document.getElementById('opCheckLossless');
+  const opCheckBrowserCompat = document.getElementById('opCheckBrowserCompat');
   const opCheckResize = document.getElementById('opCheckResize');
+  const opVideoCodec = document.getElementById('opVideoCodec');
+  const opVideoQualityPreset = document.getElementById('opVideoQualityPreset');
+  const opVideoResolution = document.getElementById('opVideoResolution');
+  const opVideoFps = document.getElementById('opVideoFps');
   const opResizeWidth = document.getElementById('opResizeWidth');
   const opResizeHeight = document.getElementById('opResizeHeight');
+  const opVideoBitrateMode = document.getElementById('opVideoBitrateMode');
+  const opVideoBitrateCustom = document.getElementById('opVideoBitrateCustom');
   const opCrf = document.getElementById('opCrf');
+  const opCheckHwAccel = document.getElementById('opCheckHwAccel');
+  const opHwBitrate = document.getElementById('opHwBitrate');
+
+  const opCheckAudio = document.getElementById('opCheckAudio');
+  const opAudioCodec = document.getElementById('opAudioCodec');
+  const opAudioQualityPreset = document.getElementById('opAudioQualityPreset');
+  const opAudioBitrate = document.getElementById('opAudioBitrate');
+  const opAudioBitrateCustom = document.getElementById('opAudioBitrateCustom');
+  const opAudioSampleRate = document.getElementById('opAudioSampleRate');
+  const opAudioChannels = document.getElementById('opAudioChannels');
+  const opAudioVolume = document.getElementById('opAudioVolume');
+  const opCheckPreserveAudioMeta = document.getElementById('opCheckPreserveAudioMeta');
+
   const opCheckTrim = document.getElementById('opCheckTrim');
   const opTrimStart = document.getElementById('opTrimStart');
   const opTrimEnd = document.getElementById('opTrimEnd');
   const opCheckAudioOnly = document.getElementById('opCheckAudioOnly');
-  const opCheckHwAccel = document.getElementById('opCheckHwAccel');
-  const opHwBitrate = document.getElementById('opHwBitrate');
-
-  const crfContainer = document.getElementById('crfSliderContainer');
-  const presetsContainer = document.getElementById('resizePresetsContainer');
-  const losslessNotice = document.getElementById('losslessEncodingNotice');
-  const hwBitrateContainer = document.getElementById('hwBitrateContainer');
 
   const subModeBurn = document.getElementById('subModeBurn');
-  const isBurnSub = Boolean(subModeBurn && subModeBurn.checked);
   const subBurnSelect = document.getElementById('subBurnSelect');
-  const subBurnIdx = subBurnSelect && subBurnSelect.value !== '' ? parseInt(subBurnSelect.value, 10) : 0;
 
-  const isAudioOnlyChecked = Boolean(opCheckAudioOnly && opCheckAudioOnly.checked);
   const isFormat = Boolean(opCheckFormat && opCheckFormat.checked);
+  const selectedFormat = (opFormatSelect ? opFormatSelect.value : 'mp4').toLowerCase();
+  const isAudioContainerFormat = isFormat && ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus'].includes(selectedFormat);
+  const isAudioOnly = Boolean((opCheckAudioOnly && opCheckAudioOnly.checked) || isAudioContainerFormat);
+  const isVideoOp = Boolean(opCheckResize && opCheckResize.checked);
+  const isAudioOp = Boolean(opCheckAudio && opCheckAudio.checked);
+  const isTrim = Boolean(opCheckTrim && opCheckTrim.checked);
+  const isBrowserCompat = opCheckBrowserCompat ? Boolean(opCheckBrowserCompat.checked) : true;
   const isHwAccel = Boolean(opCheckHwAccel && opCheckHwAccel.checked);
   const hwBitrate = opHwBitrate ? opHwBitrate.value : '2M';
-  const isResize = Boolean(opCheckResize && opCheckResize.checked);
-  const isTrim = Boolean(opCheckTrim && opCheckTrim.checked);
-  const selectedFormat = opFormatSelect ? opFormatSelect.value.toUpperCase() : 'MP4';
-  // Audio-only containers (MP3/WAV/...) cannot hold a video stream, so
-  // selecting one behaves exactly like "Extract audio only".
-  const isAudioContainerFormat = isFormat && ['MP3', 'WAV', 'AAC', 'FLAC', 'OGG', 'M4A', 'OPUS'].includes(selectedFormat);
-  const isAudioOnly = isAudioOnlyChecked || isAudioContainerFormat;
 
-  // Subtitles
+  const audioCheckboxes = document.querySelectorAll('.audio-track-checkbox');
+  const totalAudioTracks = audioCheckboxes.length;
+  const checkedAudioTracks = [];
+  const checkedAudioLabels = [];
+  audioCheckboxes.forEach(chk => {
+    if (chk.checked) {
+      checkedAudioTracks.push(chk.value);
+      const titleSpan = chk.closest('.audio-track-item')?.querySelector('.audio-track-title');
+      if (titleSpan) checkedAudioLabels.push(titleSpan.textContent.trim());
+    }
+  });
+
   const subCheckboxes = document.querySelectorAll('.subtitle-track-checkbox');
   const totalSubTracks = subCheckboxes.length;
   const checkedSubTracks = [];
   subCheckboxes.forEach(chk => {
     if (chk.checked) checkedSubTracks.push(chk.value);
   });
-  const isSubBurnActive = !isAudioOnly && isBurnSub && totalSubTracks > 0;
+  const isBurnSub = !isAudioOnly && Boolean(subModeBurn && subModeBurn.checked) && totalSubTracks > 0;
+  const subBurnIdx = subBurnSelect && subBurnSelect.value !== '' ? parseInt(subBurnSelect.value, 10) : 0;
 
-  // Lossless mode is disabled if burning subtitles
-  let isLossless = Boolean(opCheckLossless && opCheckLossless.checked && !isSubBurnActive);
+  const videoCodec = isVideoOp && opVideoCodec ? opVideoCodec.value : 'auto';
+  const videoQualityPreset = isVideoOp && opVideoQualityPreset ? opVideoQualityPreset.value : 'custom';
+  const videoResolution = isVideoOp && opVideoResolution ? opVideoResolution.value : 'original';
+  const videoFps = isVideoOp && opVideoFps ? opVideoFps.value : 'original';
+  const videoBitrateMode = isVideoOp && opVideoBitrateMode ? opVideoBitrateMode.value : 'auto';
+  const videoBitrateCustom = opVideoBitrateCustom ? opVideoBitrateCustom.value.trim() : '';
+  const width = opResizeWidth && opResizeWidth.value ? parseInt(opResizeWidth.value, 10) : null;
+  const height = opResizeHeight && opResizeHeight.value ? parseInt(opResizeHeight.value, 10) : null;
+  const crf = opCrf ? parseInt(opCrf.value, 10) : 23;
 
-  // Toggle visibility of HW bitrate vs CRF slider
-  if (hwBitrateContainer) {
-    hwBitrateContainer.style.display = isHwAccel ? 'block' : 'none';
+  const audioCodec = isAudioOp && opAudioCodec ? opAudioCodec.value : 'auto';
+  const audioQualityPreset = isAudioOp && opAudioQualityPreset ? opAudioQualityPreset.value : 'high';
+  let audioBitrate = 'auto';
+  if (isAudioOp && opAudioBitrate) {
+    audioBitrate = opAudioBitrate.value === 'custom'
+      ? (opAudioBitrateCustom ? opAudioBitrateCustom.value.trim() : '192k')
+      : opAudioBitrate.value;
+  }
+  const audioSampleRate = isAudioOp && opAudioSampleRate ? opAudioSampleRate.value : 'original';
+  const audioChannels = isAudioOp && opAudioChannels ? opAudioChannels.value : 'original';
+  const audioVolume = isAudioOp && opAudioVolume ? opAudioVolume.value : '1.0';
+  const preserveAudioMeta = opCheckPreserveAudioMeta ? Boolean(opCheckPreserveAudioMeta.checked) : true;
+
+  const tracksMute = totalAudioTracks > 0 && checkedAudioTracks.length === 0;
+  const muteAudio = tracksMute || audioCodec === 'mute';
+  const isLossless = Boolean(isFormat && opCheckLossless && opCheckLossless.checked && !isBurnSub && !isAudioOnly && videoCodec === 'auto');
+
+  return {
+    isFormat, selectedFormat, isAudioOnly, isVideoOp, isAudioOp, isTrim,
+    isBrowserCompat, isHwAccel, hwBitrate, isLossless,
+    totalAudioTracks, checkedAudioTracks, checkedAudioLabels,
+    totalSubTracks, checkedSubTracks, isBurnSub, subBurnIdx,
+    videoCodec, videoQualityPreset, videoResolution, videoFps,
+    videoBitrateMode, videoBitrateCustom, width, height, crf,
+    audioCodec, audioQualityPreset, audioBitrate, audioSampleRate, audioChannels, audioVolume, preserveAudioMeta,
+    muteAudio,
+    trimStart: (opTrimStart && opTrimStart.value.trim()) || '00:00:00',
+    trimEnd: (opTrimEnd && opTrimEnd.value.trim()) || null
+  };
+}
+
+function updateOperationsSummary() {
+  const s = getMediaUiState();
+  const summaryBox = document.getElementById('operationsSummaryText');
+  const summaryGrid = document.getElementById('conversionSummaryGrid');
+  const compatBox = document.getElementById('sumCompatNotices');
+  const debugDisplay = document.getElementById('debugCommandDisplay');
+  const debugBadge = document.getElementById('debugStatusBadge');
+
+  const crfContainer = document.getElementById('crfSliderContainer');
+  const presetsContainer = document.getElementById('resizePresetsContainer');
+  const losslessNotice = document.getElementById('losslessEncodingNotice');
+  const hwBitrateContainer = document.getElementById('hwBitrateContainer');
+  const videoBitrateCustomContainer = document.getElementById('videoBitrateCustomContainer');
+  const audioBitrateCustomContainer = document.getElementById('audioBitrateCustomContainer');
+
+  if (hwBitrateContainer) hwBitrateContainer.style.display = s.isHwAccel ? 'block' : 'none';
+  if (videoBitrateCustomContainer) videoBitrateCustomContainer.style.display = s.videoBitrateMode === 'custom' ? 'block' : 'none';
+  const rawAudioBitrateSelect = document.getElementById('opAudioBitrate');
+  if (audioBitrateCustomContainer && rawAudioBitrateSelect) {
+    audioBitrateCustomContainer.style.display = rawAudioBitrateSelect.value === 'custom' ? 'block' : 'none';
   }
 
-  // Toggle visibility of CRF & Presets options vs Lossless Notice
-  const hideEncodingOptions = isFormat && isLossless && !isResize && !isTrim && !isAudioOnly && !isHwAccel;
-  if (crfContainer) {
-    crfContainer.style.display = (hideEncodingOptions || isHwAccel) ? 'none' : 'block';
+  const hideEncodingOptions = s.isFormat && s.isLossless && !s.isVideoOp && !s.isTrim && !s.isAudioOnly && !s.isHwAccel;
+  if (crfContainer) crfContainer.style.display = (hideEncodingOptions || s.isHwAccel || s.videoBitrateMode === 'custom') ? 'none' : 'block';
+  if (presetsContainer) presetsContainer.style.display = hideEncodingOptions ? 'none' : 'flex';
+  if (losslessNotice) losslessNotice.style.display = hideEncodingOptions ? 'block' : 'none';
+
+  const targetFmt = s.isAudioOnly ? (s.isFormat ? s.selectedFormat : 'mp3') : (s.isFormat ? s.selectedFormat : (selectedMedia?.filePath ? selectedMedia.filePath.split('.').pop().toLowerCase() : 'mp4'));
+
+  // Determine effective video/audio display summary and compatibility notices
+  const notices = [];
+  const srcAudioCodecs = (selectedMedia?.audioStreams || []).map(a => (a.codec || '').toLowerCase()).filter(Boolean);
+  const srcVideoCodec = (selectedMedia?.video?.codec || '').toLowerCase();
+  const mp4BrowserAudioSafe = ['aac', 'mp3'];
+  const effectiveAudioCodec = s.muteAudio
+    ? 'Muted (-an)'
+    : (selectedMedia && selectedMedia.hasAudio === false
+      ? 'No audio track in source'
+      : (s.audioCodec === 'copy'
+        ? (targetFmt === 'mp4' && s.isBrowserCompat && srcAudioCodecs.some(c => !mp4BrowserAudioSafe.includes(c))
+          ? 'AAC-LC (auto-transcoded from incompatible source)'
+          : 'Copy Original')
+        : (s.audioCodec === 'auto'
+          ? (targetFmt === 'webm' ? 'Opus (auto)' : (targetFmt === 'avi' || targetFmt === 'mp3' ? 'MP3 (auto)' : (targetFmt === 'flac' ? 'FLAC (auto)' : (targetFmt === 'wav' ? 'PCM WAV' : 'AAC-LC (auto)'))))
+          : s.audioCodec.toUpperCase())));
+
+  if (targetFmt === 'mp4' && s.isBrowserCompat && srcAudioCodecs.some(c => !mp4BrowserAudioSafe.includes(c))) {
+    notices.push(`Detected ${srcAudioCodecs.join(', ').toUpperCase()} audio — automatically converting to AAC-LC for full browser MP4 compatibility.`);
   }
-  if (presetsContainer) {
-    presetsContainer.style.display = hideEncodingOptions ? 'none' : 'block';
+  if (selectedMedia && selectedMedia.hasAudio === false && !s.isAudioOnly) {
+    notices.push('Input file has no audio stream; output will be video-only.');
   }
-  if (losslessNotice) {
-    losslessNotice.style.display = hideEncodingOptions ? 'block' : 'none';
+  if (targetFmt === 'mp4' && s.isBrowserCompat && s.videoCodec === 'auto' && srcVideoCodec && !['h264', 'avc', 'avc1'].includes(srcVideoCodec) && s.isLossless) {
+    notices.push(`Source video (${srcVideoCodec.toUpperCase()}) will be converted to H.264 (yuv420p) for browser playback.`);
   }
+
+  const presetBitrates = { low: '96k', medium: '128k', high: '192k', very_high: '256k', lossless: '320k' };
+  const resolvedAudioRate = s.audioBitrate && s.audioBitrate !== 'auto' ? s.audioBitrate : (presetBitrates[s.audioQualityPreset] || '192k');
+  const videoLabel = s.isAudioOnly
+    ? 'Disabled (-vn Audio Only)'
+    : (s.isLossless && !s.isVideoOp && !s.isTrim
+      ? 'Smart Stream Copy (H.264 preserved)'
+      : `${s.isHwAccel ? 'H.264 MediaCodec' : (s.videoCodec === 'auto' ? (targetFmt === 'webm' ? 'VP9' : (targetFmt === 'avi' ? 'MPEG-4' : 'H.264 (yuv420p)')) : s.videoCodec.toUpperCase())}${s.videoResolution !== 'original' ? ` • ${s.videoResolution}` : (s.width || s.height ? ` • ${s.width || '?'}x${s.height || '?'}` : '')}${s.videoFps !== 'original' ? ` • ${s.videoFps}fps` : ''} • ${s.videoBitrateMode === 'custom' && s.videoBitrateCustom ? s.videoBitrateCustom : `CRF ${s.crf}`}`);
+
+  const audioLabel = (s.muteAudio || (selectedMedia && selectedMedia.hasAudio === false))
+    ? effectiveAudioCodec
+    : `${effectiveAudioCodec} • ${resolvedAudioRate}${s.audioSampleRate !== 'original' ? ` • ${s.audioSampleRate} Hz` : ''}${s.audioChannels !== 'original' ? ` • ${s.audioChannels}` : ''}`;
 
   const operations = [];
+  if (s.isAudioOnly) operations.push(`Extract Audio (${targetFmt.toUpperCase()})`);
+  else if (s.isFormat) operations.push(`Format: ${targetFmt.toUpperCase()}`);
+  if (s.isVideoOp && !s.isAudioOnly) operations.push(`Video: ${videoLabel}`);
+  if (s.isAudioOp || (s.isFormat && !s.isAudioOnly)) operations.push(`Audio: ${audioLabel}`);
+  if (s.isTrim) operations.push(`Trim: ${s.trimStart} -> ${s.trimEnd || 'End'}`);
 
-  // 1. Format & Lossless Container Change
-  if (isAudioOnly) {
-    operations.push(`Extracting Audio Only (${isFormat ? selectedFormat : 'MP3'})`);
-  } else if (isFormat) {
-    if (isLossless && !isResize && !isTrim) {
-      operations.push("Container change only (Lossless Copy)");
-    } else if (isLossless && (isResize || isTrim)) {
-      operations.push(`Converting to ${selectedFormat} (Video re-encode with filters, Audio copy)`);
-    } else {
-      operations.push(`Converting to ${selectedFormat}`);
-    }
-  }
-
-  // 2. Hardware Acceleration
-  if (isHwAccel && !isAudioOnly) {
-    operations.push(`⚡ Fast Mode (MediaCodec ${hwBitrate})`);
-  }
-
-  // 3. Audio Tracks
-  const audioCheckboxes = document.querySelectorAll('.audio-track-checkbox');
-  const totalAudioTracks = audioCheckboxes.length;
-  const checkedAudioTracks = [];
-  const checkedLabels = [];
-
-  audioCheckboxes.forEach(chk => {
-    if (chk.checked) {
-      checkedAudioTracks.push(chk.value);
-      const titleSpan = chk.closest('.audio-track-item')?.querySelector('.audio-track-title');
-      if (titleSpan) checkedLabels.push(titleSpan.textContent.trim());
-    }
-  });
-
-  if (totalAudioTracks > 0) {
-    if (checkedAudioTracks.length === totalAudioTracks) {
-      operations.push(`Keeping all audio tracks (${checkedLabels.join(', ')})`);
-    } else if (checkedAudioTracks.length > 0) {
-      operations.push(`Keeping ${checkedLabels.join(', ')} Audio`);
-    } else if (isAudioOnly) {
-      operations.push(`⚠️ No audio track selected for extraction`);
-    } else {
-      operations.push(`Audio muted (all tracks removed)`);
-    }
-  }
-
-  // 4. Subtitle Tracks
-  if (totalSubTracks > 0) {
-    if (isSubBurnActive) {
-      const burnLabel = subBurnSelect?.selectedOptions[0]?.text || `Track ${subBurnIdx + 1}`;
-      operations.push(`🔥 Burn Subtitles (${burnLabel})`);
-    } else if (checkedSubTracks.length === totalSubTracks) {
-      operations.push(`Keeping all subtitle tracks (${totalSubTracks})`);
-    } else if (checkedSubTracks.length > 0) {
-      operations.push(`Keeping ${checkedSubTracks.length} of ${totalSubTracks} subtitle tracks`);
-    } else {
-      operations.push(`No subtitles preserved`);
-    }
-  }
-
-  // 5. Compress / Resize
-  if (isResize && !isAudioOnly) {
-    const w = opResizeWidth && opResizeWidth.value ? opResizeWidth.value.trim() : null;
-    const h = opResizeHeight && opResizeHeight.value ? opResizeHeight.value.trim() : null;
-    const crf = opCrf ? opCrf.value : '23';
-
-    if (w && h) {
-      operations.push(`Resizing to ${w}x${h} ${isHwAccel ? `(${hwBitrate})` : `(CRF ${crf})`}`);
-    } else if (w) {
-      operations.push(`Resizing to ${w}p width`);
-    } else if (h) {
-      operations.push(`Resizing to ${h}p height`);
-    } else {
-      operations.push(`Compressing ${isHwAccel ? `(${hwBitrate})` : `(CRF ${crf})`}`);
-    }
-  }
-
-  // 6. Trim
-  if (isTrim) {
-    const start = opTrimStart && opTrimStart.value.trim() ? opTrimStart.value.trim() : '00:00:00';
-    const end = opTrimEnd && opTrimEnd.value.trim() ? opTrimEnd.value.trim() : null;
-    operations.push(`Trimming from ${start} to ${end || 'End'}`);
-  }
-
-  // Render Summary Text
   if (summaryBox) {
-    if (operations.length === 0) {
-      summaryBox.textContent = 'No operations selected. Check one or more operations above to begin.';
+    summaryBox.textContent = operations.length === 0
+      ? 'No operations selected. Enable one above to configure video, audio, or output format.'
+      : operations.join(' | ');
+  }
+
+  if (summaryGrid) {
+    summaryGrid.style.display = selectedMedia ? 'grid' : 'none';
+    const setVal = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setVal('sumInputFile', selectedMedia?.name || '-');
+    setVal('sumInputVideo', selectedMedia?.video ? `${selectedMedia.video.codec.toUpperCase()} (${selectedMedia.video.width}x${selectedMedia.video.height}, ${selectedMedia.video.fps || '?'}fps)` : 'No Video');
+    const aud0 = (selectedMedia?.audioStreams || [])[0];
+    setVal('sumInputAudio', aud0 ? `${aud0.codec.toUpperCase()} (${aud0.channels}ch${aud0.sampleRate ? `, ${aud0.sampleRate}` : ''})` : 'None (No Audio Stream)');
+    setVal('sumOutputVideo', videoLabel);
+    setVal('sumOutputAudio', audioLabel);
+    setVal('sumOutputFormat', targetFmt.toUpperCase() + (targetFmt === 'mp4' ? ' (+faststart)' : ''));
+  }
+
+  if (compatBox) {
+    if (notices.length > 0) {
+      compatBox.style.display = 'block';
+      compatBox.innerHTML = notices.map(n => `<div>⚠️ ${escapeHtml(n)}</div>`).join('');
     } else {
-      summaryBox.textContent = operations.join(', ');
+      compatBox.style.display = 'none';
+      compatBox.innerHTML = '';
     }
   }
 
-  // Generate Predicted Command Preview for Debug Console
+  // Generate Live Command Preview for Debug Console
   if (debugDisplay) {
     if (!selectedMedia || !selectedMedia.filePath) {
       debugDisplay.textContent = 'Select a media file from Phone Storage to preview FFmpeg command.';
@@ -1916,113 +2024,25 @@ function updateOperationsSummary() {
       return;
     }
 
-    const previewArgs = ['ffmpeg', '-hide_banner', '-stats', '-i', quotePath(selectedMedia.filePath)];
-    const targetFmt = isAudioOnly ? (isFormat ? selectedFormat.toLowerCase() : 'mp3') : (isFormat ? selectedFormat.toLowerCase() : 'mp4');
+    const previewArgs = ['ffmpeg', '-hide_banner', '-stats'];
+    if (s.isTrim) {
+      previewArgs.push(`-ss ${s.trimStart}`);
+      if (s.trimEnd) previewArgs.push(`-to ${s.trimEnd}`);
+    }
+    previewArgs.push('-i', quotePath(selectedMedia.filePath), '-map_metadata 0');
 
-    if (isAudioOnly) {
+    if (s.isAudioOnly) {
       previewArgs.push('-vn');
-      if (checkedAudioTracks.length > 0) {
-        if (targetFmt === 'mp3' || targetFmt === 'wav') {
-          const trk = checkedAudioTracks[0];
-          previewArgs.push(trk.startsWith('0:') ? `-map ${trk}` : `-map 0:a:m:language:${trk}`);
-        } else {
-          checkedAudioTracks.forEach(trk => {
-            previewArgs.push(trk.startsWith('0:') ? `-map ${trk}` : `-map 0:a:m:language:${trk}`);
-          });
-        }
-      } else if (totalAudioTracks > 0) {
-        previewArgs.push('# select an audio track');
-      } else {
-        previewArgs.push(targetFmt === 'mp3' || targetFmt === 'wav' ? '-map 0:a:0?' : '-map 0:a?');
-      }
+      previewArgs.push(s.checkedAudioLabels.length > 0 ? `-map ${s.checkedAudioTracks[0]}` : '-map 0:a?');
+      previewArgs.push(`-c:a ${effectiveAudioCodec.toLowerCase()}`, `-b:a ${resolvedAudioRate}`);
     } else {
-      if (selectedMedia.hasVideo !== false) {
-        previewArgs.push('-map 0:v');
-      }
-      if (totalAudioTracks > 0 && checkedAudioTracks.length === 0) {
-        previewArgs.push('-an');
-      } else if (checkedAudioTracks.length > 0 && checkedAudioTracks.length < totalAudioTracks) {
-        checkedAudioTracks.forEach(trk => {
-          previewArgs.push(trk.startsWith('0:') ? `-map ${trk}` : `-map 0:a:m:language:${trk}`);
-        });
-      } else {
-        previewArgs.push('-map 0:a?');
-      }
-
-      // Soft Subtitles Mapping
-      if (!isSubBurnActive && checkedSubTracks.length > 0) {
-        checkedSubTracks.forEach(strk => {
-          previewArgs.push(strk.startsWith('0:') ? `-map ${strk}` : `-map 0:s:m:language:${strk}`);
-        });
-      }
+      previewArgs.push('-map 0:v?', s.muteAudio ? '-an' : '-map 0:a?');
+      previewArgs.push(`# Video: ${videoLabel}`, `# Audio: ${audioLabel}`);
+      if (targetFmt === 'mp4' || targetFmt === 'mov') previewArgs.push('-movflags +faststart');
     }
 
-    // Video Filters (Resize + Burning Subtitles)
-    const videoFilters = [];
-    if (!isAudioOnly && isResize) {
-      const w = opResizeWidth && opResizeWidth.value ? opResizeWidth.value.trim() : null;
-      const h = opResizeHeight && opResizeHeight.value ? opResizeHeight.value.trim() : null;
-      if (w && h) videoFilters.push(`scale=${w}:${h}`);
-      else if (w) videoFilters.push(`scale=${w}:-2`);
-      else if (h) videoFilters.push(`scale=-2:${h}`);
-      else videoFilters.push('scale=1280:720');
-    }
-
-    if (isSubBurnActive) {
-      const escapedSubPath = escapeFilterPath(selectedMedia.filePath);
-      videoFilters.push(`subtitles='${escapedSubPath}':si=${subBurnIdx}`);
-    }
-
-    if (videoFilters.length > 0) {
-      previewArgs.push('-vf', `"${videoFilters.join(',')}"`);
-    }
-
-    if (isTrim) {
-      const start = opTrimStart && opTrimStart.value.trim() ? opTrimStart.value.trim() : '00:00:00';
-      const end = opTrimEnd && opTrimEnd.value.trim() ? opTrimEnd.value.trim() : null;
-      previewArgs.push(`-ss ${start}`);
-      if (end) previewArgs.push(`-to ${end}`);
-    }
-
-    if (isAudioOnly) {
-      if (targetFmt === 'mp3') previewArgs.push('-c:a libmp3lame -q:a 2');
-      else if (targetFmt === 'wav') previewArgs.push('-c:a pcm_s16le');
-      else previewArgs.push('-c:a aac -b:a 192k');
-    } else {
-      if (!isSubBurnActive && checkedSubTracks.length > 0) {
-        previewArgs.push(targetFmt === 'mp4' ? '-c:s mov_text' : '-c:s copy');
-      }
-
-      const crf = opCrf ? opCrf.value : '23';
-      const vCodecStr = isHwAccel ? `-c:v h264_mediacodec -b:v ${hwBitrate}` : `-c:v libx264 -crf ${crf} -preset fast`;
-
-      if (isLossless && isFormat && videoFilters.length === 0 && !isTrim) {
-        if (targetFmt === 'mp4') {
-          previewArgs.push('-c:v copy -c:a copy -movflags +faststart');
-        } else {
-          previewArgs.push('-c:v copy -c:a copy');
-        }
-      } else if (isLossless && isFormat && (videoFilters.length > 0 || isTrim)) {
-        if (targetFmt === 'mp4') {
-          previewArgs.push(`${vCodecStr} -c:a copy -movflags +faststart`);
-        } else {
-          previewArgs.push(`${vCodecStr} -c:a copy`);
-        }
-      } else {
-        if (targetFmt === 'mp4') {
-          previewArgs.push(`${vCodecStr} -c:a aac -b:a 192k -movflags +faststart`);
-        } else if (targetFmt === 'mkv') {
-          previewArgs.push(`${vCodecStr} -c:a aac`);
-        } else {
-          previewArgs.push(isResize ? `${vCodecStr} -c:a aac` : `${vCodecStr} -c:a aac`);
-        }
-      }
-    }
-
-    const outExt = isAudioOnly ? (isFormat ? `.${selectedFormat.toLowerCase()}` : '.mp3') : (isFormat ? `.${selectedFormat.toLowerCase()}` : '.mp4');
     const baseName = selectedMedia.name ? selectedMedia.name.substring(0, selectedMedia.name.lastIndexOf('.')) : 'output';
-    previewArgs.push('-y', quotePath(`${selectedMedia.directory}/${baseName}_processed${outExt}`));
-
+    previewArgs.push('-y', quotePath(`${selectedMedia.directory}/${baseName}_processed.${targetFmt}`));
     debugDisplay.textContent = previewArgs.join(' ');
     if (debugBadge && debugBadge.textContent !== 'Running') {
       debugBadge.textContent = 'Preview';
@@ -2033,96 +2053,88 @@ function updateOperationsSummary() {
 // Gather Current Operations Configuration
 function gatherOperationsPayload() {
   if (!selectedMedia || !selectedMedia.filePath) return null;
-
-  const opCheckFormat = document.getElementById('opCheckFormat');
-  const opFormatSelect = document.getElementById('opFormatSelect');
-  const opCheckLossless = document.getElementById('opCheckLossless');
-  const opCheckResize = document.getElementById('opCheckResize');
-  const opResizeWidth = document.getElementById('opResizeWidth');
-  const opResizeHeight = document.getElementById('opResizeHeight');
-  const opCrf = document.getElementById('opCrf');
-  const opCheckTrim = document.getElementById('opCheckTrim');
-  const opTrimStart = document.getElementById('opTrimStart');
-  const opTrimEnd = document.getElementById('opTrimEnd');
-  const opCheckAudioOnly = document.getElementById('opCheckAudioOnly');
-  const opCheckHwAccel = document.getElementById('opCheckHwAccel');
-  const opHwBitrate = document.getElementById('opHwBitrate');
-
-  const subModeBurn = document.getElementById('subModeBurn');
-  const isBurnSub = Boolean(subModeBurn && subModeBurn.checked);
-  const subBurnSelect = document.getElementById('subBurnSelect');
-  const subBurnIdx = subBurnSelect && subBurnSelect.value !== '' ? parseInt(subBurnSelect.value, 10) : 0;
-
-  const audioTrackCheckboxes = document.querySelectorAll('.audio-track-checkbox');
-  const totalAudioTracks = audioTrackCheckboxes.length;
-  const checkedAudioTracks = [];
-  audioTrackCheckboxes.forEach(cb => {
-    if (cb.checked) checkedAudioTracks.push(cb.value);
-  });
-
-  const checkedSubTracks = [];
-  document.querySelectorAll('.subtitle-track-checkbox').forEach(cb => {
-    if (cb.checked) checkedSubTracks.push(cb.value);
-  });
-
-  const isAudioOnlyChecked = Boolean(opCheckAudioOnly && opCheckAudioOnly.checked);
-  const isFormat = Boolean(opCheckFormat && opCheckFormat.checked);
-  const isHwAccel = Boolean(opCheckHwAccel && opCheckHwAccel.checked);
-  const hwBitrate = opHwBitrate ? opHwBitrate.value : '2M';
-  const isResize = Boolean(opCheckResize && opCheckResize.checked);
-  const isTrim = Boolean(opCheckTrim && opCheckTrim.checked);
-  const selectedFormat = opFormatSelect ? opFormatSelect.value.toLowerCase() : 'mp4';
-  // Mirror the server rule: an audio-only container implies audio-only output.
-  const isAudioContainerFormat = isFormat && ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus'].includes(selectedFormat);
-  const isAudioOnly = isAudioOnlyChecked || isAudioContainerFormat;
-  const isLossless = Boolean(isFormat && opCheckLossless && opCheckLossless.checked && !isBurnSub && !isAudioOnly);
+  const s = getMediaUiState();
 
   const operations = {
-    isLosslessCopy: isLossless,
-    hardwareAccel: isHwAccel,
-    bitrate: hwBitrate
+    isLosslessCopy: s.isLossless,
+    hardwareAccel: s.isHwAccel,
+    bitrate: s.hwBitrate,
+    muteAudio: s.muteAudio,
+    output: {
+      format: s.selectedFormat,
+      browserCompatible: s.isBrowserCompat,
+      faststart: s.selectedFormat === 'mp4' || s.selectedFormat === 'mov' || s.selectedFormat === 'm4a',
+      preserveMetadata: s.preserveAudioMeta
+    }
   };
 
-  if (isFormat) {
+  if (s.isFormat) {
     operations.format = {
       enabled: true,
-      format: (opFormatSelect ? opFormatSelect.value : 'mp4').toLowerCase()
+      format: s.selectedFormat,
+      lossless: s.isLossless
     };
   }
 
-  if (isResize) {
+  if (s.isVideoOp) {
     operations.resize = {
       enabled: true,
-      width: (opResizeWidth && parseInt(opResizeWidth.value, 10)) || null,
-      height: (opResizeHeight && parseInt(opResizeHeight.value, 10)) || null,
-      crf: (opCrf && parseInt(opCrf.value, 10)) || 23
+      width: s.width,
+      height: s.height,
+      crf: s.crf,
+      preset: s.videoResolution !== 'original' ? s.videoResolution : null
+    };
+    operations.video = {
+      enabled: true,
+      codec: s.videoCodec,
+      qualityPreset: s.videoQualityPreset,
+      resolution: s.videoResolution,
+      width: s.width,
+      height: s.height,
+      fps: s.videoFps,
+      crf: s.videoQualityPreset === 'custom' ? s.crf : undefined,
+      bitrate: s.videoBitrateMode === 'custom' && s.videoBitrateCustom ? s.videoBitrateCustom : 'auto',
+      hwAccel: s.isHwAccel
     };
   }
 
-  if (isTrim) {
+  if (s.isAudioOp) {
+    operations.audio = {
+      enabled: true,
+      codec: s.audioCodec,
+      qualityPreset: s.audioQualityPreset,
+      bitrate: s.audioBitrate || 'auto',
+      sampleRate: s.audioSampleRate,
+      channels: s.audioChannels,
+      volume: s.audioVolume,
+      preserveMetadata: s.preserveAudioMeta
+    };
+  }
+
+  if (s.isTrim) {
     operations.trim = {
       enabled: true,
-      start: (opTrimStart && opTrimStart.value.trim()) || '00:00:00',
-      end: (opTrimEnd && opTrimEnd.value.trim()) || null
+      start: s.trimStart,
+      end: s.trimEnd
     };
   }
 
-  if (isAudioOnly) {
+  if (s.isAudioOnly) {
     operations.audioOnly = { enabled: true };
   }
 
   return {
     filePath: selectedMedia.filePath,
     operations,
-    audioTracks: checkedAudioTracks,
-    muteAudio: totalAudioTracks > 0 && checkedAudioTracks.length === 0,
+    audioTracks: s.checkedAudioTracks,
+    muteAudio: s.muteAudio,
     subtitleConfig: {
-      mode: isBurnSub ? 'burn' : 'keep',
-      tracks: checkedSubTracks,
-      burnIndex: subBurnIdx
+      mode: s.isBurnSub ? 'burn' : 'keep',
+      tracks: s.checkedSubTracks,
+      burnIndex: s.subBurnIdx
     },
-    hardwareAccel: isHwAccel,
-    isLosslessCopy: isLossless
+    hardwareAccel: s.isHwAccel,
+    isLosslessCopy: s.isLossless
   };
 }
 
@@ -2146,13 +2158,15 @@ async function executeAllOperations() {
   const ops = payload.operations || {};
   const hasSelectedOp = Boolean(
     ops.format?.enabled ||
+    ops.video?.enabled ||
+    ops.audio?.enabled ||
     ops.resize?.enabled ||
     ops.trim?.enabled ||
     ops.audioOnly?.enabled
   );
 
   if (!hasSelectedOp) {
-    showToast('Please select at least one operation (e.g. Convert Format, Compress/Resize, Trim, or Extract Audio).', 'warning');
+    showToast('Please select at least one operation (Output Format, Video Settings, Audio Settings, Trim, or Extract Audio).', 'warning');
     return;
   }
 
@@ -2341,6 +2355,69 @@ function setupMultiOpListeners() {
     }
     updateOperationsSummary();
   }
+
+  const btnQuickBrowserMp4 = document.getElementById('btnQuickPresetBrowserMp4');
+  if (btnQuickBrowserMp4) {
+    btnQuickBrowserMp4.addEventListener('click', () => {
+      const opCheckBrowserCompat = document.getElementById('opCheckBrowserCompat');
+      const opCheckLossless = document.getElementById('opCheckLossless');
+      const opVideoCodec = document.getElementById('opVideoCodec');
+      const opAudioCodec = document.getElementById('opAudioCodec');
+      const opCheckAudio = document.getElementById('opCheckAudio');
+      const opAudioControls = document.getElementById('opAudioControls');
+      if (opCheckBrowserCompat) opCheckBrowserCompat.checked = true;
+      if (opCheckLossless) opCheckLossless.checked = false;
+      if (opVideoCodec) opVideoCodec.value = 'h264';
+      if (opAudioCodec) opAudioCodec.value = 'aac';
+      if (opCheckAudio) { opCheckAudio.checked = true; if (opAudioControls) opAudioControls.style.display = 'block'; }
+      applyQuickMediaPreset({ formatOn: true, formatVal: 'mp4', resizeOn: false, audioOnly: false });
+    });
+  }
+
+  // Independent Video Settings listeners
+  const opCheckBrowserCompat = document.getElementById('opCheckBrowserCompat');
+  if (opCheckBrowserCompat) opCheckBrowserCompat.addEventListener('change', updateOperationsSummary);
+
+  ['opVideoCodec', 'opVideoQualityPreset', 'opVideoFps', 'opVideoBitrateMode'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', updateOperationsSummary);
+  });
+  const opVideoBitrateCustom = document.getElementById('opVideoBitrateCustom');
+  if (opVideoBitrateCustom) opVideoBitrateCustom.addEventListener('input', updateOperationsSummary);
+
+  const opVideoResolution = document.getElementById('opVideoResolution');
+  if (opVideoResolution) {
+    opVideoResolution.addEventListener('change', () => {
+      const resMap = {
+        '360p': [640, 360], '480p': [854, 480], '720p': [1280, 720],
+        '1080p': [1920, 1080], '1440p': [2560, 1440], '2160p': [3840, 2160]
+      };
+      if (resMap[opVideoResolution.value]) {
+        if (opResizeWidth) opResizeWidth.value = resMap[opVideoResolution.value][0];
+        if (opResizeHeight) opResizeHeight.value = resMap[opVideoResolution.value][1];
+      } else if (opVideoResolution.value === 'original') {
+        if (opResizeWidth) opResizeWidth.value = selectedMedia?.video?.width || '';
+        if (opResizeHeight) opResizeHeight.value = selectedMedia?.video?.height || '';
+      }
+      updateOperationsSummary();
+    });
+  }
+
+  // Independent Audio Settings listeners
+  const opCheckAudio = document.getElementById('opCheckAudio');
+  const opAudioControls = document.getElementById('opAudioControls');
+  if (opCheckAudio && opAudioControls) {
+    opCheckAudio.addEventListener('change', () => {
+      opAudioControls.style.display = opCheckAudio.checked ? 'block' : 'none';
+      updateOperationsSummary();
+    });
+  }
+  ['opAudioCodec', 'opAudioQualityPreset', 'opAudioBitrate', 'opAudioSampleRate', 'opAudioChannels', 'opAudioVolume', 'opCheckPreserveAudioMeta'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', updateOperationsSummary);
+  });
+  const opAudioBitrateCustom = document.getElementById('opAudioBitrateCustom');
+  if (opAudioBitrateCustom) opAudioBitrateCustom.addEventListener('input', updateOperationsSummary);
 
   const btnQuickWhatsapp = document.getElementById('btnQuickPresetWhatsapp');
   if (btnQuickWhatsapp) {
@@ -2853,6 +2930,7 @@ function listenJobProgress(jobId) {
           const curTime = data.currentTime || data.activeJob?.currentTime || '00:00:00';
           const totDur = data.totalDuration || data.activeJob?.totalDuration || '00:00:00';
           const spd = data.speed || data.activeJob?.speed || 'N/A';
+          const etaFormatted = data.etaFormatted || data.activeJob?.etaFormatted || null;
           const filename = data.activeJob?.filename || selectedMedia?.name || '-';
 
           updateProgressStats({
@@ -2860,6 +2938,7 @@ function listenJobProgress(jobId) {
             currentTime: curTime,
             totalDuration: totDur,
             speed: spd,
+            etaFormatted,
             filename: filename
           });
         }
@@ -2932,30 +3011,82 @@ function handleJobCompleted(data) {
     resultMetaSize.textContent = `Size: ${file.sizeFormatted || ''}`;
     savedPathLocation.textContent = file.path;
 
-    // Direct Browser Preview — video/audio streaming is disabled to save Cloudflare Tunnel data
+    // HTML5 Browser Playback Preview + Stream Verification Diagnostics
     mediaPreviewContainer.innerHTML = '';
     const ext = file.path.split('.').pop().toLowerCase();
     const outFilename = file.filename || file.path.split('/').pop();
+    const streamUrl = file.previewUrl || `/api/stream-file?path=${encodeURIComponent(file.path)}`;
+    const verification = data.verification || file.verification || data.activeJob?.verification || null;
+    const warnings = data.warnings || file.warnings || data.activeJob?.warnings || [];
 
-    if (['gif', 'png', 'jpg', 'jpeg'].includes(ext)) {
+    const streamMimeMap = {
+      mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+      mkv: 'video/x-matroska', avi: 'video/x-msvideo', mp3: 'audio/mpeg',
+      m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg',
+      opus: 'audio/opus', flac: 'audio/flac'
+    };
+
+    if (['gif', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
       const img = document.createElement('img');
-      img.src = file.previewUrl || `/api/stream-file?path=${encodeURIComponent(file.path)}`;
+      img.src = streamUrl;
       img.alt = 'Processed output';
       mediaPreviewContainer.appendChild(img);
+    } else if (['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus'].includes(ext)) {
+      const aud = document.createElement('audio');
+      aud.controls = true;
+      aud.preload = 'metadata';
+      aud.className = 'preview-audio';
+      const src = document.createElement('source');
+      src.src = streamUrl;
+      src.type = streamMimeMap[ext] || 'audio/mpeg';
+      aud.appendChild(src);
+      mediaPreviewContainer.appendChild(aud);
     } else {
-      const isAud = ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a'].includes(ext);
-      const icon = isAud ? '🎵' : '🎬';
-      const typeLabel = isAud ? 'Audio' : 'Video';
-      const safeFilename = escapeHtml(outFilename);
-      mediaPreviewContainer.innerHTML = `
-        <div class="result-media-card">
-          <div class="result-media-icon">${icon}</div>
-          <div class="result-media-details">
-            <span class="result-media-title">${safeFilename}</span>
-            <span class="result-media-sub">${typeLabel} processed successfully • Saved on device (streaming disabled to save data)</span>
-          </div>
-        </div>
-      `;
+      const vid = document.createElement('video');
+      vid.controls = true;
+      vid.playsInline = true;
+      vid.preload = 'metadata';
+      vid.className = 'preview-player';
+      const src = document.createElement('source');
+      src.src = streamUrl;
+      src.type = streamMimeMap[ext] || 'video/mp4';
+      vid.appendChild(src);
+      vid.onerror = () => {
+        const errNote = document.createElement('div');
+        errNote.className = 'notice notice-warning spaced-top';
+        errNote.textContent = `Browser preview may not support .${ext.toUpperCase()} natively — use "Download Result" or Browser Safe MP4 (H.264 + AAC).`;
+        mediaPreviewContainer.appendChild(errNote);
+      };
+      mediaPreviewContainer.appendChild(vid);
+    }
+
+    if (verification) {
+      const pillsDiv = document.createElement('div');
+      pillsDiv.className = 'verification-pills';
+      const chips = [];
+      if (verification.hasVideo && verification.videoCodec) {
+        chips.push(`🎬 Video: ${verification.videoCodec.toUpperCase()}${verification.pixelFormat ? ` (${verification.pixelFormat})` : ''}`);
+      }
+      if (verification.hasAudio && verification.audioCodec) {
+        chips.push(`🔊 Audio: ${verification.audioCodec.toUpperCase()}${verification.channels ? ` ${verification.channels}ch` : ''}${verification.sampleRate ? ` ${verification.sampleRate}Hz` : ''}`);
+      } else if (!verification.hasAudio) {
+        chips.push('🔇 No Audio Stream');
+      }
+      chips.push(verification.browserPlayable ? '✅ Browser Playable' : '⚠️ Limited Browser Compatibility');
+      chips.forEach(c => {
+        const s = document.createElement('span');
+        s.className = 'meta-pill-sm';
+        s.textContent = c;
+        pillsDiv.appendChild(s);
+      });
+      mediaPreviewContainer.appendChild(pillsDiv);
+    }
+
+    if (Array.isArray(warnings) && warnings.length > 0) {
+      const warnDiv = document.createElement('div');
+      warnDiv.className = 'summary-warnings';
+      warnDiv.innerHTML = warnings.map(w => `<div>⚠️ ${escapeHtml(w)}</div>`).join('');
+      mediaPreviewContainer.appendChild(warnDiv);
     }
 
     // "Use as New Input" handler

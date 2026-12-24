@@ -367,52 +367,120 @@
             <!-- Quick Media Presets -->
             <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--border, rgba(255,255,255,0.08));">
               <span style="font-size:12px; font-weight:600; color:var(--text-muted, #94a3b8); margin-right:4px;">Quick Presets:</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnQuickPresetBrowserMp4" title="Universal Browser MP4: H.264 (yuv420p) + AAC-LC + Faststart">🌐 Browser Safe MP4</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnQuickPresetWhatsapp" title="720p MP4 with CRF 28 for small file size">📱 WhatsApp Compress</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnQuickPreset1080" title="1080p MP4 High Quality (CRF 20)">🎬 1080p HD</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnQuickPresetMp3" title="Extract MP3 Audio">🎵 MP3 Audio</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnQuickPresetGif" title="Convert to 480p GIF">🎞️ Fast GIF</button>
             </div>
-            <!-- Convert -->
+            <!-- Output Settings -->
             <div class="op" id="opBlockFormat">
               <label class="op-head">
                 <span class="checkbox">
                   <input type="checkbox" id="opCheckFormat">
                   <span class="box"></span>
                 </span>
-                <span class="op-title">Convert format</span>
+                <span class="op-title">Output Settings (Format &amp; Compatibility)</span>
                 <span class="tag">Container</span>
               </label>
               <div class="op-body" id="opFormatControls" style="display:none;">
                 <div class="field">
                   <label for="opFormatSelect" class="field-label">Target format</label>
                   <select id="opFormatSelect" class="input">
-                    <option value="mp4" selected>MP4 — H.264 + AAC</option>
-                    <option value="mkv">MKV — Matroska</option>
-                    <option value="mp3">MP3 — audio</option>
-                    <option value="wav">WAV — PCM audio</option>
+                    <optgroup label="Video Containers">
+                      <option value="mp4" selected>MP4 — H.264 + AAC (Browser Safe)</option>
+                      <option value="mkv">MKV — Matroska (Multi-Track)</option>
+                      <option value="webm">WebM — VP9 + Opus</option>
+                      <option value="mov">MOV — QuickTime</option>
+                      <option value="avi">AVI — MPEG-4 + MP3</option>
+                      <option value="gif">GIF — Animated</option>
+                    </optgroup>
+                    <optgroup label="Audio-Only Formats">
+                      <option value="mp3">MP3 — Universal Audio</option>
+                      <option value="m4a">M4A — AAC Audio</option>
+                      <option value="aac">AAC — Advanced Audio</option>
+                      <option value="flac">FLAC — Lossless Audio</option>
+                      <option value="wav">WAV — PCM Lossless</option>
+                      <option value="opus">Opus — Efficient Audio</option>
+                      <option value="ogg">OGG — Vorbis Audio</option>
+                    </optgroup>
                   </select>
                 </div>
                 <label class="checkbox checkbox-inline">
-                  <input type="checkbox" id="opCheckLossless" checked>
+                  <input type="checkbox" id="opCheckBrowserCompat" checked>
                   <span class="box"></span>
-                  <span>Lossless mode (stream copy)</span>
+                  <span>Browser-compatible MP4 mode (H.264 + AAC-LC + yuv420p + faststart)</span>
                 </label>
-                <small class="hint hint-info">Remuxes without re-encoding — instant and lossless.</small>
+                <label class="checkbox checkbox-inline spaced-top">
+                  <input type="checkbox" id="opCheckLossless">
+                  <span class="box"></span>
+                  <span>Smart stream copy (keep original video/audio when compatible)</span>
+                </label>
+                <small class="hint hint-info">Remuxes compatible streams without re-encoding; incompatible audio (like AC3/DTS in MKV) auto-transcodes to AAC-LC for MP4.</small>
               </div>
             </div>
 
-            <!-- Resize -->
+            <!-- Video Settings -->
             <div class="op" id="opBlockResize">
               <label class="op-head">
                 <span class="checkbox">
                   <input type="checkbox" id="opCheckResize">
                   <span class="box"></span>
                 </span>
-                <span class="op-title">Compress / Resize</span>
-                <span class="tag">Quality</span>
+                <span class="op-title">Video Settings (Codec, Quality &amp; Resize)</span>
+                <span class="tag">Video</span>
               </label>
               <div class="op-body" id="opResizeControls" style="display:none;">
                 <div class="grid-2">
+                  <div class="field">
+                    <label for="opVideoCodec" class="field-label">Video codec</label>
+                    <select id="opVideoCodec" class="input">
+                      <option value="auto" selected>Auto (Container Default)</option>
+                      <option value="h264">H.264 (AVC / libx264 — Most Compatible)</option>
+                      <option value="h265">H.265 / HEVC (libx265)</option>
+                      <option value="vp9">VP9 (libvpx-vp9)</option>
+                      <option value="av1">AV1 (libsvtav1 / libaom-av1)</option>
+                      <option value="copy">Copy Original Stream</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="opVideoQualityPreset" class="field-label">Video quality preset</label>
+                    <select id="opVideoQualityPreset" class="input">
+                      <option value="low">Low (Small Size)</option>
+                      <option value="medium">Medium (Balanced)</option>
+                      <option value="high">High (Crisp)</option>
+                      <option value="very_high">Very High (Archival)</option>
+                      <option value="custom" selected>Custom (Use CRF / Bitrate)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="grid-2 spaced-top">
+                  <div class="field">
+                    <label for="opVideoResolution" class="field-label">Resolution</label>
+                    <select id="opVideoResolution" class="input">
+                      <option value="original" selected>Original</option>
+                      <option value="360p">360p (640x360)</option>
+                      <option value="480p">480p (854x480)</option>
+                      <option value="720p">720p HD (1280x720)</option>
+                      <option value="1080p">1080p Full HD (1920x1080)</option>
+                      <option value="1440p">1440p QHD (2560x1440)</option>
+                      <option value="2160p">2160p 4K UHD (3840x2160)</option>
+                      <option value="custom">Custom Dimensions</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="opVideoFps" class="field-label">Frame rate (FPS)</label>
+                    <select id="opVideoFps" class="input">
+                      <option value="original" selected>Original FPS</option>
+                      <option value="24">24 fps (Cinema)</option>
+                      <option value="30">30 fps (Standard)</option>
+                      <option value="60">60 fps (Smooth)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="grid-2 spaced-top">
                   <div class="field">
                     <label for="opResizeWidth" class="field-label">Width (px)</label>
                     <input type="number" id="opResizeWidth" class="input" placeholder="1280">
@@ -428,19 +496,33 @@
                   <button type="button" class="btn btn-ghost btn-sm" id="btnPreset480">480p</button>
                 </div>
 
-                <div class="field" id="crfSliderContainer">
+                <div class="grid-2 spaced-top">
+                  <div class="field">
+                    <label for="opVideoBitrateMode" class="field-label">Video bitrate</label>
+                    <select id="opVideoBitrateMode" class="input">
+                      <option value="auto" selected>Auto (CRF Quality Mode)</option>
+                      <option value="custom">Custom Target Bitrate</option>
+                    </select>
+                  </div>
+                  <div class="field" id="videoBitrateCustomContainer" style="display:none;">
+                    <label for="opVideoBitrateCustom" class="field-label">Custom bitrate (e.g. 2500k, 5M)</label>
+                    <input type="text" id="opVideoBitrateCustom" class="input" placeholder="2500k">
+                  </div>
+                </div>
+
+                <div class="field spaced-top" id="crfSliderContainer">
                   <div class="slider-head">
                     <label for="opCrf" class="field-label">CRF quality</label>
                     <span id="opCrfDisplay" class="value-badge">23</span>
                   </div>
-                  <input type="range" id="opCrf" min="18" max="35" value="23" class="range">
+                  <input type="range" id="opCrf" min="16" max="38" value="23" class="range">
                   <div class="slider-scale">
-                    <span>18 · best</span><span>23 · balanced</span><span>28 · smaller</span><span>35 · tiny</span>
+                    <span>16 · near lossless</span><span>23 · balanced</span><span>28 · smaller</span><span>38 · tiny</span>
                   </div>
                 </div>
 
                 <div id="losslessEncodingNotice" class="notice" style="display:none;">
-                  ⚡ Lossless copy active — video and audio are stream-copied, CRF is ignored.
+                  ⚡ Smart copy active — compatible video stream is remuxed without re-encoding.
                 </div>
 
                 <label class="checkbox checkbox-inline spaced-top">
@@ -448,15 +530,121 @@
                   <span class="box"></span>
                   <span>⚡ Hardware acceleration (Android MediaCodec)</span>
                 </label>
-                <small class="hint">Uses the device hardware encoder (h264_mediacodec) for faster encoding.</small>
+                <small class="hint">Uses the device hardware encoder (e.g. h264_mediacodec) for faster encoding when available.</small>
                 <div id="hwBitrateContainer" style="display:none;" class="field spaced-top">
-                  <label for="opHwBitrate" class="field-label">Target bitrate</label>
+                  <label for="opHwBitrate" class="field-label">Hardware target bitrate</label>
                   <select id="opHwBitrate" class="input">
                     <option value="1M">1 Mbps — high compression</option>
                     <option value="2M" selected>2 Mbps — balanced</option>
                     <option value="4M">4 Mbps — high quality</option>
                     <option value="6M">6 Mbps — ultra</option>
                   </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Independent Audio Settings -->
+            <div class="op" id="opBlockAudio">
+              <label class="op-head">
+                <span class="checkbox">
+                  <input type="checkbox" id="opCheckAudio">
+                  <span class="box"></span>
+                </span>
+                <span class="op-title">Audio Settings (Independent Codec &amp; Quality)</span>
+                <span class="tag" id="audioSectionBadge">Audio</span>
+              </label>
+              <div class="op-body" id="opAudioControls" style="display:none;">
+                <div id="audioMissingNotice" class="notice notice-warning" style="display:none;">
+                  🔇 No audio stream detected in this input file. Output will be created without an audio track.
+                </div>
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="opAudioCodec" class="field-label">Audio codec</label>
+                    <select id="opAudioCodec" class="input">
+                      <option value="auto" selected>Auto (Browser AAC-LC / Container Default)</option>
+                      <option value="aac">AAC-LC (Universal Browser MP4 / M4A)</option>
+                      <option value="mp3">MP3 (libmp3lame)</option>
+                      <option value="opus">Opus (libopus)</option>
+                      <option value="vorbis">Vorbis (libvorbis)</option>
+                      <option value="flac">FLAC (Lossless)</option>
+                      <option value="ac3">AC3 (Dolby Digital)</option>
+                      <option value="copy">Copy Original (auto-AAC if incompatible)</option>
+                      <option value="mute">Mute / Remove Audio (-an)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="opAudioQualityPreset" class="field-label">Audio quality preset</label>
+                    <select id="opAudioQualityPreset" class="input">
+                      <option value="low">Low (96 kbps)</option>
+                      <option value="medium">Medium (128 kbps)</option>
+                      <option value="high" selected>High (192 kbps)</option>
+                      <option value="very_high">Very High (256 kbps)</option>
+                      <option value="lossless">Lossless (FLAC/WAV only)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="grid-2 spaced-top">
+                  <div class="field">
+                    <label for="opAudioBitrate" class="field-label">Audio bitrate</label>
+                    <select id="opAudioBitrate" class="input">
+                      <option value="auto" selected>Auto (From Quality Preset)</option>
+                      <option value="64k">64 kbps</option>
+                      <option value="96k">96 kbps</option>
+                      <option value="128k">128 kbps</option>
+                      <option value="160k">160 kbps</option>
+                      <option value="192k">192 kbps</option>
+                      <option value="256k">256 kbps</option>
+                      <option value="320k">320 kbps</option>
+                      <option value="custom">Custom...</option>
+                    </select>
+                  </div>
+                  <div class="field" id="audioBitrateCustomContainer" style="display:none;">
+                    <label for="opAudioBitrateCustom" class="field-label">Custom audio bitrate (e.g. 224k)</label>
+                    <input type="text" id="opAudioBitrateCustom" class="input" placeholder="224k">
+                  </div>
+                </div>
+
+                <div class="grid-2 spaced-top">
+                  <div class="field">
+                    <label for="opAudioSampleRate" class="field-label">Sample rate</label>
+                    <select id="opAudioSampleRate" class="input">
+                      <option value="original" selected>Original Sample Rate</option>
+                      <option value="22050">22050 Hz</option>
+                      <option value="44100">44100 Hz (CD Quality)</option>
+                      <option value="48000">48000 Hz (Video Standard)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="opAudioChannels" class="field-label">Audio channels</label>
+                    <select id="opAudioChannels" class="input">
+                      <option value="original" selected>Original Channels</option>
+                      <option value="mono">Mono (1.0)</option>
+                      <option value="stereo">Stereo (2.0)</option>
+                      <option value="5.1">5.1 Surround (6 ch)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="grid-2 spaced-top">
+                  <div class="field">
+                    <label for="opAudioVolume" class="field-label">Volume adjustment (optional)</label>
+                    <select id="opAudioVolume" class="input">
+                      <option value="1.0" selected>Original (100%)</option>
+                      <option value="0.5">50% (-6 dB)</option>
+                      <option value="0.75">75%</option>
+                      <option value="1.25">125%</option>
+                      <option value="1.5">150% (+3.5 dB)</option>
+                      <option value="2.0">200% (+6 dB)</option>
+                    </select>
+                  </div>
+                  <div class="field" style="display:flex; align-items:flex-end;">
+                    <label class="checkbox checkbox-inline">
+                      <input type="checkbox" id="opCheckPreserveAudioMeta" checked>
+                      <span class="box"></span>
+                      <span>Preserve language &amp; track metadata</span>
+                    </label>
+                  </div>
                 </div>
               </div>
             </div>
@@ -501,9 +689,18 @@
             </div>
           </div>
 
-          <div class="summary">
-            <strong>Summary</strong>
+          <div class="summary" id="conversionSummaryCard">
+            <strong>Conversion Summary</strong>
             <p id="operationsSummaryText">No operations selected. Enable one above to begin.</p>
+            <div id="conversionSummaryGrid" class="summary-grid" style="display:none;">
+              <div class="summary-item"><span class="summary-key">Input File</span><span class="summary-val" id="sumInputFile">-</span></div>
+              <div class="summary-item"><span class="summary-key">Detected Video</span><span class="summary-val" id="sumInputVideo">-</span></div>
+              <div class="summary-item"><span class="summary-key">Detected Audio</span><span class="summary-val" id="sumInputAudio">-</span></div>
+              <div class="summary-item"><span class="summary-key">Output Video</span><span class="summary-val" id="sumOutputVideo">-</span></div>
+              <div class="summary-item"><span class="summary-key">Output Audio</span><span class="summary-val" id="sumOutputAudio">-</span></div>
+              <div class="summary-item"><span class="summary-key">Container</span><span class="summary-val" id="sumOutputFormat">-</span></div>
+            </div>
+            <div id="sumCompatNotices" class="summary-warnings" style="display:none;"></div>
           </div>
 
           <div class="card-foot">
@@ -637,6 +834,10 @@
                 <div class="stat">
                   <span class="stat-label">Speed</span>
                   <span class="stat-value" id="activeSpeedDisplay">Calculating…</span>
+                </div>
+                <div class="stat">
+                  <span class="stat-label">Remaining</span>
+                  <span class="stat-value" id="activeEtaDisplay">--:--:--</span>
                 </div>
                 <div class="stat">
                   <span class="stat-label">File</span>

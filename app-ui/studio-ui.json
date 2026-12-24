@@ -87,6 +87,19 @@
     "customCommandTitle": "Advanced: Custom FFmpeg Command",
     "quickPresets": [
       {
+        "id": "browser_mp4",
+        "label": "Browser MP4",
+        "badge": "H.264 + AAC",
+        "description": "Convert MKV/any video to browser-compatible H.264 + AAC-LC MP4",
+        "values": {
+          "format.enabled": true,
+          "format.format": "mp4",
+          "format.lossless": false,
+          "resize.enabled": false,
+          "audioOnly.enabled": false
+        }
+      },
+      {
         "id": "whatsapp",
         "label": "WhatsApp 720p",
         "badge": "Compact",
@@ -158,10 +171,18 @@
             "type": "select",
             "default": "mp4",
             "options": [
-              { "value": "mp4", "label": "MP4 — H.264 + AAC" },
+              { "value": "mp4", "label": "MP4 — H.264 + AAC (Browser Safe)" },
               { "value": "mkv", "label": "MKV — Matroska" },
+              { "value": "webm", "label": "WebM — VP9 + Opus" },
+              { "value": "mov", "label": "MOV — QuickTime" },
+              { "value": "avi", "label": "AVI — MPEG-4 + MP3" },
               { "value": "mp3", "label": "MP3 — Audio" },
-              { "value": "wav", "label": "WAV — PCM Audio" }
+              { "value": "m4a", "label": "M4A — AAC Audio" },
+              { "value": "aac", "label": "AAC — Audio" },
+              { "value": "flac", "label": "FLAC — Lossless Audio" },
+              { "value": "wav", "label": "WAV — PCM Audio" },
+              { "value": "opus", "label": "Opus — Audio" },
+              { "value": "ogg", "label": "OGG — Vorbis Audio" }
             ]
           },
           {
@@ -284,6 +305,18 @@
       }
     ],
     "customCommands": [
+      {
+        "label": "Browser Safe MP4 (H.264 + AAC)",
+        "command": "ffmpeg -i {input} -map 0:v? -map 0:a? -c:v libx264 -pix_fmt yuv420p -crf 22 -preset fast -c:a aac -profile:a aac_low -b:a 192k -movflags +faststart -y {output_dir}/browser_safe.mp4"
+      },
+      {
+        "label": "Remux Video + AAC Audio MP4",
+        "command": "ffmpeg -i {input} -map 0:v? -map 0:a? -c:v copy -c:a aac -profile:a aac_low -b:a 192k -movflags +faststart -y {output_dir}/remux_aac.mp4"
+      },
+      {
+        "label": "Extract M4A / AAC Audio (192k)",
+        "command": "ffmpeg -i {input} -vn -c:a aac -profile:a aac_low -b:a 192k -movflags +faststart -y {output_dir}/extracted_audio.m4a"
+      },
       {
         "label": "Copy Faststart MP4",
         "command": "ffmpeg -i {input} -c copy -movflags +faststart {output_dir}/faststart_output.mp4"
