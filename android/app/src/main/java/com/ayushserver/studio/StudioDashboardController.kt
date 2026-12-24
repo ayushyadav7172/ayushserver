@@ -293,17 +293,28 @@ class StudioDashboardController(
                 }
 
                 "button_row" -> {
-                    val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    val fixedCols = (block.config["columns"] as? Number)?.toInt() ?: 0
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        isBaselineAligned = false
+                    }
                     val btns = block.buttons.filter { it.visible }
-                    val compactRow = btns.size >= 4
+                    val totalSlots = maxOf(btns.size, fixedCols.coerceAtLeast(1))
+                    val uniformRow = fixedCols > 0 || btns.size >= 3
                     btns.forEachIndexed { idx, spec ->
                         val b = DynamicActionExecutor.createStyledButton(context, spec).apply {
-                            textSize = if (compactRow) 11.5f else 13f
+                            textSize = if (uniformRow) 11.5f else 13f
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            gravity = Gravity.CENTER
+                            insetTop = 0
+                            insetBottom = 0
                             minWidth = 0
                             minimumWidth = 0
-                            if (compactRow) setPadding(dp(6), dp(2), dp(6), dp(2))
-                            minHeight = dp(44)
-                            minimumHeight = dp(44)
+                            minHeight = 0
+                            minimumHeight = 0
+                            setPadding(dp(6), dp(2), dp(6), dp(2))
                             setOnClickListener {
                                 if (spec.action.trim() == "dashboard:refresh") {
                                     scope.launch {
@@ -332,10 +343,26 @@ class StudioDashboardController(
                                 }
                             }
                         }
-                        row.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, spec.weight).apply {
-                            if (idx > 0) marginStart = dp(5)
-                            if (idx < btns.size - 1) marginEnd = dp(5)
+                        val slotWeight = if (fixedCols > 0) 1f else spec.weight
+                        val slotHeight = if (uniformRow) dp(48) else ViewGroup.LayoutParams.WRAP_CONTENT
+                        row.addView(b, LinearLayout.LayoutParams(0, slotHeight, slotWeight).apply {
+                            if (fixedCols > 0) {
+                                marginStart = dp(4)
+                                marginEnd = dp(4)
+                            } else {
+                                if (idx > 0) marginStart = dp(5)
+                                if (idx < btns.size - 1) marginEnd = dp(5)
+                            }
                         })
+                    }
+                    if (fixedCols > btns.size) {
+                        for (i in btns.size until totalSlots) {
+                            val spacer = View(context).apply { visibility = View.INVISIBLE }
+                            row.addView(spacer, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                                marginStart = dp(4)
+                                marginEnd = dp(4)
+                            })
+                        }
                     }
                     rootContainer.addView(row, cardLp())
                 }

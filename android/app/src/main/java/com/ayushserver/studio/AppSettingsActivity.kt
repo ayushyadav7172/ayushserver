@@ -1,12 +1,14 @@
 package com.ayushserver.studio
 
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.ViewGroup
+import android.view.Window
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ayushserver.studio.databinding.ActivityAppSettingsBinding
@@ -27,10 +29,15 @@ class AppSettingsActivity : AppCompatActivity() {
                 "v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) • $edition • MIT License"
             aboutBinding.txtAboutGithubUrl.text = githubUrl
 
-            val dialog = AlertDialog.Builder(context)
-                .setView(aboutBinding.root)
-                .create()
-            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            val dialog = Dialog(context).apply {
+                requestWindowFeature(Window.FEATURE_NO_TITLE)
+                setContentView(aboutBinding.root)
+                setCancelable(true)
+                setCanceledOnTouchOutside(true)
+                window?.setBackgroundDrawableResource(android.R.color.transparent)
+                val widthPx = (context.resources.displayMetrics.widthPixels * 0.92).toInt()
+                window?.setLayout(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
 
             aboutBinding.btnAboutGithub.setOnClickListener {
                 openUrl(context, githubUrl)
@@ -47,7 +54,11 @@ class AppSettingsActivity : AppCompatActivity() {
 
         private fun openUrl(context: Context, url: String) {
             try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                if (context !is android.app.Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
             } catch (e: Exception) {
                 Toast.makeText(context, "No browser found to open $url", Toast.LENGTH_SHORT).show()
             }

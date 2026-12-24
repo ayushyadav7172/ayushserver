@@ -45,6 +45,8 @@ object DynamicActionExecutor {
         button.isEnabled = true
         button.isClickable = (phase == ActionButtonPhase.IDLE)
         button.alpha = 1f
+        button.insetTop = 0
+        button.insetBottom = 0
         button.backgroundTintList = ContextCompat.getColorStateList(context, bgRes)
         button.setTextColor(android.graphics.Color.WHITE)
         button.strokeColor = ContextCompat.getColorStateList(context, strokeRes)

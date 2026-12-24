@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.8.2-dev9.1",
+  "uiVersion": "1.8.2-dev10",
   "appTitle": "AyushServer Studio",
   "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
   "announcement": "",
@@ -1054,6 +1054,7 @@
         "id": "dash_top_actions",
         "type": "button_row",
         "visible": true,
+        "config": { "columns": 3 },
         "buttons": [
           { "id": "refresh_metrics", "label": "Refresh", "style": "action_red", "action": "dashboard:refresh", "weight": 1 },
           { "id": "live_analytics", "label": "Live Analytics", "style": "primary", "action": "open_screen:live_analytics", "weight": 1 },
@@ -1064,6 +1065,7 @@
         "id": "dash_app_shortcuts",
         "type": "button_row",
         "visible": true,
+        "config": { "columns": 3 },
         "buttons": [
           { "id": "updates", "label": "Updates", "style": "tonal", "action": "open_screen:update_manager", "weight": 1 },
           { "id": "settings", "label": "Settings", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 },
@@ -1074,6 +1076,7 @@
         "id": "dash_extra_actions",
         "type": "button_row",
         "visible": true,
+        "config": { "columns": 3 },
         "buttons": [
           { "id": "about", "label": "About", "style": "outlined", "action": "open_about", "weight": 1 }
         ]
