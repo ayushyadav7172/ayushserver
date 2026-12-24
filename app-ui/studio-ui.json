@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.8.2-dev5",
+  "uiVersion": "1.8.2-dev5.1",
   "appTitle": "AyushServer Studio",
   "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
   "announcement": "",
@@ -46,17 +46,14 @@
         "visible": true,
         "buttons": [
           { "id": "logs", "label": "Server Logs", "style": "outlined", "action": "open_screen:logs", "weight": 1 },
-          { "id": "settings", "label": "Settings", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 }
+          { "id": "web_fallback", "label": "Web Fallback", "style": "outlined", "action": "open_webview:/", "weight": 1 }
         ]
       },
       {
         "id": "home_row_2",
         "type": "button_row",
-        "visible": true,
-        "buttons": [
-          { "id": "more_apps", "label": "More Apps", "style": "tonal", "action": "open_screen:more_apps", "weight": 1 },
-          { "id": "web_fallback", "label": "Web Fallback", "style": "outlined", "action": "open_webview:/", "weight": 1 }
-        ]
+        "visible": false,
+        "buttons": []
       },
       {
         "id": "sync_card",
@@ -1044,14 +1041,14 @@
   },
   "dashboard": {
     "title": "Dashboard & Control Center",
-    "subtitle": "Monitor active jobs, queue, cleanup, backups, and Simple HTTP Server.",
+    "subtitle": "Monitor active jobs, queue, cleanup, backups, settings & apps.",
     "showRefreshButton": false,
     "showSyncButton": false,
     "showSimpleServerCard": false,
     "showCleanupCard": true,
     "showBackupCard": true,
     "showJobsCard": true,
-    "showToolsCard": true,
+    "showToolsCard": false,
     "blocks": [
       {
         "id": "dash_top_actions",
@@ -1061,11 +1058,19 @@
           { "id": "refresh_metrics", "label": "Refresh Metrics", "style": "primary", "action": "dashboard:refresh", "weight": 1 }
         ]
       },
+      {
+        "id": "dash_app_shortcuts",
+        "type": "button_row",
+        "visible": true,
+        "buttons": [
+          { "id": "settings", "label": "Settings", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 },
+          { "id": "more_apps", "label": "More Apps", "style": "tonal", "action": "open_screen:more_apps", "weight": 1 }
+        ]
+      },
       { "id": "jobs", "type": "jobs", "title": "Queue & Recent Jobs", "visible": true },
-      { "id": "simpleserver", "type": "simpleserver", "title": "Simple HTTP Server (SHTTPS)", "visible": false },
       { "id": "cleanup", "type": "cleanup", "title": "Storage Cleanup", "visible": true },
       { "id": "backup", "type": "backup", "title": "SQLite Database Backups", "visible": true },
-      { "id": "tools", "type": "tools", "title": "System & Engines", "visible": true }
+      { "id": "tools", "type": "tools", "title": "System & Engines", "visible": false }
     ]
   }
 }
