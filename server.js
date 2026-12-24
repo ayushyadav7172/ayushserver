@@ -21,6 +21,7 @@ const { healthMonitor } = require('./services/health-monitor');
 const { analyticsService } = require('./services/analytics-service');
 const {
   CONTAINER_RULES,
+  isTextSubtitleCodec,
   detectFfmpegEncoders,
   getCachedFfmpegEncoders,
   resolveMediaConversionPlan,
@@ -1460,10 +1461,12 @@ function analyzeMedia(filePath) {
               title: titleRaw,
               label: label,
               channels: s.channels || 2,
+              channelLayout: s.channel_layout || null,
               sampleRate: s.sample_rate ? s.sample_rate + ' Hz' : null,
               sampleRateHz: s.sample_rate ? parseInt(s.sample_rate, 10) : null,
               bitrate: s.bit_rate ? Math.round(parseInt(s.bit_rate, 10) / 1000) + ' kbps' : null,
-              bitrateKbps: s.bit_rate ? Math.round(parseInt(s.bit_rate, 10) / 1000) : null
+              bitrateKbps: s.bit_rate ? Math.round(parseInt(s.bit_rate, 10) / 1000) : null,
+              isDefault: Boolean(s.disposition && s.disposition.default)
             });
           }
         }
@@ -1497,12 +1500,14 @@ function analyzeMedia(filePath) {
               language: langRaw,
               title: titleRaw,
               label: label,
+              isTextBased: isTextSubtitleCodec(s.codec_name),
               isDefault: Boolean(s.disposition && s.disposition.default),
               isForced: Boolean(s.disposition && s.disposition.forced)
             });
           }
         }
 
+        const videoStreamCount = streams.filter(s => s.codec_type === 'video').length;
         resolve({
           success: true,
           filePath,
@@ -1510,6 +1515,9 @@ function analyzeMedia(filePath) {
           duration,
           durationFormatted: formatTime(duration),
           videoCodec: videoCodec || 'None (Audio Only)',
+          videoStreamCount,
+          audioStreamCount: audioStreams.length,
+          subtitleStreamCount: subtitleStreams.length,
           hasVideo: Boolean(videoStream),
           hasAudio: audioStreams.length > 0,
           hasSubtitles: subtitleStreams.length > 0,
@@ -1518,6 +1526,7 @@ function analyzeMedia(filePath) {
             pixFmt: videoStream.pix_fmt || null,
             width: videoStream.width,
             height: videoStream.height,
+            resolution: (videoStream.width && videoStream.height) ? `${videoStream.width}x${videoStream.height}` : '',
             fps: parseFps(videoStream.r_frame_rate || videoStream.avg_frame_rate),
             bitrate: videoStream.bit_rate ? Math.round(parseInt(videoStream.bit_rate, 10) / 1000) + ' kbps' : null,
             bitrateKbps: videoStream.bit_rate ? Math.round(parseInt(videoStream.bit_rate, 10) / 1000) : null
@@ -1915,7 +1924,12 @@ function buildDynamicFfmpegArgs({
 
   const targetFormat = plan.targetFormat;
   const isAudioOnly = plan.isAudioOnly;
-  const { videoPlan, audioPlan, hasVideo, isTrimEnabled, isBurnSubtitles } = plan;
+  const { videoPlan, audioPlan, subtitlePlan, hasVideo, isTrimEnabled, isBurnSubtitles } = plan;
+
+  // Ordered mapped audio tracks (respecting preferred/default track & Browser Safe MP4 cap)
+  const effectiveAudioMap = (Array.isArray(audioPlan.mappedTrackIndices) && audioPlan.mappedTrackIndices.length > 0)
+    ? audioPlan.mappedTrackIndices
+    : resolvedAudioTracks;
 
   // 1. Trim: placed BEFORE -i for fast input seeking
   const trim = operations.trim;
@@ -1933,6 +1947,7 @@ function buildDynamicFfmpegArgs({
   }
 
   // 3. Stream Mapping
+  let mappedAudioCount = 0;
   if (isAudioOnly) {
     args.push('-vn');
 
@@ -1944,12 +1959,14 @@ function buildDynamicFfmpegArgs({
     }
 
     const singleTrackOnly = targetFormat === 'mp3' || targetFormat === 'wav' || targetFormat === 'flac' || targetFormat === 'opus' || targetFormat === 'ogg';
-    if (resolvedAudioTracks.length > 0) {
+    if (effectiveAudioMap.length > 0) {
       if (singleTrackOnly) {
-        args.push('-map', resolvedAudioTracks[0]);
+        args.push('-map', effectiveAudioMap[0]);
+        mappedAudioCount = 1;
       } else {
-        for (const track of resolvedAudioTracks) {
+        for (const track of effectiveAudioMap) {
           args.push('-map', track);
+          mappedAudioCount++;
         }
       }
     } else {
@@ -1962,18 +1979,26 @@ function buildDynamicFfmpegArgs({
 
     if (muteAudio || audioPlan.action === 'mute' || audioPlan.action === 'no_source') {
       args.push('-an');
-    } else if (resolvedAudioTracks.length > 0) {
-      for (const track of resolvedAudioTracks) {
+    } else if (effectiveAudioMap.length > 0) {
+      for (const track of effectiveAudioMap) {
         args.push('-map', track);
+        mappedAudioCount++;
       }
     } else {
       args.push('-map', '0:a?');
     }
 
-    // Soft subtitles mapping (only for containers that support subtitle tracks cleanly)
-    const supportsSoftSubs = !['webm', 'avi', 'gif'].includes(targetFormat);
-    if (!isBurnSubtitles && supportsSoftSubs && subtitleConfig && Array.isArray(subtitleConfig.tracks) && subtitleConfig.tracks.length > 0) {
-      for (const strk of subtitleConfig.tracks) {
+    // Mark first mapped track as default audio when >1 track is muxed cleanly
+    if (mappedAudioCount > 1) {
+      args.push('-disposition:a:0', 'default');
+      for (let i = 1; i < mappedAudioCount; i++) {
+        args.push(`-disposition:a:${i}`, '0');
+      }
+    }
+
+    // Soft subtitles mapping filtered via subtitlePlan compatibility guard
+    if (!isBurnSubtitles && subtitlePlan && Array.isArray(subtitlePlan.mappedTracks) && subtitlePlan.mappedTracks.length > 0) {
+      for (const strk of subtitlePlan.mappedTracks) {
         args.push('-map', strk.startsWith('0:') ? strk : `0:s:m:language:${strk}`);
       }
     }
@@ -1998,15 +2023,14 @@ function buildDynamicFfmpegArgs({
     args.push('-vf', videoFilters.join(','));
   }
 
-  // Audio Filters (e.g., volume gain)
-  if (audioPlan.action === 'transcode' && audioPlan.volumeGain != null) {
-    args.push('-af', `volume=${audioPlan.volumeGain}`);
+  // Audio Filters (e.g., volume gain with clipping protection)
+  if (audioPlan.action === 'transcode' && (audioPlan.audioFilter || audioPlan.volumeGain != null)) {
+    args.push('-af', audioPlan.audioFilter || `volume=${audioPlan.volumeGain}`);
   }
 
   // 5. Subtitle Codec
-  if (!isAudioOnly && !isBurnSubtitles && !['webm', 'avi', 'gif'].includes(targetFormat) &&
-      subtitleConfig && Array.isArray(subtitleConfig.tracks) && subtitleConfig.tracks.length > 0) {
-    args.push('-c:s', (targetFormat === 'mp4' || targetFormat === 'mov' || targetFormat === 'm4v') ? 'mov_text' : 'copy');
+  if (!isAudioOnly && !isBurnSubtitles && subtitlePlan && subtitlePlan.codec && subtitlePlan.mappedTracks.length > 0) {
+    args.push('-c:s', subtitlePlan.codec);
   }
 
   // 6. Video Codec & Encoding Parameters
@@ -2767,11 +2791,18 @@ function _executeJobInternal(job) {
               analyzeMediaFn: async () => meta,
               expectVideo: job.expectVideo !== undefined ? job.expectVideo : (meta ? Boolean(meta.video || meta.hasVideo) : false),
               expectAudio: job.expectAudio !== undefined ? job.expectAudio : false,
+              expectedVideoCodec: job.expectedVideoCodec || null,
+              expectedAudioCodec: job.expectedAudioCodec || null,
+              expectedChannels: job.expectedChannels || null,
+              expectedSampleRate: job.expectedSampleRate || null,
+              expectedAudioTracksCount: job.expectedAudioTracksCount || null,
+              expectedSubtitleTracksCount: job.expectedSubtitleTracksCount || null,
               targetFormat: outExt
             }).catch(() => null);
 
             const combinedWarnings = Array.from(new Set([
               ...(Array.isArray(job.planWarnings) ? job.planWarnings : []),
+              ...(verification && Array.isArray(verification.errors) ? verification.errors : []),
               ...(verification && Array.isArray(verification.warnings) ? verification.warnings : [])
             ]));
 
@@ -5111,6 +5142,12 @@ app.post(['/api/process-direct', '/api/process-multi'], async (req, res) => {
       meta,
       expectVideo,
       expectAudio,
+      expectedVideoCodec: conversionPlan?.videoPlan?.codec || null,
+      expectedAudioCodec: conversionPlan?.audioPlan?.codec || null,
+      expectedChannels: conversionPlan?.audioPlan?.channels || null,
+      expectedSampleRate: conversionPlan?.audioPlan?.sampleRate || null,
+      expectedAudioTracksCount: conversionPlan?.audioPlan?.mappedTrackIndices?.length || null,
+      expectedSubtitleTracksCount: conversionPlan?.subtitlePlan?.mappedTracks?.length || null,
       planWarnings,
       warnings: planWarnings,
       status: 'queued',
@@ -5659,20 +5696,31 @@ app.get('/api/jobs', (req, res) => {
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
   try {
     const dbJobs = databaseManager.getJobs({ sessionId, limit });
-    const formatted = dbJobs.map(j => ({
-      id: j.id,
-      name: j.name,
-      operation: j.operation,
-      status: j.status,
-      isDirectPath: true,
-      createdAt: j.createdAt,
-      startedAt: j.startedAt,
-      completedAt: j.completedAt,
-      durationMs: j.durationMs,
-      commandString: j.commandString,
-      outputFile: j.outputFile,
-      error: j.error
-    }));
+    const formatted = dbJobs.map(j => {
+      const live = jobs.get(j.id);
+      const outFile = (live && live.outputFile) ? live.outputFile : j.outputFile;
+      const pct = live ? (typeof live.progress === 'number' ? live.progress : (live.progress?.percent || 0)) : (j.status === 'completed' ? 100 : 0);
+      return {
+        id: j.id,
+        name: j.name,
+        operation: j.operation,
+        status: live ? live.status : j.status,
+        progress: pct,
+        currentTime: live?.currentTime || '',
+        totalDuration: live?.totalDuration || '',
+        speed: live?.speed || '',
+        isDirectPath: true,
+        createdAt: j.createdAt,
+        startedAt: j.startedAt,
+        completedAt: live?.completedAt || j.completedAt,
+        durationMs: live?.durationMs || j.durationMs,
+        commandString: j.commandString,
+        outputFile: outFile,
+        warnings: live?.warnings || outFile?.warnings || [],
+        verification: live?.verification || outFile?.verification || null,
+        error: live?.error || j.error
+      };
+    });
     res.json({ jobs: formatted });
   } catch (err) {
     // Fallback to in-memory jobs if DB lookup fails

@@ -257,13 +257,14 @@ class DynamicFormController(
 
                     val updater: (Any?) -> Unit = { v ->
                         val target = v?.toString() ?: ""
+                        values[fKey] = target
                         val idx = field.options.indexOfFirst { it.value == target }
                         if (idx >= 0) {
                             suppressing = true
                             spinner.setSelection(idx, false)
                             suppressing = false
-                            evaluateConditions()
                         }
+                        evaluateConditions()
                     }
                     updaters[fKey] = updater
                     externalBindings?.put(fKey, updater)
@@ -294,6 +295,7 @@ class DynamicFormController(
                             is Boolean -> v
                             else -> v.toString().equals("true", true)
                         }
+                        values[fKey] = b
                         suppressing = true
                         sw.isChecked = b
                         suppressing = false
@@ -355,6 +357,7 @@ class DynamicFormController(
                     val updater: (Any?) -> Unit = { v ->
                         val f = ((v as? Number)?.toFloat() ?: v?.toString()?.toFloatOrNull() ?: field.min)
                             .coerceIn(field.min, field.max)
+                        values[fKey] = f
                         suppressing = true
                         slider.value = f
                         badge.text = f.roundToInt().toString()
@@ -441,8 +444,10 @@ class DynamicFormController(
                         }
                     })
                     val updater: (Any?) -> Unit = { v ->
+                        val str = v?.toString() ?: ""
+                        values[fKey] = str
                         suppressing = true
-                        edit.setText(v?.toString() ?: "")
+                        edit.setText(str)
                         suppressing = false
                     }
                     updaters[fKey] = updater

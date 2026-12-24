@@ -1648,8 +1648,17 @@ async function selectMediaFile(filePath) {
 // Render Audio Track Checkboxes
 function renderAudioTrackCheckboxes(audioStreams) {
   const container = document.getElementById('audioTracksContainer');
+  const prefRow = document.getElementById('audioTrackPreferenceRow');
+  const defSelect = document.getElementById('opDefaultAudioTrack');
   if (!container) return;
   container.innerHTML = '';
+
+  if (defSelect) {
+    defSelect.innerHTML = '<option value="auto" selected>First Selected Track</option>';
+  }
+  if (prefRow) {
+    prefRow.style.display = (audioStreams && audioStreams.length > 1) ? 'grid' : 'none';
+  }
 
   if (!audioStreams || audioStreams.length === 0) {
     container.innerHTML = `
@@ -1665,26 +1674,39 @@ function renderAudioTrackCheckboxes(audioStreams) {
     item.className = 'audio-track-item';
 
     const checkboxId = `audio_track_${idx}`;
-    const trackVal = stream.index || (stream.streamIndex != null ? `0:${stream.streamIndex}` : ''); // Explicit stream specifier, e.g. '0:1'
+    const trackVal = stream.index || (stream.streamIndex != null ? `0:${stream.streamIndex}` : '');
     const codecBadge = stream.codec ? stream.codec.toUpperCase() : 'AUDIO';
-    const channelsText = stream.channels === 1 ? 'Mono' : (stream.channels === 6 ? '5.1' : (stream.channels ? `${stream.channels}ch` : ''));
+    const channelsText = stream.channels === 1 ? 'Mono' : (stream.channels === 2 ? 'Stereo' : (stream.channels === 6 ? '5.1' : (stream.channels ? `${stream.channels}ch` : '')));
+    const sampleRateText = stream.sampleRate || '';
+    const langText = stream.language ? stream.language.toUpperCase() : 'UND';
 
     item.innerHTML = `
       <label class="custom-checkbox audio-track-label" for="${checkboxId}">
         <input type="checkbox" id="${checkboxId}" class="audio-track-checkbox" value="${escapeHtml(trackVal)}" data-index="${escapeHtml(stream.index)}" data-lang="${escapeHtml(stream.language || '')}" checked>
         <span class="checkmark"></span>
         <div class="audio-track-text-group">
-          <span class="audio-track-title">${escapeHtml(stream.label || ('Audio Track ' + (idx + 1)))}</span>
+          <span class="audio-track-title">Track #${idx + 1}: ${escapeHtml(stream.label || ('Audio Track ' + (idx + 1)))}</span>
           <div class="audio-track-badges">
             <span class="meta-pill-sm">${escapeHtml(codecBadge)}</span>
-            <span class="meta-pill-sm">${escapeHtml(stream.index)}</span>
+            <span class="meta-pill-sm">${escapeHtml(trackVal)}</span>
+            <span class="meta-pill-sm">${escapeHtml(langText)}</span>
             ${channelsText ? `<span class="meta-pill-sm">${escapeHtml(channelsText)}</span>` : ''}
+            ${sampleRateText ? `<span class="meta-pill-sm">${escapeHtml(sampleRateText)}</span>` : ''}
+            ${stream.isDefault ? '<span class="meta-pill-sm">Default</span>' : ''}
           </div>
         </div>
       </label>
     `;
 
     container.appendChild(item);
+
+    if (defSelect) {
+      const opt = document.createElement('option');
+      opt.value = trackVal;
+      opt.textContent = `Track #${idx + 1} (${trackVal}) — ${stream.label || langText} (${codecBadge}${channelsText ? ` • ${channelsText}` : ''})`;
+      if (stream.isDefault) opt.selected = true;
+      defSelect.appendChild(opt);
+    }
   });
 
   // Attach change listener to each audio track checkbox
@@ -1818,6 +1840,7 @@ function getMediaUiState() {
   const opResizeHeight = document.getElementById('opResizeHeight');
   const opVideoBitrateMode = document.getElementById('opVideoBitrateMode');
   const opVideoBitrateCustom = document.getElementById('opVideoBitrateCustom');
+  const opVideoPixelFormat = document.getElementById('opVideoPixelFormat');
   const opCrf = document.getElementById('opCrf');
   const opCheckHwAccel = document.getElementById('opCheckHwAccel');
   const opHwBitrate = document.getElementById('opHwBitrate');
@@ -1830,7 +1853,10 @@ function getMediaUiState() {
   const opAudioSampleRate = document.getElementById('opAudioSampleRate');
   const opAudioChannels = document.getElementById('opAudioChannels');
   const opAudioVolume = document.getElementById('opAudioVolume');
+  const opAudioVolumeCustom = document.getElementById('opAudioVolumeCustom');
   const opCheckPreserveAudioMeta = document.getElementById('opCheckPreserveAudioMeta');
+  const opDefaultAudioTrack = document.getElementById('opDefaultAudioTrack');
+  const opCheckKeepMultiAudioMp4 = document.getElementById('opCheckKeepMultiAudioMp4');
 
   const opCheckTrim = document.getElementById('opCheckTrim');
   const opTrimStart = document.getElementById('opTrimStart');
@@ -1878,6 +1904,7 @@ function getMediaUiState() {
   const videoFps = isVideoOp && opVideoFps ? opVideoFps.value : 'original';
   const videoBitrateMode = isVideoOp && opVideoBitrateMode ? opVideoBitrateMode.value : 'auto';
   const videoBitrateCustom = opVideoBitrateCustom ? opVideoBitrateCustom.value.trim() : '';
+  const videoPixelFormat = isVideoOp && opVideoPixelFormat ? opVideoPixelFormat.value : 'auto';
   const width = opResizeWidth && opResizeWidth.value ? parseInt(opResizeWidth.value, 10) : null;
   const height = opResizeHeight && opResizeHeight.value ? parseInt(opResizeHeight.value, 10) : null;
   const crf = opCrf ? parseInt(opCrf.value, 10) : 23;
@@ -1892,8 +1919,18 @@ function getMediaUiState() {
   }
   const audioSampleRate = isAudioOp && opAudioSampleRate ? opAudioSampleRate.value : 'original';
   const audioChannels = isAudioOp && opAudioChannels ? opAudioChannels.value : 'original';
-  const audioVolume = isAudioOp && opAudioVolume ? opAudioVolume.value : '1.0';
+  let audioVolume = '1.0';
+  if (isAudioOp && opAudioVolume) {
+    if (opAudioVolume.value === 'custom') {
+      const pctVal = opAudioVolumeCustom ? parseFloat(opAudioVolumeCustom.value) : 100;
+      audioVolume = (Number.isFinite(pctVal) && pctVal >= 10 && pctVal <= 400) ? String(pctVal / 100) : '1.0';
+    } else {
+      audioVolume = opAudioVolume.value;
+    }
+  }
   const preserveAudioMeta = opCheckPreserveAudioMeta ? Boolean(opCheckPreserveAudioMeta.checked) : true;
+  const defaultAudioTrack = opDefaultAudioTrack && opDefaultAudioTrack.value !== 'auto' ? opDefaultAudioTrack.value : null;
+  const keepMultipleAudioMp4 = opCheckKeepMultiAudioMp4 ? Boolean(opCheckKeepMultiAudioMp4.checked) : false;
 
   const tracksMute = totalAudioTracks > 0 && checkedAudioTracks.length === 0;
   const muteAudio = tracksMute || audioCodec === 'mute';
@@ -1905,8 +1942,9 @@ function getMediaUiState() {
     totalAudioTracks, checkedAudioTracks, checkedAudioLabels,
     totalSubTracks, checkedSubTracks, isBurnSub, subBurnIdx,
     videoCodec, videoQualityPreset, videoResolution, videoFps,
-    videoBitrateMode, videoBitrateCustom, width, height, crf,
+    videoBitrateMode, videoBitrateCustom, videoPixelFormat, width, height, crf,
     audioCodec, audioQualityPreset, audioBitrate, audioSampleRate, audioChannels, audioVolume, preserveAudioMeta,
+    defaultAudioTrack, keepMultipleAudioMp4,
     muteAudio,
     trimStart: (opTrimStart && opTrimStart.value.trim()) || '00:00:00',
     trimEnd: (opTrimEnd && opTrimEnd.value.trim()) || null
@@ -1927,12 +1965,17 @@ function updateOperationsSummary() {
   const hwBitrateContainer = document.getElementById('hwBitrateContainer');
   const videoBitrateCustomContainer = document.getElementById('videoBitrateCustomContainer');
   const audioBitrateCustomContainer = document.getElementById('audioBitrateCustomContainer');
+  const audioVolumeCustomContainer = document.getElementById('audioVolumeCustomContainer');
 
   if (hwBitrateContainer) hwBitrateContainer.style.display = s.isHwAccel ? 'block' : 'none';
   if (videoBitrateCustomContainer) videoBitrateCustomContainer.style.display = s.videoBitrateMode === 'custom' ? 'block' : 'none';
   const rawAudioBitrateSelect = document.getElementById('opAudioBitrate');
   if (audioBitrateCustomContainer && rawAudioBitrateSelect) {
     audioBitrateCustomContainer.style.display = rawAudioBitrateSelect.value === 'custom' ? 'block' : 'none';
+  }
+  const rawAudioVolumeSelect = document.getElementById('opAudioVolume');
+  if (audioVolumeCustomContainer && rawAudioVolumeSelect) {
+    audioVolumeCustomContainer.style.display = rawAudioVolumeSelect.value === 'custom' ? 'block' : 'none';
   }
 
   const hideEncodingOptions = s.isFormat && s.isLossless && !s.isVideoOp && !s.isTrim && !s.isAudioOnly && !s.isHwAccel;
@@ -1968,6 +2011,15 @@ function updateOperationsSummary() {
   if (targetFmt === 'mp4' && s.isBrowserCompat && s.videoCodec === 'auto' && srcVideoCodec && !['h264', 'avc', 'avc1'].includes(srcVideoCodec) && s.isLossless) {
     notices.push(`Source video (${srcVideoCodec.toUpperCase()}) will be converted to H.264 (yuv420p) for browser playback.`);
   }
+  const maxSrcCh = (selectedMedia?.audioStreams || []).reduce((m, st) => Math.max(m, parseInt(st.channels || 0, 10)), 0);
+  if (targetFmt === 'mp4' && s.isBrowserCompat && !s.isAudioOnly && maxSrcCh > 2 && s.audioChannels === 'original') {
+    notices.push(`Detected ${maxSrcCh}-channel audio (e.g. 5.1) — automatically downmixing to Stereo AAC-LC 48kHz for browser playback.`);
+  }
+  if (targetFmt === 'mp4' && s.isBrowserCompat && !s.isAudioOnly && s.checkedAudioTracks.length > 1) {
+    notices.push(s.keepMultipleAudioMp4
+      ? `Keeping ${s.checkedAudioTracks.length} audio tracks in MP4; some browsers only play the default track.`
+      : `Browser Safe MP4 keeps primary/default track (${s.defaultAudioTrack || s.checkedAudioTracks[0]}) out of ${s.checkedAudioTracks.length} selected tracks.`);
+  }
 
   const presetBitrates = { low: '96k', medium: '128k', high: '192k', very_high: '256k', lossless: '320k' };
   const resolvedAudioRate = s.audioBitrate && s.audioBitrate !== 'auto' ? s.audioBitrate : (presetBitrates[s.audioQualityPreset] || '192k');
@@ -1997,13 +2049,17 @@ function updateOperationsSummary() {
   if (summaryGrid) {
     summaryGrid.style.display = selectedMedia ? 'grid' : 'none';
     const setVal = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-    setVal('sumInputFile', selectedMedia?.name || '-');
-    setVal('sumInputVideo', selectedMedia?.video ? `${selectedMedia.video.codec.toUpperCase()} (${selectedMedia.video.width}x${selectedMedia.video.height}, ${selectedMedia.video.fps || '?'}fps)` : 'No Video');
     const aud0 = (selectedMedia?.audioStreams || [])[0];
+    setVal('sumInputFile', selectedMedia?.name || '-');
+    setVal('sumInputMeta', `${selectedMedia?.sizeFormatted || '-'} • ${selectedMedia?.durationFormatted || '00:00:00'}`);
+    setVal('sumInputVideo', selectedMedia?.video ? `${selectedMedia.video.codec.toUpperCase()} (${selectedMedia.video.width}x${selectedMedia.video.height}, ${selectedMedia.video.fps || '?'}fps)` : 'No Video');
     setVal('sumInputAudio', aud0 ? `${aud0.codec.toUpperCase()} (${aud0.channels}ch${aud0.sampleRate ? `, ${aud0.sampleRate}` : ''})` : 'None (No Audio Stream)');
+    setVal('sumInputTracks', `${s.totalAudioTracks} Audio • ${s.totalSubTracks} Subtitle`);
+    setVal('sumOutputFormat', targetFmt.toUpperCase() + (targetFmt === 'mp4' ? ' (+faststart)' : ''));
     setVal('sumOutputVideo', videoLabel);
     setVal('sumOutputAudio', audioLabel);
-    setVal('sumOutputFormat', targetFmt.toUpperCase() + (targetFmt === 'mp4' ? ' (+faststart)' : ''));
+    const volPct = Math.round((parseFloat(s.audioVolume) || 1.0) * 100);
+    setVal('sumOutputTracksVol', `${s.checkedAudioTracks.length} Audio / ${s.checkedSubTracks.length} Sub • Vol: ${volPct}%`);
   }
 
   if (compatBox) {
@@ -2064,7 +2120,8 @@ function gatherOperationsPayload() {
       format: s.selectedFormat,
       browserCompatible: s.isBrowserCompat,
       faststart: s.selectedFormat === 'mp4' || s.selectedFormat === 'mov' || s.selectedFormat === 'm4a',
-      preserveMetadata: s.preserveAudioMeta
+      preserveMetadata: s.preserveAudioMeta,
+      singleDefaultAudioOnly: s.selectedFormat === 'mp4' && s.isBrowserCompat && !s.keepMultipleAudioMp4
     }
   };
 
@@ -2092,13 +2149,14 @@ function gatherOperationsPayload() {
       width: s.width,
       height: s.height,
       fps: s.videoFps,
+      pixelFormat: s.videoPixelFormat || 'auto',
       crf: s.videoQualityPreset === 'custom' ? s.crf : undefined,
       bitrate: s.videoBitrateMode === 'custom' && s.videoBitrateCustom ? s.videoBitrateCustom : 'auto',
       hwAccel: s.isHwAccel
     };
   }
 
-  if (s.isAudioOp) {
+  if (s.isAudioOp || s.defaultAudioTrack) {
     operations.audio = {
       enabled: true,
       codec: s.audioCodec,
@@ -2107,7 +2165,9 @@ function gatherOperationsPayload() {
       sampleRate: s.audioSampleRate,
       channels: s.audioChannels,
       volume: s.audioVolume,
-      preserveMetadata: s.preserveAudioMeta
+      preserveMetadata: s.preserveAudioMeta,
+      defaultTrack: s.defaultAudioTrack || undefined,
+      singleDefaultTrackOnly: s.selectedFormat === 'mp4' && s.isBrowserCompat && !s.keepMultipleAudioMp4
     };
   }
 
@@ -2362,13 +2422,23 @@ function setupMultiOpListeners() {
       const opCheckBrowserCompat = document.getElementById('opCheckBrowserCompat');
       const opCheckLossless = document.getElementById('opCheckLossless');
       const opVideoCodec = document.getElementById('opVideoCodec');
+      const opVideoPixelFormat = document.getElementById('opVideoPixelFormat');
       const opAudioCodec = document.getElementById('opAudioCodec');
+      const opAudioChannels = document.getElementById('opAudioChannels');
+      const opAudioSampleRate = document.getElementById('opAudioSampleRate');
+      const opAudioBitrate = document.getElementById('opAudioBitrate');
       const opCheckAudio = document.getElementById('opCheckAudio');
       const opAudioControls = document.getElementById('opAudioControls');
+      const opCheckKeepMultiAudioMp4 = document.getElementById('opCheckKeepMultiAudioMp4');
       if (opCheckBrowserCompat) opCheckBrowserCompat.checked = true;
       if (opCheckLossless) opCheckLossless.checked = false;
       if (opVideoCodec) opVideoCodec.value = 'h264';
+      if (opVideoPixelFormat) opVideoPixelFormat.value = 'yuv420p';
       if (opAudioCodec) opAudioCodec.value = 'aac';
+      if (opAudioChannels) opAudioChannels.value = 'stereo';
+      if (opAudioSampleRate) opAudioSampleRate.value = '48000';
+      if (opAudioBitrate) opAudioBitrate.value = '192k';
+      if (opCheckKeepMultiAudioMp4) opCheckKeepMultiAudioMp4.checked = false;
       if (opCheckAudio) { opCheckAudio.checked = true; if (opAudioControls) opAudioControls.style.display = 'block'; }
       applyQuickMediaPreset({ formatOn: true, formatVal: 'mp4', resizeOn: false, audioOnly: false });
     });
@@ -2378,7 +2448,7 @@ function setupMultiOpListeners() {
   const opCheckBrowserCompat = document.getElementById('opCheckBrowserCompat');
   if (opCheckBrowserCompat) opCheckBrowserCompat.addEventListener('change', updateOperationsSummary);
 
-  ['opVideoCodec', 'opVideoQualityPreset', 'opVideoFps', 'opVideoBitrateMode'].forEach(id => {
+  ['opVideoCodec', 'opVideoQualityPreset', 'opVideoFps', 'opVideoBitrateMode', 'opVideoPixelFormat'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('change', updateOperationsSummary);
   });
@@ -2412,12 +2482,14 @@ function setupMultiOpListeners() {
       updateOperationsSummary();
     });
   }
-  ['opAudioCodec', 'opAudioQualityPreset', 'opAudioBitrate', 'opAudioSampleRate', 'opAudioChannels', 'opAudioVolume', 'opCheckPreserveAudioMeta'].forEach(id => {
+  ['opAudioCodec', 'opAudioQualityPreset', 'opAudioBitrate', 'opAudioSampleRate', 'opAudioChannels', 'opAudioVolume', 'opCheckPreserveAudioMeta', 'opDefaultAudioTrack', 'opCheckKeepMultiAudioMp4'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('change', updateOperationsSummary);
   });
   const opAudioBitrateCustom = document.getElementById('opAudioBitrateCustom');
   if (opAudioBitrateCustom) opAudioBitrateCustom.addEventListener('input', updateOperationsSummary);
+  const opAudioVolumeCustom = document.getElementById('opAudioVolumeCustom');
+  if (opAudioVolumeCustom) opAudioVolumeCustom.addEventListener('input', updateOperationsSummary);
 
   const btnQuickWhatsapp = document.getElementById('btnQuickPresetWhatsapp');
   if (btnQuickWhatsapp) {

@@ -295,6 +295,21 @@
                 <span>No media file selected. Pick a file first to detect audio tracks.</span>
               </div>
             </div>
+            <div id="audioTrackPreferenceRow" class="grid-2 spaced-top" style="display:none;">
+              <div class="field">
+                <label for="opDefaultAudioTrack" class="field-label">Default / Primary Audio Track</label>
+                <select id="opDefaultAudioTrack" class="input">
+                  <option value="auto" selected>First Selected Track</option>
+                </select>
+              </div>
+              <div class="field" style="display:flex; align-items:flex-end;">
+                <label class="checkbox checkbox-inline">
+                  <input type="checkbox" id="opCheckKeepMultiAudioMp4">
+                  <span class="box"></span>
+                  <span>Keep multiple audio tracks in MP4 (Browser Safe uses primary track)</span>
+                </label>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -504,10 +519,19 @@
                       <option value="custom">Custom Target Bitrate</option>
                     </select>
                   </div>
-                  <div class="field" id="videoBitrateCustomContainer" style="display:none;">
-                    <label for="opVideoBitrateCustom" class="field-label">Custom bitrate (e.g. 2500k, 5M)</label>
-                    <input type="text" id="opVideoBitrateCustom" class="input" placeholder="2500k">
+                  <div class="field">
+                    <label for="opVideoPixelFormat" class="field-label">Pixel format</label>
+                    <select id="opVideoPixelFormat" class="input">
+                      <option value="auto" selected>Auto (yuv420p for Browser MP4)</option>
+                      <option value="yuv420p">yuv420p (8-bit Standard Compatible)</option>
+                      <option value="yuv420p10le">yuv420p10le (10-bit High Precision)</option>
+                      <option value="original">Original Source Pixel Format</option>
+                    </select>
                   </div>
+                </div>
+                <div class="field spaced-top" id="videoBitrateCustomContainer" style="display:none;">
+                  <label for="opVideoBitrateCustom" class="field-label">Custom video bitrate (e.g. 2500k, 5M)</label>
+                  <input type="text" id="opVideoBitrateCustom" class="input" placeholder="2500k">
                 </div>
 
                 <div class="field spaced-top" id="crfSliderContainer">
@@ -636,7 +660,12 @@
                       <option value="1.25">125%</option>
                       <option value="1.5">150% (+3.5 dB)</option>
                       <option value="2.0">200% (+6 dB)</option>
+                      <option value="custom">Custom (%)...</option>
                     </select>
+                  </div>
+                  <div class="field" id="audioVolumeCustomContainer" style="display:none;">
+                    <label for="opAudioVolumeCustom" class="field-label">Custom volume (10% - 400%)</label>
+                    <input type="number" id="opAudioVolumeCustom" class="input" min="10" max="400" placeholder="135">
                   </div>
                   <div class="field" style="display:flex; align-items:flex-end;">
                     <label class="checkbox checkbox-inline">
@@ -694,11 +723,14 @@
             <p id="operationsSummaryText">No operations selected. Enable one above to begin.</p>
             <div id="conversionSummaryGrid" class="summary-grid" style="display:none;">
               <div class="summary-item"><span class="summary-key">Input File</span><span class="summary-val" id="sumInputFile">-</span></div>
+              <div class="summary-item"><span class="summary-key">Input Size / Duration</span><span class="summary-val" id="sumInputMeta">-</span></div>
               <div class="summary-item"><span class="summary-key">Detected Video</span><span class="summary-val" id="sumInputVideo">-</span></div>
               <div class="summary-item"><span class="summary-key">Detected Audio</span><span class="summary-val" id="sumInputAudio">-</span></div>
+              <div class="summary-item"><span class="summary-key">Detected Tracks</span><span class="summary-val" id="sumInputTracks">-</span></div>
+              <div class="summary-item"><span class="summary-key">Output Container</span><span class="summary-val" id="sumOutputFormat">-</span></div>
               <div class="summary-item"><span class="summary-key">Output Video</span><span class="summary-val" id="sumOutputVideo">-</span></div>
               <div class="summary-item"><span class="summary-key">Output Audio</span><span class="summary-val" id="sumOutputAudio">-</span></div>
-              <div class="summary-item"><span class="summary-key">Container</span><span class="summary-val" id="sumOutputFormat">-</span></div>
+              <div class="summary-item"><span class="summary-key">Mapped Tracks / Vol</span><span class="summary-val" id="sumOutputTracksVol">-</span></div>
             </div>
             <div id="sumCompatNotices" class="summary-warnings" style="display:none;"></div>
           </div>

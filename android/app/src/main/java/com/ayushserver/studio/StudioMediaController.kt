@@ -4,9 +4,12 @@ import android.content.Context
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -31,9 +34,15 @@ class StudioMediaController(
     private val onRequestPickMedia: () -> Unit
 ) {
     private var schema: UiMediaStudioSchema? = null
-    private val selectedAudioTracks = linkedSetOf<Int>()
 
-    private val formController = DynamicFormController(context)
+    private val selectedAudioTracks = linkedSetOf<String>()
+    private val selectedSubtitleTracks = linkedSetOf<String>()
+    private var audioTrackSwitches = mutableListOf<MaterialSwitch>()
+    private var subtitleTrackSwitches = mutableListOf<MaterialSwitch>()
+    private var defaultAudioTrackIndex: String? = null
+    private var subtitleMode: String = "keep" // "keep" | "burn"
+    private var subtitleBurnIndex: Int = 0
+
     private val opSwitches = linkedMapOf<String, MaterialSwitch>()
     private val opBodies = linkedMapOf<String, LinearLayout>()
     private val allFieldBindings = linkedMapOf<String, (Any?) -> Unit>()
@@ -42,7 +51,21 @@ class StudioMediaController(
     private var txtSelectedFile: TextView? = null
     private var txtOutputPathHint: TextView? = null
     private var txtProbeSummary: TextView? = null
+    private var txtProbeStatusBadge: TextView? = null
+
+    private var tracksCard: MaterialCardView? = null
     private var audioTracksRow: LinearLayout? = null
+    private var defaultAudioSpinner: Spinner? = null
+    private var defaultAudioRow: LinearLayout? = null
+    private var subtitleCard: MaterialCardView? = null
+    private var subtitleTracksRow: LinearLayout? = null
+    private var subtitleModeSwitch: MaterialSwitch? = null
+    private var subtitleBurnSpinner: Spinner? = null
+    private var subtitleBurnRow: LinearLayout? = null
+
+    private var txtConversionSummary: TextView? = null
+    private var txtCompatWarnings: TextView? = null
+
     private var customCmdEdit: TextInputEditText? = null
     private var progressCard: MaterialCardView? = null
     private var txtProgressTitle: TextView? = null
@@ -56,6 +79,7 @@ class StudioMediaController(
     private var lastRenderedResult: StudioResultSnapshot? = null
     private var lastRenderedProbe: JSONObject? = null
     private var collectorStarted: Boolean = false
+    private var suppressingTrackEvents: Boolean = false
 
     private val mediaExts = setOf(
         ".mp4", ".mkv", ".avi", ".mov", ".webm",
@@ -85,27 +109,41 @@ class StudioMediaController(
 
     fun onPickedUris(uris: List<Uri>) {
         val uri = uris.firstOrNull() ?: return
-        txtSelectedFile?.text = "Preparing selected file..."
+        txtSelectedFile?.text = "Staging selected file safely..."
+        txtProbeSummary?.text = "Reading file stream metadata..."
         StudioSessionState.appScope.launch {
             try {
                 val staged = LocalStudioApiClient.stageUriToLocalFile(context, uri)
                 setSelectedFile(staged)
             } catch (e: Exception) {
                 Toast.makeText(context, "File error: ${e.message}", Toast.LENGTH_LONG).show()
+                StudioSessionState.updateMedia {
+                    it.copy(errorMessage = "Could not open selected file: ${e.message}")
+                }
                 applySnapshot(StudioSessionState.media.value, forceResult = false)
             }
         }
     }
 
+    private fun extractProbeMeta(res: JSONObject?): JSONObject {
+        if (res == null) return JSONObject()
+        return res.optJSONObject("file")?.optJSONObject("metadata")
+            ?: res.optJSONObject("metadata")
+            ?: res.optJSONObject("meta")
+            ?: res
+    }
+
     private fun setSelectedFile(file: StagedLocalFile) {
         selectedAudioTracks.clear()
+        selectedSubtitleTracks.clear()
+        defaultAudioTrackIndex = null
         lastRenderedProbe = null
         lastRenderedResult = null
         StudioSessionState.updateMedia {
             it.copy(
                 selectedFile = file,
                 probedMeta = null,
-                probeSummary = "Analyzing media streams with ffprobe...",
+                probeSummary = "Inspecting container & streams with FFprobe...",
                 errorMessage = null,
                 lastResult = null
             )
@@ -121,21 +159,51 @@ class StudioMediaController(
                     "/api/probe-file",
                     JSONObject().put("filePath", file.path)
                 )
-                val meta = res.optJSONObject("meta") ?: res
+                val meta = extractProbeMeta(res)
+                if (!meta.has("audioStreams") && !meta.has("video") && !meta.has("duration")) {
+                    throw IllegalStateException("FFprobe returned incomplete metadata.")
+                }
+
                 val duration = meta.optString("durationFormatted", meta.optString("duration", "?"))
-                val resText = meta.optString("resolution", "")
-                val vCodec = meta.optString("videoCodec", "")
-                val aTracks = meta.optJSONArray("audioStreams") ?: res.optJSONArray("audioTracks") ?: JSONArray()
-                val subs = meta.optJSONArray("subtitleStreams") ?: JSONArray()
+                val fmtName = meta.optString("format", "").substringBefore(",")
+                val vObj = meta.optJSONObject("video")
+                val resText = if (vObj != null && vObj.optInt("width", 0) > 0) {
+                    "${vObj.optInt("width")}x${vObj.optInt("height")}${
+                        vObj.optString("fps", "").let { if (it.isNotBlank() && it != "0") " @ ${it}fps" else "" }
+                    }"
+                } else {
+                    ""
+                }
+                val vCodec = if (vObj != null) {
+                    vObj.optString("codec", meta.optString("videoCodec", "")).uppercase()
+                } else {
+                    meta.optString("videoCodec", "None")
+                }
+                val aTracks = meta.optJSONArray("audioStreams") ?: JSONArray()
+                val sTracks = meta.optJSONArray("subtitleStreams") ?: JSONArray()
+
                 val summary = buildString {
+                    if (fmtName.isNotBlank()) append("${fmtName.uppercase()} • ")
                     append("Duration: $duration")
                     if (resText.isNotBlank()) append(" • $resText")
-                    if (vCodec.isNotBlank()) append(" • $vCodec")
-                    append(" • Audio tracks: ${aTracks.length()} • Subtitles: ${subs.length()}")
+                    if (vCodec.isNotBlank()) append(" • Video: $vCodec")
+                    append(" • Audio tracks: ${aTracks.length()} • Subtitles: ${sTracks.length()}")
                 }
-                StudioSessionState.updateMedia { it.copy(probedMeta = res, probeSummary = summary) }
+                StudioSessionState.updateMedia {
+                    it.copy(
+                        probedMeta = meta,
+                        probeSummary = summary,
+                        errorMessage = null
+                    )
+                }
             } catch (e: Exception) {
-                StudioSessionState.updateMedia { it.copy(probeSummary = "Probe info unavailable: ${e.message}") }
+                StudioSessionState.updateMedia {
+                    it.copy(
+                        probedMeta = null,
+                        probeSummary = "FFprobe inspection failed: ${e.message}",
+                        errorMessage = "Media detection error: ${e.message}"
+                    )
+                }
             }
         }
     }
@@ -145,22 +213,36 @@ class StudioMediaController(
         if (file == null) {
             txtSelectedFile?.text = "No media file selected"
             txtOutputPathHint?.visibility = View.GONE
+            txtProbeStatusBadge?.visibility = View.GONE
         } else {
             txtSelectedFile?.text = "${file.displayName} (${LocalStudioApiClient.formatBytes(file.sizeBytes)})\n${file.path}"
             val predictedDir = LocalStudioApiClient.predictOutputFolder(context, listOf(file), "media")
             txtOutputPathHint?.text = "Output folder: $predictedDir"
             txtOutputPathHint?.visibility = View.VISIBLE
+            txtProbeStatusBadge?.visibility = View.VISIBLE
+            txtProbeStatusBadge?.text = if (snap.probedMeta == null && !snap.probeSummary.contains("failed", true)) {
+                "Inspecting..."
+            } else if (snap.probedMeta != null) {
+                "FFprobe Ready"
+            } else {
+                "Probe Failed"
+            }
         }
 
         txtProbeSummary?.text = snap.probeSummary
 
         if (snap.probedMeta != null && snap.probedMeta !== lastRenderedProbe) {
             lastRenderedProbe = snap.probedMeta
-            renderAudioTrackSwitches(snap.probedMeta)
+            renderTrackSelectors(snap.probedMeta)
         } else if (snap.probedMeta == null) {
             lastRenderedProbe = null
             audioTracksRow?.removeAllViews()
+            subtitleTracksRow?.removeAllViews()
+            tracksCard?.visibility = View.GONE
+            subtitleCard?.visibility = View.GONE
         }
+
+        updateConversionSummary()
 
         btnRunMedia?.isEnabled = !snap.isRunning
         if (snap.isRunning) {
@@ -200,29 +282,165 @@ class StudioMediaController(
         }
     }
 
-    private fun renderAudioTrackSwitches(probe: JSONObject) {
-        val meta = probe.optJSONObject("meta") ?: probe
-        val aTracks = meta.optJSONArray("audioStreams") ?: probe.optJSONArray("audioTracks") ?: JSONArray()
-        val row = audioTracksRow ?: return
-        row.removeAllViews()
+    private fun formatChannelLabel(ch: Int, layout: String): String = when {
+        layout.isNotBlank() && ch > 2 -> "$ch ch ($layout)"
+        ch == 1 -> "Mono"
+        ch == 2 -> "Stereo"
+        ch == 6 -> "5.1"
+        ch > 0 -> "${ch}ch"
+        else -> ""
+    }
+
+    private fun renderTrackSelectors(rawProbe: JSONObject) {
+        val meta = extractProbeMeta(rawProbe)
+        val aTracks = meta.optJSONArray("audioStreams") ?: JSONArray()
+        val sTracks = meta.optJSONArray("subtitleStreams") ?: JSONArray()
+
+        // --- Audio Tracks ---
+        val aRow = audioTracksRow
+        aRow?.removeAllViews()
+        audioTrackSwitches.clear()
         selectedAudioTracks.clear()
+        defaultAudioTrackIndex = null
 
-        for (i in 0 until aTracks.length()) {
-            val t = aTracks.optJSONObject(i) ?: continue
-            val idx = t.optInt("index", i)
-            val lang = t.optString("language", "und")
-            val codec = t.optString("codec", "audio")
-            selectedAudioTracks.add(idx)
-
-            val sw = MaterialSwitch(context).apply {
-                text = "Track #$idx ($lang • $codec)"
+        tracksCard?.visibility = View.VISIBLE
+        if (aTracks.length() == 0) {
+            defaultAudioRow?.visibility = View.GONE
+            aRow?.addView(TextView(context).apply {
+                text = "No audio tracks detected in this file."
                 textSize = 12f
-                isChecked = true
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) selectedAudioTracks.add(idx) else selectedAudioTracks.remove(idx)
+                setTextColor(ContextCompat.getColor(context, R.color.status_red))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+        } else {
+            val defaultChoices = mutableListOf<Pair<String?, String>>()
+            defaultChoices.add(null to "First Selected Track")
+
+            for (i in 0 until aTracks.length()) {
+                val t = aTracks.optJSONObject(i) ?: continue
+                val streamIdx = t.optInt("streamIndex", -1)
+                val spec = t.optString("index", "").ifBlank {
+                    if (streamIdx >= 0) "0:$streamIdx" else "0:a:$i"
+                }
+                val lang = t.optString("language", "").ifBlank { "und" }
+                val codec = t.optString("codec", "audio").uppercase()
+                val channels = t.optInt("channels", 0)
+                val layout = t.optString("channelLayout", "")
+                val chLabel = formatChannelLabel(channels, layout)
+                val sRate = t.optString("sampleRate", "")
+                val isDef = t.optBoolean("isDefault", i == 0)
+
+                selectedAudioTracks.add(spec)
+                if (isDef && defaultAudioTrackIndex == null) {
+                    defaultAudioTrackIndex = spec
+                }
+
+                val descParts = listOfNotNull(
+                    codec,
+                    lang.uppercase(),
+                    chLabel.takeIf { it.isNotBlank() },
+                    sRate.takeIf { it.isNotBlank() },
+                    if (isDef) "Default" else null
+                )
+                val labelText = "Track #${i + 1} ($spec) • ${descParts.joinToString(" · ")}"
+                defaultChoices.add(spec to "Track #${i + 1} ($spec) — ${lang.uppercase()} $codec")
+
+                val sw = MaterialSwitch(context).apply {
+                    text = labelText
+                    tag = spec
+                    textSize = 12f
+                    isChecked = true
+                    setOnCheckedChangeListener { _, checked ->
+                        if (suppressingTrackEvents) return@setOnCheckedChangeListener
+                        if (checked) selectedAudioTracks.add(spec) else selectedAudioTracks.remove(spec)
+                        updateConversionSummary()
+                    }
+                }
+                audioTrackSwitches.add(sw)
+                aRow?.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+
+            if (aTracks.length() > 1) {
+                defaultAudioRow?.visibility = View.VISIBLE
+                val spinner = defaultAudioSpinner
+                if (spinner != null) {
+                    val adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, defaultChoices.map { it.second }).apply {
+                        setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                    }
+                    spinner.adapter = adapter
+                    val initPos = defaultChoices.indexOfFirst { it.first == defaultAudioTrackIndex }.takeIf { it >= 0 } ?: 0
+                    spinner.setSelection(initPos, false)
+                    spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                            defaultAudioTrackIndex = defaultChoices.getOrNull(position)?.first
+                            updateConversionSummary()
+                        }
+                        override fun onNothingSelected(parent: AdapterView<*>?) {}
+                    }
+                }
+            } else {
+                defaultAudioRow?.visibility = View.GONE
+            }
+        }
+
+        // --- Subtitle Tracks ---
+        val sRow = subtitleTracksRow
+        sRow?.removeAllViews()
+        subtitleTrackSwitches.clear()
+        selectedSubtitleTracks.clear()
+
+        if (sTracks.length() == 0) {
+            subtitleCard?.visibility = View.GONE
+        } else {
+            subtitleCard?.visibility = View.VISIBLE
+            val burnChoices = mutableListOf<Pair<Int, String>>()
+            for (i in 0 until sTracks.length()) {
+                val t = sTracks.optJSONObject(i) ?: continue
+                val streamIdx = t.optInt("streamIndex", -1)
+                val spec = t.optString("index", "").ifBlank {
+                    if (streamIdx >= 0) "0:$streamIdx" else "0:s:$i"
+                }
+                val subIdx = t.optInt("subIndex", i)
+                val lang = t.optString("language", "").ifBlank { "und" }
+                val codec = t.optString("codec", "sub").uppercase()
+                val isText = t.optBoolean("isTextBased", true)
+                val isDef = t.optBoolean("isDefault", false)
+                selectedSubtitleTracks.add(spec)
+
+                val kindTag = if (isText) "Text" else "Bitmap"
+                val labelText = "Sub #${i + 1} ($spec) • $codec • ${lang.uppercase()} • $kindTag" +
+                    if (isDef) " • Default" else ""
+                burnChoices.add(subIdx to "Sub #${i + 1} ($spec) — $codec (${lang.uppercase()})")
+
+                val sw = MaterialSwitch(context).apply {
+                    text = labelText
+                    tag = spec
+                    textSize = 12f
+                    isChecked = true
+                    setOnCheckedChangeListener { _, checked ->
+                        if (suppressingTrackEvents) return@setOnCheckedChangeListener
+                        if (checked) selectedSubtitleTracks.add(spec) else selectedSubtitleTracks.remove(spec)
+                        updateConversionSummary()
+                    }
+                }
+                subtitleTrackSwitches.add(sw)
+                sRow?.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+
+            val bSpin = subtitleBurnSpinner
+            if (bSpin != null) {
+                val adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, burnChoices.map { it.second }).apply {
+                    setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                bSpin.adapter = adapter
+                bSpin.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        subtitleBurnIndex = burnChoices.getOrNull(position)?.first ?: 0
+                        updateConversionSummary()
+                    }
+                    override fun onNothingSelected(parent: AdapterView<*>?) {}
                 }
             }
-            row.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 
@@ -235,6 +453,8 @@ class StudioMediaController(
         opBodies.clear()
         allFieldBindings.clear()
         opFormControllers.clear()
+        audioTrackSwitches.clear()
+        subtitleTrackSwitches.clear()
         lastRenderedProbe = null
         lastRenderedResult = null
 
@@ -251,18 +471,28 @@ class StudioMediaController(
             setPadding(0, dp(4), 0, dp(12))
         })
 
-        // File Picker Card
+        // File Picker + Probe Card
         val fileCard = makeCard()
         val fileInner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        fileInner.addView(TextView(context).apply {
+        val fileHeaderRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        fileHeaderRow.addView(TextView(context).apply {
             text = s.selectTitle
             textSize = 15f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
+        txtProbeStatusBadge = TextView(context).apply {
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(context, R.color.accent_text))
+            visibility = View.GONE
+        }
+        fileHeaderRow.addView(txtProbeStatusBadge)
+        fileInner.addView(fileHeaderRow)
+
         val btnRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, dp(8))
@@ -305,14 +535,116 @@ class StudioMediaController(
             setPadding(0, dp(4), 0, 0)
         }
         fileInner.addView(txtProbeSummary)
+        fileCard.addView(fileInner)
+        rootContainer.addView(fileCard, cardLp())
+
+        // Audio Tracks Management Card
+        tracksCard = makeCard().apply { visibility = View.GONE }
+        val aCardInner = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val aHdr = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        aHdr.addView(TextView(context).apply {
+            text = "Audio Tracks"
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        aHdr.addView(MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Select All"
+            textSize = 11f
+            setOnClickListener { setAllSwitches(audioTrackSwitches, selectedAudioTracks, true) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)).apply { marginEnd = dp(6) })
+        aHdr.addView(MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Clear"
+            textSize = 11f
+            setOnClickListener { setAllSwitches(audioTrackSwitches, selectedAudioTracks, false) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
+        aCardInner.addView(aHdr)
 
         audioTracksRow = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(6), 0, 0)
         }
-        fileInner.addView(audioTracksRow)
-        fileCard.addView(fileInner)
-        rootContainer.addView(fileCard, cardLp())
+        aCardInner.addView(audioTracksRow)
+
+        defaultAudioRow = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, 0)
+            visibility = View.GONE
+        }
+        defaultAudioRow?.addView(TextView(context).apply {
+            text = "Default / Primary Audio Track"
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+        })
+        defaultAudioSpinner = Spinner(context).apply {
+            background = ContextCompat.getDrawable(context, R.drawable.bg_surface_rounded)
+            setPopupBackgroundResource(R.color.bg_secondary)
+        }
+        defaultAudioRow?.addView(defaultAudioSpinner)
+        aCardInner.addView(defaultAudioRow)
+        tracksCard?.addView(aCardInner)
+        rootContainer.addView(tracksCard, cardLp())
+
+        // Subtitles Card
+        subtitleCard = makeCard().apply { visibility = View.GONE }
+        val sCardInner = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val sHdr = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        sHdr.addView(TextView(context).apply {
+            text = "Subtitle Tracks"
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        sHdr.addView(MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Select All"
+            textSize = 11f
+            setOnClickListener { setAllSwitches(subtitleTrackSwitches, selectedSubtitleTracks, true) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)).apply { marginEnd = dp(6) })
+        sHdr.addView(MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Clear"
+            textSize = 11f
+            setOnClickListener { setAllSwitches(subtitleTrackSwitches, selectedSubtitleTracks, false) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
+        sCardInner.addView(sHdr)
+
+        subtitleTracksRow = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        sCardInner.addView(subtitleTracksRow)
+
+        subtitleModeSwitch = MaterialSwitch(context).apply {
+            text = "Burn subtitles into video (re-encodes video)"
+            textSize = 12.5f
+            isChecked = false
+            setOnCheckedChangeListener { _, checked ->
+                subtitleMode = if (checked) "burn" else "keep"
+                subtitleBurnRow?.visibility = if (checked) View.VISIBLE else View.GONE
+                updateConversionSummary()
+            }
+        }
+        sCardInner.addView(subtitleModeSwitch)
+
+        subtitleBurnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        subtitleBurnSpinner = Spinner(context).apply {
+            background = ContextCompat.getDrawable(context, R.drawable.bg_surface_rounded)
+            setPopupBackgroundResource(R.color.bg_secondary)
+        }
+        subtitleBurnRow?.addView(subtitleBurnSpinner)
+        sCardInner.addView(subtitleBurnRow)
+        subtitleCard?.addView(sCardInner)
+        rootContainer.addView(subtitleCard, cardLp())
 
         // Quick Presets Card
         if (s.quickPresets.isNotEmpty()) {
@@ -338,6 +670,7 @@ class StudioMediaController(
                     setTextColor(ContextCompat.getColor(context, R.color.button_tonal_fg))
                     setOnClickListener {
                         applyQuickPreset(preset)
+                        updateConversionSummary()
                         Toast.makeText(context, "Preset applied: ${preset.label}", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -349,7 +682,7 @@ class StudioMediaController(
             rootContainer.addView(presetCard, cardLp())
         }
 
-        // Dynamic Operations
+        // Dynamic Operations (Format/Output, Video Settings, Independent Audio Settings, Trim, Audio-Only)
         for (op in s.operations) {
             val opCard = makeCard()
             val opInner = LinearLayout(context).apply {
@@ -375,6 +708,7 @@ class StudioMediaController(
 
             sw.setOnCheckedChangeListener { _, checked ->
                 body.visibility = if (checked) View.VISIBLE else View.GONE
+                updateConversionSummary()
             }
             allFieldBindings["${op.id}.enabled"] = { v ->
                 val b = (v as? Boolean) ?: v.toString().equals("true", true)
@@ -382,7 +716,9 @@ class StudioMediaController(
                 body.visibility = if (b) View.VISIBLE else View.GONE
             }
 
-            val opForm = DynamicFormController(context, prefix = op.id)
+            val opForm = DynamicFormController(context, prefix = op.id) {
+                updateConversionSummary()
+            }
             opForm.renderFields(body, op.fields, allFieldBindings)
             opFormControllers[op.id] = opForm
 
@@ -390,6 +726,35 @@ class StudioMediaController(
             opCard.addView(opInner)
             rootContainer.addView(opCard, cardLp())
         }
+
+        // Live Conversion Summary Card
+        val summaryCard = makeCard()
+        val summaryInner = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        summaryInner.addView(TextView(context).apply {
+            text = "Conversion Summary (Effective Settings)"
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+        })
+        txtConversionSummary = TextView(context).apply {
+            text = "Select a media file to preview conversion plan."
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            setPadding(0, dp(6), 0, 0)
+        }
+        summaryInner.addView(txtConversionSummary)
+        txtCompatWarnings = TextView(context).apply {
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(context, R.color.accent_text))
+            setPadding(0, dp(6), 0, 0)
+            visibility = View.GONE
+        }
+        summaryInner.addView(txtCompatWarnings)
+        summaryCard.addView(summaryInner)
+        rootContainer.addView(summaryCard, cardLp())
 
         // Run Operations Button
         btnRunMedia = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
@@ -499,6 +864,27 @@ class StudioMediaController(
         rootContainer.addView(resultContainer)
     }
 
+    private fun setAllSwitches(
+        switches: List<MaterialSwitch>,
+        targetSet: MutableSet<String>,
+        checked: Boolean
+    ) {
+        suppressingTrackEvents = true
+        try {
+            if (!checked) targetSet.clear()
+            for (sw in switches) {
+                sw.isChecked = checked
+                val spec = sw.tag as? String
+                if (checked && !spec.isNullOrBlank()) {
+                    targetSet.add(spec)
+                }
+            }
+        } finally {
+            suppressingTrackEvents = false
+        }
+        updateConversionSummary()
+    }
+
     private fun applyQuickPreset(preset: UiMediaQuickPreset) {
         for ((fullKey, value) in preset.values) {
             allFieldBindings[fullKey]?.invoke(value)
@@ -509,26 +895,28 @@ class StudioMediaController(
         }
     }
 
-    private fun runMultiOp() {
-        val file = StudioSessionState.media.value.selectedFile
-        if (file == null) {
-            Toast.makeText(context, "Select a video or audio file first.", Toast.LENGTH_SHORT).show()
-            return
-        }
-
+    private fun buildOperationsPayload(file: StagedLocalFile): Pair<JSONObject, Boolean>? {
         val operations = JSONObject()
         var anyEnabled = false
 
         val formatEnabled = opSwitches["format"]?.isChecked == true
         val formatForm = opFormControllers["format"]
+        val targetFmt = if (formatEnabled && formatForm != null) {
+            formatForm.getString("format", "mp4").lowercase()
+        } else {
+            file.displayName.substringAfterLast('.', "mp4").lowercase().ifBlank { "mp4" }
+        }
+        val browserCompat = formatForm?.getBoolean("browserCompatible", true) ?: true
+        val lossless = formatForm?.getBoolean("lossless", false) ?: false
+
         if (formatEnabled && formatForm != null) {
             anyEnabled = true
             operations.put(
                 "format",
                 JSONObject()
                     .put("enabled", true)
-                    .put("format", formatForm.getString("format", "mp4"))
-                    .put("lossless", formatForm.getBoolean("lossless", false))
+                    .put("format", targetFmt)
+                    .put("lossless", lossless)
             )
         }
 
@@ -537,17 +925,97 @@ class StudioMediaController(
         var hwAccel = false
         if (resizeEnabled && resizeForm != null) {
             anyEnabled = true
+            val vCodec = resizeForm.getString("videoCodec", "auto")
+            val qPreset = resizeForm.getString("qualityPreset", "custom")
+            val resPreset = resizeForm.getString("resolution", "original")
             val w = resizeForm.getString("width", "").toIntOrNull()
             val h = resizeForm.getString("height", "").toIntOrNull()
+            val fps = resizeForm.getString("fps", "original")
+            val pixFmt = resizeForm.getString("pixelFormat", "auto")
+            val brMode = resizeForm.getString("videoBitrateMode", "auto")
+            val brCustom = resizeForm.getString("videoBitrateCustom", "").trim()
             val crf = resizeForm.getFloat("crf", 23f).roundToInt()
             hwAccel = resizeForm.getBoolean("hardwareAccel", false)
+
             val resizeObj = JSONObject()
                 .put("enabled", true)
                 .put("crf", crf)
                 .put("hwBitrate", resizeForm.getString("hwBitrate", "2M"))
+            if (resPreset != "original" && resPreset != "custom") resizeObj.put("preset", resPreset)
             if (w != null && w > 0) resizeObj.put("width", w)
             if (h != null && h > 0) resizeObj.put("height", h)
             operations.put("resize", resizeObj)
+
+            val videoObj = JSONObject()
+                .put("enabled", true)
+                .put("codec", vCodec)
+                .put("qualityPreset", qPreset)
+                .put("resolution", resPreset)
+                .put("fps", fps)
+                .put("pixelFormat", pixFmt)
+                .put("hwAccel", hwAccel)
+            if (qPreset == "custom") videoObj.put("crf", crf)
+            if (brMode == "custom" && brCustom.isNotBlank()) videoObj.put("bitrate", brCustom) else videoObj.put("bitrate", "auto")
+            if (w != null && w > 0) videoObj.put("width", w)
+            if (h != null && h > 0) videoObj.put("height", h)
+            operations.put("video", videoObj)
+        }
+
+        val audioEnabled = opSwitches["audio"]?.isChecked == true
+        val audioForm = opFormControllers["audio"]
+        val audioOnlyEnabled = opSwitches["audioOnly"]?.isChecked == true
+        val audioOnlyForm = opFormControllers["audioOnly"]
+        val muteAudioSwitch = audioOnlyForm?.getBoolean("muteAudio", false) ?: false
+        val isAudioCodecMute = audioEnabled && audioForm?.getString("codec", "auto") == "mute"
+        val muteAudio = muteAudioSwitch || isAudioCodecMute || (audioTrackSwitches.isNotEmpty() && selectedAudioTracks.isEmpty())
+
+        val keepMultiMp4 = audioForm?.getBoolean("keepMultipleTracksInMp4", false) ?: false
+        val preserveMeta = audioForm?.getBoolean("preserveMetadata", true) ?: true
+
+        operations.put(
+            "output",
+            JSONObject()
+                .put("format", targetFmt)
+                .put("browserCompatible", browserCompat)
+                .put("faststart", targetFmt in setOf("mp4", "mov", "m4a"))
+                .put("preserveMetadata", preserveMeta)
+                .put("singleDefaultAudioOnly", targetFmt == "mp4" && browserCompat && !keepMultiMp4)
+        )
+
+        if (audioEnabled && audioForm != null) {
+            anyEnabled = true
+            val aCodec = audioForm.getString("codec", "auto")
+            val aPreset = audioForm.getString("qualityPreset", "high")
+            val aBrRaw = audioForm.getString("bitrate", "auto")
+            val aBitrate = if (aBrRaw == "custom") {
+                audioForm.getString("bitrateCustom", "192k").ifBlank { "192k" }
+            } else {
+                aBrRaw
+            }
+            val aSampleRate = audioForm.getString("sampleRate", "original")
+            val aChannels = audioForm.getString("channels", "original")
+            val aVolRaw = audioForm.getString("volume", "1.0")
+            val aVol = if (aVolRaw == "custom") {
+                val pct = audioForm.getString("volumeCustom", "100").toFloatOrNull()?.coerceIn(10f, 400f) ?: 100f
+                String.format("%.2f", pct / 100f)
+            } else {
+                aVolRaw
+            }
+
+            val audioObj = JSONObject()
+                .put("enabled", true)
+                .put("codec", aCodec)
+                .put("qualityPreset", aPreset)
+                .put("bitrate", aBitrate)
+                .put("sampleRate", aSampleRate)
+                .put("channels", aChannels)
+                .put("volume", aVol)
+                .put("preserveMetadata", preserveMeta)
+                .put("singleDefaultTrackOnly", targetFmt == "mp4" && browserCompat && !keepMultiMp4)
+            if (!defaultAudioTrackIndex.isNullOrBlank()) {
+                audioObj.put("defaultTrack", defaultAudioTrackIndex)
+            }
+            operations.put("audio", audioObj)
         }
 
         val trimEnabled = opSwitches["trim"]?.isChecked == true
@@ -562,18 +1030,139 @@ class StudioMediaController(
             operations.put("trim", trimObj)
         }
 
-        val audioOnlyEnabled = opSwitches["audioOnly"]?.isChecked == true
-        val audioOnlyForm = opFormControllers["audioOnly"]
-        val muteAudio = audioOnlyForm?.getBoolean("muteAudio", false) ?: false
-        if (audioOnlyEnabled) {
+        val audioContainer = targetFmt in setOf("mp3", "m4a", "aac", "flac", "wav", "opus", "ogg")
+        if (audioOnlyEnabled || audioContainer) {
             anyEnabled = true
-            operations.put("audioOnly", JSONObject().put("enabled", !muteAudio))
+            operations.put("audioOnly", JSONObject().put("enabled", !muteAudioSwitch))
+        }
+
+        if (!anyEnabled) return null
+
+        val tracksArr = JSONArray().apply { selectedAudioTracks.forEach { put(it) } }
+        val subArr = JSONArray().apply { selectedSubtitleTracks.forEach { put(it) } }
+        val subCfg = JSONObject()
+            .put("mode", subtitleMode)
+            .put("tracks", subArr)
+            .put("burnIndex", subtitleBurnIndex)
+
+        val payload = JSONObject()
+            .put("filePath", file.path)
+            .put("operations", operations)
+            .put("audioTracks", tracksArr)
+            .put("subtitleConfig", subCfg)
+            .put("hardwareAccel", hwAccel)
+            .put("isLosslessCopy", lossless)
+            .put("muteAudio", muteAudio)
+
+        return payload to hwAccel
+    }
+
+    private fun updateConversionSummary() {
+        val summaryView = txtConversionSummary ?: return
+        val warnView = txtCompatWarnings ?: return
+        val snap = StudioSessionState.media.value
+        val file = snap.selectedFile
+        if (file == null) {
+            summaryView.text = "Select a media file to inspect input/output conversion summary."
+            warnView.visibility = View.GONE
+            return
+        }
+
+        val meta = snap.probedMeta
+        val built = buildOperationsPayload(file)?.first
+        val ops = built?.optJSONObject("operations")
+        val outObj = ops?.optJSONObject("output")
+        val vidObj = ops?.optJSONObject("video")
+        val audObj = ops?.optJSONObject("audio")
+        val targetFmt = outObj?.optString("format", "mp4")?.uppercase() ?: "MP4"
+        val browserCompat = outObj?.optBoolean("browserCompatible", true) ?: true
+
+        val vMeta = meta?.optJSONObject("video")
+        val aArr = meta?.optJSONArray("audioStreams") ?: JSONArray()
+        val sArr = meta?.optJSONArray("subtitleStreams") ?: JSONArray()
+
+        val inVideo = if (vMeta != null) {
+            "${vMeta.optString("codec", "").uppercase()} (${vMeta.optInt("width")}x${vMeta.optInt("height")})"
+        } else {
+            "None"
+        }
+        val a0 = aArr.optJSONObject(0)
+        val inAudio = if (a0 != null) {
+            "${a0.optString("codec", "").uppercase()} (${a0.optInt("channels", 2)}ch, ${a0.optString("sampleRate", "?")})"
+        } else {
+            "None (0 tracks)"
+        }
+
+        val vSummary = when {
+            ops?.optJSONObject("audioOnly")?.optBoolean("enabled", false) == true -> "Audio-only (-vn)"
+            vidObj != null -> "${vidObj.optString("codec", "auto").uppercase()} • ${vidObj.optString("resolution", "original")} • ${vidObj.optString("pixelFormat", "auto")} • ${if (vidObj.optString("bitrate", "auto") != "auto") vidObj.optString("bitrate") else "CRF ${vidObj.optInt("crf", 23)}"}"
+            built?.optBoolean("isLosslessCopy", false) == true -> "Smart Copy / Auto"
+            else -> "H.264 (yuv420p)"
+        }
+        val volRaw = audObj?.optString("volume", "1.0")?.toFloatOrNull() ?: 1.0f
+        val volLabel = "${(volRaw * 100).roundToInt()}%"
+        val aSummary = if (built?.optBoolean("muteAudio", false) == true || aArr.length() == 0) {
+            "Muted / No Audio"
+        } else if (audObj != null) {
+            "${audObj.optString("codec", "auto").uppercase()} • ${audObj.optString("bitrate", "auto")} • ${audObj.optString("sampleRate", "original")} • ${audObj.optString("channels", "original")}"
+        } else {
+            "AAC-LC Auto"
+        }
+
+        summaryView.text = buildString {
+            appendLine("Input: ${file.displayName} (${LocalStudioApiClient.formatBytes(file.sizeBytes)}, ${meta?.optString("durationFormatted", "?") ?: "?"})")
+            appendLine("Detected: Video=$inVideo | Audio=$inAudio | Tracks: ${aArr.length()}A / ${sArr.length()}S")
+            appendLine("Output Container: $targetFmt${if (targetFmt == "MP4") " (+faststart)" else ""}")
+            appendLine("Output Video: $vSummary")
+            appendLine("Output Audio: $aSummary • Volume: $volLabel")
+            append("Selected: ${selectedAudioTracks.size} Audio (${defaultAudioTrackIndex ?: "first"}) / ${selectedSubtitleTracks.size} Subtitle")
+        }
+
+        val warnings = mutableListOf<String>()
+        var hasMultich = false
+        val inAudioCodecs = mutableListOf<String>()
+        for (i in 0 until aArr.length()) {
+            val st = aArr.optJSONObject(i) ?: continue
+            val c = st.optString("codec", "").lowercase()
+            if (c.isNotBlank()) inAudioCodecs.add(c)
+            if (st.optInt("channels", 2) > 2) hasMultich = true
+        }
+        if (targetFmt == "MP4" && browserCompat && inAudioCodecs.any { it !in setOf("aac", "mp3") }) {
+            warnings.add("⚠️ Incompatible source audio (${inAudioCodecs.joinToString(", ").uppercase()}) will auto-transcode to AAC-LC for browser MP4.")
+        }
+        if (targetFmt == "MP4" && browserCompat && hasMultich && (audObj?.optString("channels", "original") == "original")) {
+            warnings.add("⚠️ 5.1/multichannel source audio will auto-downmix to Stereo AAC-LC 48kHz for browser playback.")
+        }
+        if (targetFmt == "MP4" && browserCompat && selectedAudioTracks.size > 1) {
+            val keepMulti = audObj?.optBoolean("singleDefaultTrackOnly", true) == false
+            warnings.add(
+                if (keepMulti) "⚠️ MP4 includes ${selectedAudioTracks.size} audio tracks; some browsers play only the default track."
+                else "ℹ️ Browser Safe MP4 keeps primary/default audio track (${defaultAudioTrackIndex ?: selectedAudioTracks.firstOrNull()}) out of ${selectedAudioTracks.size}."
+            )
+        }
+        if (meta != null && aArr.length() == 0) {
+            warnings.add("⚠️ Input has no audio track; output will contain no sound.")
+        }
+
+        if (warnings.isEmpty()) {
+            warnView.visibility = View.GONE
+        } else {
+            warnView.text = warnings.joinToString("\n")
+            warnView.visibility = View.VISIBLE
+        }
+    }
+
+    private fun runMultiOp() {
+        val file = StudioSessionState.media.value.selectedFile
+        if (file == null) {
+            Toast.makeText(context, "Select a video or audio file first.", Toast.LENGTH_SHORT).show()
+            return
         }
 
         val activeTemplateOp = schema?.operations?.firstOrNull { op ->
             op.commandTemplate.isNotBlank() && opSwitches[op.id]?.isChecked == true
         }
-        if (activeTemplateOp != null && !anyEnabled) {
+        if (activeTemplateOp != null) {
             var renderedCmd = activeTemplateOp.commandTemplate
             val opForm = opFormControllers[activeTemplateOp.id]
             if (opForm != null) {
@@ -591,22 +1180,13 @@ class StudioMediaController(
             return
         }
 
-        if (!anyEnabled) {
+        val built = buildOperationsPayload(file)
+        if (built == null) {
             Toast.makeText(context, "Enable at least one operation above.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val lossless = formatForm?.getBoolean("lossless", false) ?: false
-        val tracksArr = JSONArray().apply { selectedAudioTracks.forEach { put(it) } }
-        val payload = JSONObject()
-            .put("filePath", file.path)
-            .put("operations", operations)
-            .put("audioTracks", tracksArr)
-            .put("hardwareAccel", hwAccel)
-            .put("isLosslessCopy", lossless)
-            .put("muteAudio", muteAudio)
-
-        dispatchMediaJob("/api/process-direct", payload)
+        dispatchMediaJob("/api/process-direct", built.first)
     }
 
     private fun runCustomCommand() {
@@ -700,18 +1280,50 @@ class StudioMediaController(
                         }
 
                         if (status == "completed") {
-                            val outPath = matched.optString("outputPath", fallbackOutputPath)
+                            val outObj = matched.optJSONObject("outputFile")
+                            val outPath = outObj?.optString("path")?.ifBlank { fallbackOutputPath } ?: fallbackOutputPath
                             val outFile = File(outPath)
                             val sizeFmt = if (outFile.exists()) LocalStudioApiClient.formatBytes(outFile.length()) else ""
+                            val ver = outObj?.optJSONObject("verification")
+                            val warnArr = outObj?.optJSONArray("warnings")
+                            val verLine = if (ver != null) {
+                                buildString {
+                                    if (ver.optBoolean("hasVideo", false)) {
+                                        append("Video: ${ver.optString("videoCodec", "").uppercase()}")
+                                        ver.optString("pixelFormat", "").takeIf { it.isNotBlank() }?.let { append(" ($it)") }
+                                    }
+                                    if (ver.optBoolean("hasAudio", false)) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("Audio: ${ver.optString("audioCodec", "").uppercase()} (${ver.optInt("channels", 2)}ch ${ver.optInt("sampleRate", 0)}Hz)")
+                                    } else {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("No Audio")
+                                    }
+                                    append(if (ver.optBoolean("browserPlayable", false)) " • ✅ Browser Playable" else "")
+                                }
+                            } else {
+                                ""
+                            }
+
+                            val warnList = mutableListOf<String>()
+                            if (warnArr != null) {
+                                for (k in 0 until warnArr.length()) {
+                                    warnArr.optString(k).takeIf { it.isNotBlank() }?.let { warnList.add(it) }
+                                }
+                            }
+                            val verValid = ver?.optBoolean("valid", true) ?: true
+                            val titleText = if (verValid) "Completed (FFprobe Verified)" else "Completed with Stream Warnings"
+                            val extra = listOfNotNull(verLine.takeIf { it.isNotBlank() }, warnList.joinToString("\n").takeIf { it.isNotBlank() }).joinToString("\n")
                             val snapshot = StudioResultSnapshot(
-                                title = "Completed",
+                                title = titleText,
                                 summaryLine = "Saved to: $outPath",
-                                outputs = listOf(OutputFileEntry(outFile.name, outPath, sizeFmt))
+                                outputs = listOf(OutputFileEntry(outFile.name, outPath, sizeFmt, extra))
                             )
                             StudioSessionState.updateMedia {
                                 it.copy(
                                     isRunning = false,
                                     activeJobId = null,
+                                    errorMessage = if (!verValid && warnList.isNotEmpty()) warnList.joinToString(" | ") else null,
                                     lastResult = snapshot
                                 )
                             }

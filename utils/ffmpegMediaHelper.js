@@ -2,6 +2,7 @@
 
 const { execFile } = require('child_process');
 const { promisify } = require('util');
+const fs = require('fs');
 const path = require('path');
 const { resolveToolExecutable } = require('./nativeTools');
 
@@ -9,6 +10,11 @@ const execFileAsync = promisify(execFile);
 
 const AUDIO_CONTAINERS = new Set(['mp3', 'aac', 'm4a', 'flac', 'wav', 'opus', 'ogg']);
 const VIDEO_CONTAINERS = new Set(['mp4', 'mkv', 'webm', 'mov', 'avi', 'm4v', 'ts', '3gp', 'gif']);
+const TEXT_SUBTITLE_CODECS = new Set(['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text', 'utf8']);
+
+function isTextSubtitleCodec(codec) {
+  return TEXT_SUBTITLE_CODECS.has(String(codec || '').trim().toLowerCase());
+}
 
 // Logical codecs mapped to ordered candidate FFmpeg encoders
 const VIDEO_ENCODER_CANDIDATES = {
@@ -306,6 +312,35 @@ function normalizeResolution(videoOpts = {}, resizeOpts = {}) {
  * Resolves independent Video + Audio + Subtitle encoding plan with container and browser
  * compatibility guards. Pure deterministic function for backend & UI summary previews.
  */
+function parseVolumeMultiplier(rawVolume) {
+  if (rawVolume === undefined || rawVolume === null || rawVolume === '' || rawVolume === 'original') {
+    return null;
+  }
+  const str = String(rawVolume).trim();
+  if (!str) return null;
+  const isPercent = str.endsWith('%');
+  const num = parseFloat(isPercent ? str.slice(0, -1) : str);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const mult = (isPercent || num > 10) ? (num / 100.0) : num;
+  if (Math.abs(mult - 1.0) <= 0.01) return null;
+  return Math.round(Math.min(4.0, Math.max(0.1, mult)) * 100) / 100;
+}
+
+function orderSelectedAudioStreams(streams, defaultAudioTrack, preferredLanguage) {
+  if (!Array.isArray(streams) || streams.length <= 1) return streams;
+  const def = defaultAudioTrack ? String(defaultAudioTrack).trim() : '';
+  const prefLang = preferredLanguage ? String(preferredLanguage).trim().toLowerCase() : '';
+  return [...streams].sort((a, b) => {
+    const aDef = def && (a.index === def || String(a.streamIndex) === def);
+    const bDef = def && (b.index === def || String(b.streamIndex) === def);
+    if (aDef !== bDef) return aDef ? -1 : 1;
+    const aPref = prefLang && String(a.language || '').toLowerCase() === prefLang;
+    const bPref = prefLang && String(b.language || '').toLowerCase() === prefLang;
+    if (aPref !== bPref) return aPref ? -1 : 1;
+    return 0;
+  });
+}
+
 function resolveMediaConversionPlan({
   inputPath = '',
   targetFormat = 'mp4',
@@ -352,7 +387,7 @@ function resolveMediaConversionPlan({
     ? false
     : (allAudioStreams.length > 0 ? true : mediaInfo.hasAudio !== false);
 
-  // Pick selected source audio streams to evaluate codec compatibility
+  // Pick & order selected source audio streams (respecting preferred language / default track)
   let selectedStreams = allAudioStreams;
   if (Array.isArray(audioTracks) && audioTracks.length > 0 && allAudioStreams.length > 0) {
     selectedStreams = allAudioStreams.filter((s) =>
@@ -361,6 +396,24 @@ function resolveMediaConversionPlan({
       (s.language && audioTracks.includes(s.language))
     );
     if (selectedStreams.length === 0) selectedStreams = allAudioStreams;
+  }
+  selectedStreams = orderSelectedAudioStreams(
+    selectedStreams,
+    audioOpts.defaultTrack || operations.defaultAudioTrack,
+    audioOpts.preferredLanguage || operations.preferredAudioLanguage
+  );
+
+  let mappedTrackIndices = selectedStreams.map((s) => s.index).filter(Boolean);
+  if (fmt === 'mp4' && browserCompatible && !isAudioOnly && mappedTrackIndices.length > 1) {
+    if (audioOpts.singleDefaultTrackOnly === true || operations.output?.singleDefaultAudioOnly === true) {
+      const kept = mappedTrackIndices[0];
+      const totalSel = mappedTrackIndices.length;
+      mappedTrackIndices = [kept];
+      selectedStreams = selectedStreams.slice(0, 1);
+      warnings.push(`Browser Safe MP4 selected only the primary audio track (${kept}) out of ${totalSel} tracks for reliable browser playback.`);
+    } else {
+      warnings.push(`MP4 contains ${mappedTrackIndices.length} audio tracks; some browsers only play the first/default audio track.`);
+    }
   }
 
   // -------------------- VIDEO PLAN --------------------
@@ -593,20 +646,41 @@ function resolveMediaConversionPlan({
   else if (rawCh === 'stereo' || rawCh === '2') channels = 2;
   else if (rawCh === '5.1' || rawCh === '6') channels = 6;
 
+  // Detect 5.1 / multichannel source audio and auto-downmix to Stereo for Browser MP4/MOV
+  const maxSourceChannels = selectedStreams.reduce((mx, s) => {
+    const ch = parseInt(s.channels || 0, 10) || (/5\.1|7\.1|quad/i.test(String(s.channelLayout || '')) ? 6 : 0);
+    return Math.max(mx, ch);
+  }, 0);
+  let downmixedToStereo = false;
+
+  if (!isAudioOnly && browserCompatible && (fmt === 'mp4' || fmt === 'mov') && audioAction !== 'mute' && audioAction !== 'no_source') {
+    if (channels === null && maxSourceChannels > 2) {
+      channels = 2;
+      downmixedToStereo = true;
+      if (audioAction === 'copy') {
+        audioAction = 'transcode';
+        resolvedAudioCodec = 'aac';
+        audioEncoder = caps.audio.aac?.encoder || 'aac';
+      }
+      if (!sampleRate) sampleRate = 48000;
+      if (!audioBitrateKbps) audioBitrateKbps = 192;
+      warnings.push(`Multichannel (${maxSourceChannels}ch) source audio detected; auto-downmixing to Stereo (2ch) AAC-LC 48kHz for browser playback.`);
+    } else if (channels === 6) {
+      warnings.push('5.1 surround audio in MP4 may play without sound or quiet dialogue on some web browsers; Stereo (2.0) is recommended.');
+    }
+  }
+
   if (audioAction === 'transcode' && resolvedAudioCodec === 'mp3' && channels === 6) {
     warnings.push('MP3 only supports up to Stereo (2 channels); downmixing 5.1 to Stereo.');
     channels = 2;
   }
 
-  // Note: FFmpeg aac/ac3 encoders may fail on custom channel layouts > 2 without -ac, keep explicit if requested
-  const volumeRaw = audioOpts.volume !== undefined && audioOpts.volume !== '' && audioOpts.volume !== 'original'
-    ? parseFloat(audioOpts.volume)
-    : 1.0;
-  const volumeGain = (Number.isFinite(volumeRaw) && volumeRaw > 0 && Math.abs(volumeRaw - 1.0) > 0.01)
-    ? Math.min(4.0, Math.max(0.1, volumeRaw))
+  const volumeGain = parseVolumeMultiplier(audioOpts.volume);
+  const audioFilter = volumeGain != null
+    ? (volumeGain > 1.0 ? `volume=${volumeGain}:precision=float,alimiter=limit=0.98` : `volume=${volumeGain}`)
     : null;
 
-  if (audioAction === 'copy' && (sampleRate || channels || volumeGain)) {
+  if (audioAction === 'copy' && (sampleRate || channels || volumeGain != null)) {
     audioAction = 'transcode';
     if (resolvedAudioCodec === 'copy' || !resolvedAudioCodec) {
       resolvedAudioCodec = containerRules.defaultAudio || 'aac';
@@ -616,6 +690,38 @@ function resolveMediaConversionPlan({
       audioBitrateKbps = 192;
     }
     warnings.push(`Audio sample rate/channel/volume changes require re-encoding audio to ${resolvedAudioCodec.toUpperCase()}.`);
+  }
+
+  // -------------------- SUBTITLE PLAN --------------------
+  const allSubStreams = Array.isArray(mediaInfo.subtitleStreams) ? mediaInfo.subtitleStreams : [];
+  const requestedSubTracks = (!isAudioOnly && !isBurnSubtitles && subtitleConfig && Array.isArray(subtitleConfig.tracks))
+    ? subtitleConfig.tracks.map((t) => String(t || '').trim()).filter(Boolean)
+    : [];
+  const mappedSubTracks = [];
+  const skippedSubTracks = [];
+  let subtitleCodec = null;
+
+  if (requestedSubTracks.length > 0) {
+    if (['webm', 'avi', 'gif'].includes(fmt)) {
+      warnings.push(`${fmt.toUpperCase()} does not reliably support soft subtitle tracks; skipped ${requestedSubTracks.length} subtitle track(s).`);
+      skippedSubTracks.push(...requestedSubTracks);
+    } else if (fmt === 'mp4' || fmt === 'mov' || fmt === 'm4v') {
+      subtitleCodec = 'mov_text';
+      for (const reqSub of requestedSubTracks) {
+        const subMeta = allSubStreams.find((s) =>
+          s.index === reqSub || String(s.streamIndex) === reqSub || (s.language && s.language.toLowerCase() === reqSub.toLowerCase())
+        );
+        if (subMeta && subMeta.codec && !isTextSubtitleCodec(subMeta.codec)) {
+          skippedSubTracks.push(reqSub);
+          warnings.push(`Skipped bitmap subtitle track ${reqSub} (${subMeta.codec.toUpperCase()}): MP4 mov_text only supports text subtitles; use MKV or burn-in instead.`);
+        } else {
+          mappedSubTracks.push(reqSub);
+        }
+      }
+    } else {
+      subtitleCodec = 'copy';
+      mappedSubTracks.push(...requestedSubTracks);
+    }
   }
 
   return {
@@ -651,7 +757,16 @@ function resolveMediaConversionPlan({
       sampleRate,
       channels,
       volumeGain,
+      audioFilter,
+      downmixedToStereo,
+      mappedTrackIndices,
       compatibilityAutoTranscoded
+    },
+    subtitlePlan: {
+      mode: isBurnSubtitles ? 'burn' : 'keep',
+      mappedTracks: mappedSubTracks,
+      skippedTracks: skippedSubTracks,
+      codec: mappedSubTracks.length > 0 ? subtitleCodec : null
     },
     warnings
   };
@@ -664,15 +779,29 @@ async function verifyConvertedOutput(outputPath, {
   analyzeMediaFn = null,
   expectVideo = true,
   expectAudio = true,
+  expectedVideoCodec = null,
+  expectedAudioCodec = null,
+  expectedChannels = null,
+  expectedSampleRate = null,
+  expectedAudioTracksCount = null,
+  expectedSubtitleTracksCount = null,
   targetFormat = null
 } = {}) {
-  if (!outputPath) {
-    return { valid: false, errors: ['Missing output path'], warnings: [] };
+  if (!outputPath || !fs.existsSync(outputPath)) {
+    return { valid: false, errors: ['Converted output file does not exist.'], warnings: [] };
+  }
+
+  let fileSize = 0;
+  try {
+    fileSize = fs.statSync(outputPath).size;
+  } catch (_) {}
+  if (fileSize <= 0) {
+    return { valid: false, size: 0, errors: ['Converted output file is empty (0 bytes).'], warnings: [] };
   }
 
   const fmt = (targetFormat || path.extname(outputPath).replace('.', '')).toLowerCase();
   if (fmt === 'gif') {
-    return { valid: true, hasVideo: true, hasAudio: false, browserPlayable: true, warnings: [], errors: [] };
+    return { valid: true, size: fileSize, hasVideo: true, hasAudio: false, browserPlayable: true, warnings: [], errors: [] };
   }
 
   let meta = null;
@@ -693,6 +822,7 @@ async function verifyConvertedOutput(outputPath, {
       const streams = parsed.streams || [];
       const vStream = streams.find((s) => s.codec_type === 'video');
       const aStreams = streams.filter((s) => s.codec_type === 'audio');
+      const sStreams = streams.filter((s) => s.codec_type === 'subtitle');
       meta = {
         duration: parseFloat(parsed.format?.duration || 0),
         hasVideo: Boolean(vStream),
@@ -706,13 +836,19 @@ async function verifyConvertedOutput(outputPath, {
         audioStreams: aStreams.map((a) => ({
           codec: a.codec_name,
           channels: a.channels,
+          channelLayout: a.channel_layout || null,
           sampleRate: parseInt(a.sample_rate || 0, 10) || null,
           language: a.tags?.language || 'und'
+        })),
+        subtitleStreams: sStreams.map((sub) => ({
+          codec: sub.codec_name,
+          language: sub.tags?.language || 'und'
         }))
       };
     } catch (err) {
       return {
         valid: false,
+        size: fileSize,
         errors: [`Post-conversion FFprobe verification failed: ${err.message}`],
         warnings: []
       };
@@ -723,15 +859,43 @@ async function verifyConvertedOutput(outputPath, {
   const errors = [];
   const hasVideo = Boolean(meta.video || meta.hasVideo);
   const audioStreams = Array.isArray(meta.audioStreams) ? meta.audioStreams : [];
+  const subtitleStreams = Array.isArray(meta.subtitleStreams) ? meta.subtitleStreams : [];
   const hasAudio = audioStreams.length > 0 || Boolean(meta.hasAudio);
   const videoCodec = normalizeCodecAlias(meta.video?.codec);
   const primaryAudioCodec = normalizeCodecAlias(audioStreams[0]?.codec || meta.audio?.codec);
+  const actualChannels = audioStreams[0]?.channels || null;
+  const actualSampleRate = audioStreams[0]?.sampleRateHz || (typeof audioStreams[0]?.sampleRate === 'number' ? audioStreams[0].sampleRate : parseInt(audioStreams[0]?.sampleRate || 0, 10) || null);
 
   if (expectVideo && !hasVideo) {
     errors.push('Output file is missing expected video stream.');
   }
   if (expectAudio && !hasAudio) {
-    warnings.push('Output file does not contain an audio stream.');
+    errors.push('Output file is missing expected audio stream.');
+  }
+  if (!meta.duration || meta.duration <= 0) {
+    warnings.push('Output media duration could not be verified as > 0 seconds.');
+  }
+
+  const expVid = expectedVideoCodec && expectedVideoCodec !== 'copy' && expectedVideoCodec !== 'none' ? normalizeCodecAlias(expectedVideoCodec) : null;
+  if (hasVideo && expVid && videoCodec !== expVid) {
+    warnings.push(`Expected video codec ${expVid.toUpperCase()}, found ${String(videoCodec || 'unknown').toUpperCase()}.`);
+  }
+
+  const expAud = expectedAudioCodec && expectedAudioCodec !== 'copy' && expectedAudioCodec !== 'none' ? normalizeCodecAlias(expectedAudioCodec) : null;
+  if (hasAudio && expAud && primaryAudioCodec !== expAud) {
+    warnings.push(`Expected audio codec ${expAud.toUpperCase()}, found ${String(primaryAudioCodec || 'unknown').toUpperCase()}.`);
+  }
+  if (hasAudio && expectedChannels && actualChannels && actualChannels !== expectedChannels) {
+    warnings.push(`Expected ${expectedChannels} audio channel(s), found ${actualChannels}.`);
+  }
+  if (hasAudio && expectedSampleRate && actualSampleRate && actualSampleRate !== expectedSampleRate) {
+    warnings.push(`Expected ${expectedSampleRate} Hz audio sample rate, found ${actualSampleRate} Hz.`);
+  }
+  if (expectedAudioTracksCount && audioStreams.length < expectedAudioTracksCount) {
+    warnings.push(`Expected ${expectedAudioTracksCount} audio track(s), verified ${audioStreams.length}.`);
+  }
+  if (expectedSubtitleTracksCount && subtitleStreams.length < expectedSubtitleTracksCount) {
+    warnings.push(`Expected ${expectedSubtitleTracksCount} subtitle track(s), verified ${subtitleStreams.length}.`);
   }
 
   const browserVideoOk = !hasVideo || isVideoCodecCompatibleWithContainer(videoCodec, fmt, { browserCompatible: true });
@@ -741,19 +905,22 @@ async function verifyConvertedOutput(outputPath, {
     warnings.push(`Pixel format ${pixFmt} in ${fmt.toUpperCase()} may not render in all web browsers (yuv420p recommended).`);
   }
   if (hasAudio && !browserAudioOk && (fmt === 'mp4' || fmt === 'mov' || fmt === 'webm')) {
-    warnings.push(`Output audio codec (${primaryAudioCodec.toUpperCase()}) may not play with sound in web browsers.`);
+    warnings.push(`Output audio codec (${String(primaryAudioCodec || '').toUpperCase()}) may not play with sound in web browsers.`);
   }
 
   return {
     valid: errors.length === 0,
+    size: fileSize,
     hasVideo,
     hasAudio,
     videoCodec: videoCodec || null,
     pixelFormat: pixFmt,
     audioCodec: primaryAudioCodec || null,
     audioTracksCount: audioStreams.length,
-    channels: audioStreams[0]?.channels || null,
-    sampleRate: audioStreams[0]?.sampleRate || null,
+    subtitleTracksCount: subtitleStreams.length,
+    channels: actualChannels,
+    channelLayout: audioStreams[0]?.channelLayout || null,
+    sampleRate: actualSampleRate,
     duration: meta.duration || 0,
     browserPlayable: browserVideoOk && browserAudioOk,
     warnings,
@@ -765,8 +932,11 @@ module.exports = {
   AUDIO_CONTAINERS,
   VIDEO_CONTAINERS,
   CONTAINER_RULES,
+  TEXT_SUBTITLE_CODECS,
   VIDEO_QUALITY_PRESETS,
   AUDIO_QUALITY_BITRATES,
+  isTextSubtitleCodec,
+  parseVolumeMultiplier,
   resetEncoderCache,
   detectFfmpegEncoders,
   getCachedFfmpegEncoders,

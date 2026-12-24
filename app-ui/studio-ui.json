@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.8.2-dev3",
+  "uiVersion": "1.8.2-dev4",
   "appTitle": "AyushServer Studio",
   "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
   "announcement": "",
@@ -90,12 +90,24 @@
         "id": "browser_mp4",
         "label": "Browser MP4",
         "badge": "H.264 + AAC",
-        "description": "Convert MKV/any video to browser-compatible H.264 + AAC-LC MP4",
+        "description": "Browser Safe MP4: H.264 yuv420p + AAC-LC Stereo 192k 48kHz + faststart",
         "values": {
           "format.enabled": true,
           "format.format": "mp4",
+          "format.browserCompatible": true,
           "format.lossless": false,
-          "resize.enabled": false,
+          "resize.enabled": true,
+          "resize.videoCodec": "h264",
+          "resize.resolution": "original",
+          "resize.pixelFormat": "yuv420p",
+          "resize.crf": 22,
+          "audio.enabled": true,
+          "audio.codec": "aac",
+          "audio.qualityPreset": "high",
+          "audio.bitrate": "192k",
+          "audio.sampleRate": "48000",
+          "audio.channels": "stereo",
+          "audio.keepMultipleTracksInMp4": false,
           "audioOnly.enabled": false
         }
       },
@@ -103,15 +115,22 @@
         "id": "whatsapp",
         "label": "WhatsApp 720p",
         "badge": "Compact",
-        "description": "720p MP4 with CRF 28 for small file size",
+        "description": "720p MP4 with CRF 28 + AAC 128k Stereo",
         "values": {
           "format.enabled": true,
           "format.format": "mp4",
+          "format.browserCompatible": true,
           "format.lossless": false,
           "resize.enabled": true,
+          "resize.videoCodec": "h264",
+          "resize.resolution": "720p",
           "resize.width": "1280",
           "resize.height": "720",
           "resize.crf": 28,
+          "audio.enabled": true,
+          "audio.codec": "aac",
+          "audio.bitrate": "128k",
+          "audio.channels": "stereo",
           "audioOnly.enabled": false
         }
       },
@@ -119,15 +138,22 @@
         "id": "hd1080",
         "label": "1080p HD",
         "badge": "High Quality",
-        "description": "1080p MP4 with CRF 20",
+        "description": "1080p MP4 with CRF 20 + AAC 192k Stereo",
         "values": {
           "format.enabled": true,
           "format.format": "mp4",
+          "format.browserCompatible": true,
           "format.lossless": false,
           "resize.enabled": true,
+          "resize.videoCodec": "h264",
+          "resize.resolution": "1080p",
           "resize.width": "1920",
           "resize.height": "1080",
           "resize.crf": 20,
+          "audio.enabled": true,
+          "audio.codec": "aac",
+          "audio.bitrate": "192k",
+          "audio.channels": "stereo",
           "audioOnly.enabled": false
         }
       },
@@ -135,25 +161,31 @@
         "id": "mp3",
         "label": "MP3 Audio",
         "badge": "Audio",
-        "description": "Extract high-compatibility MP3 audio",
+        "description": "Extract high-compatibility MP3 audio (192 kbps)",
         "values": {
           "format.enabled": true,
           "format.format": "mp3",
           "format.lossless": false,
           "resize.enabled": false,
+          "audio.enabled": true,
+          "audio.codec": "mp3",
+          "audio.bitrate": "192k",
           "audioOnly.enabled": true
         }
       },
       {
         "id": "lossless_mkv_mp4",
-        "label": "Remux MP4",
+        "label": "Smart Copy MP4",
         "badge": "Lossless",
-        "description": "Fast stream copy to MP4 without re-encoding",
+        "description": "Copy compatible H.264 video; auto-transcode incompatible audio to AAC Stereo",
         "values": {
           "format.enabled": true,
           "format.format": "mp4",
+          "format.browserCompatible": true,
           "format.lossless": true,
           "resize.enabled": false,
+          "audio.enabled": true,
+          "audio.codec": "auto",
           "audioOnly.enabled": false
         }
       }
@@ -161,7 +193,7 @@
     "operations": [
       {
         "id": "format",
-        "title": "Convert Format",
+        "title": "Output Settings (Format & Compatibility)",
         "tag": "Container",
         "enabledByDefault": true,
         "fields": [
@@ -172,7 +204,7 @@
             "default": "mp4",
             "options": [
               { "value": "mp4", "label": "MP4 — H.264 + AAC (Browser Safe)" },
-              { "value": "mkv", "label": "MKV — Matroska" },
+              { "value": "mkv", "label": "MKV — Matroska (Multi-Track)" },
               { "value": "webm", "label": "WebM — VP9 + Opus" },
               { "value": "mov", "label": "MOV — QuickTime" },
               { "value": "avi", "label": "AVI — MPEG-4 + MP3" },
@@ -186,33 +218,84 @@
             ]
           },
           {
+            "key": "browserCompatible",
+            "label": "Browser-compatible MP4 mode (H.264 + AAC-LC Stereo + yuv420p)",
+            "type": "switch",
+            "default": true,
+            "hint": "Automatically downmixes 5.1 audio to Stereo AAC-LC and sets +faststart for MP4."
+          },
+          {
             "key": "lossless",
-            "label": "Lossless mode (stream copy)",
+            "label": "Smart stream copy (when compatible)",
             "type": "switch",
             "default": false,
-            "hint": "Remuxes without re-encoding when compatible — instant and lossless."
+            "hint": "Copies compatible video without re-encoding; incompatible audio auto-transcodes to AAC-LC."
           }
         ]
       },
       {
         "id": "resize",
-        "title": "Compress / Resize",
-        "tag": "Quality",
+        "title": "Video Settings (Codec, Quality & Resize)",
+        "tag": "Video",
         "enabledByDefault": false,
         "fields": [
           {
+            "key": "videoCodec",
+            "label": "Video codec",
+            "type": "select",
+            "default": "auto",
+            "options": [
+              { "value": "auto", "label": "Auto (Container Default)" },
+              { "value": "h264", "label": "H.264 (AVC / libx264)" },
+              { "value": "h265", "label": "H.265 / HEVC (libx265)" },
+              { "value": "vp9", "label": "VP9 (libvpx-vp9)" },
+              { "value": "av1", "label": "AV1 (libsvtav1 / libaom-av1)" },
+              { "value": "copy", "label": "Copy Original Video" }
+            ]
+          },
+          {
+            "key": "qualityPreset",
+            "label": "Video quality preset",
+            "type": "select",
+            "default": "custom",
+            "options": [
+              { "value": "custom", "label": "Custom (Use CRF / Bitrate)" },
+              { "value": "low", "label": "Low (Compact)" },
+              { "value": "medium", "label": "Medium (Balanced)" },
+              { "value": "high", "label": "High (Crisp)" },
+              { "value": "very_high", "label": "Very High (Archival)" }
+            ]
+          },
+          {
+            "key": "resolution",
+            "label": "Resolution",
+            "type": "select",
+            "default": "original",
+            "options": [
+              { "value": "original", "label": "Original Resolution" },
+              { "value": "360p", "label": "360p (640x360)" },
+              { "value": "480p", "label": "480p (854x480)" },
+              { "value": "720p", "label": "720p HD (1280x720)" },
+              { "value": "1080p", "label": "1080p Full HD (1920x1080)" },
+              { "value": "1440p", "label": "1440p QHD (2560x1440)" },
+              { "value": "2160p", "label": "2160p 4K (3840x2160)" },
+              { "value": "custom", "label": "Custom Width / Height" }
+            ]
+          },
+          {
             "key": "resolutionPresets",
-            "label": "Resolution Presets",
+            "label": "Quick resolution shortcuts",
             "type": "presets",
             "items": [
-              { "label": "1080p", "sets": { "resize.width": "1920", "resize.height": "1080" } },
-              { "label": "720p", "sets": { "resize.width": "1280", "resize.height": "720" } },
-              { "label": "480p", "sets": { "resize.width": "854", "resize.height": "480" } }
+              { "label": "1080p", "sets": { "resize.resolution": "1080p", "resize.width": "1920", "resize.height": "1080" } },
+              { "label": "720p", "sets": { "resize.resolution": "720p", "resize.width": "1280", "resize.height": "720" } },
+              { "label": "480p", "sets": { "resize.resolution": "480p", "resize.width": "854", "resize.height": "480" } }
             ]
           },
           {
             "key": "dimensionsRow",
             "type": "row",
+            "showIf": { "resolution": ["custom", "360p", "480p", "720p", "1080p", "1440p", "2160p"] },
             "fields": [
               {
                 "key": "width",
@@ -231,20 +314,63 @@
             ]
           },
           {
+            "key": "fps",
+            "label": "Frame rate (FPS)",
+            "type": "select",
+            "default": "original",
+            "options": [
+              { "value": "original", "label": "Original FPS" },
+              { "value": "24", "label": "24 fps (Cinema)" },
+              { "value": "30", "label": "30 fps (Standard)" },
+              { "value": "60", "label": "60 fps (Smooth)" }
+            ]
+          },
+          {
+            "key": "pixelFormat",
+            "label": "Pixel format",
+            "type": "select",
+            "default": "auto",
+            "options": [
+              { "value": "auto", "label": "Auto (yuv420p for Browser MP4)" },
+              { "value": "yuv420p", "label": "yuv420p (Universal 8-bit)" },
+              { "value": "yuv420p10le", "label": "yuv420p10le (10-bit)" },
+              { "value": "original", "label": "Original Source" }
+            ]
+          },
+          {
+            "key": "videoBitrateMode",
+            "label": "Video bitrate",
+            "type": "select",
+            "default": "auto",
+            "options": [
+              { "value": "auto", "label": "Auto (CRF Quality)" },
+              { "value": "custom", "label": "Custom Bitrate" }
+            ]
+          },
+          {
+            "key": "videoBitrateCustom",
+            "label": "Custom video bitrate (e.g. 2500k, 5M)",
+            "type": "text",
+            "default": "2500k",
+            "hint": "2500k",
+            "showIf": { "videoBitrateMode": "custom" }
+          },
+          {
             "key": "crf",
-            "label": "CRF Quality (18 best · 28 smaller)",
+            "label": "CRF Quality (16 best · 23 balanced · 28 smaller)",
             "type": "slider",
-            "min": 18,
-            "max": 35,
+            "min": 16,
+            "max": 38,
             "step": 1,
-            "default": 23
+            "default": 23,
+            "showIf": { "videoBitrateMode": "auto" }
           },
           {
             "key": "hardwareAccel",
             "label": "Hardware acceleration (MediaCodec)",
             "type": "switch",
             "default": false,
-            "hint": "Uses Android h264_mediacodec encoder for faster compression."
+            "hint": "Uses Android MediaCodec hardware encoder when supported."
           },
           {
             "key": "hwBitrate",
@@ -258,6 +384,128 @@
               { "value": "4M", "label": "4 Mbps — High quality" },
               { "value": "6M", "label": "6 Mbps — Ultra" }
             ]
+          }
+        ]
+      },
+      {
+        "id": "audio",
+        "title": "Audio Settings (Independent Codec & Quality)",
+        "tag": "Audio",
+        "enabledByDefault": true,
+        "fields": [
+          {
+            "key": "codec",
+            "label": "Audio codec",
+            "type": "select",
+            "default": "auto",
+            "options": [
+              { "value": "auto", "label": "Auto (AAC-LC / Container Default)" },
+              { "value": "aac", "label": "AAC-LC (Universal Browser MP4 / M4A)" },
+              { "value": "mp3", "label": "MP3 (libmp3lame)" },
+              { "value": "opus", "label": "Opus (libopus)" },
+              { "value": "vorbis", "label": "Vorbis (libvorbis)" },
+              { "value": "flac", "label": "FLAC (Lossless)" },
+              { "value": "ac3", "label": "AC3 (Dolby Digital)" },
+              { "value": "copy", "label": "Copy Original (auto-AAC if incompatible)" }
+            ]
+          },
+          {
+            "key": "qualityPreset",
+            "label": "Audio quality preset",
+            "type": "select",
+            "default": "high",
+            "options": [
+              { "value": "low", "label": "Low (96 kbps)" },
+              { "value": "medium", "label": "Medium (128 kbps)" },
+              { "value": "high", "label": "High (192 kbps)" },
+              { "value": "very_high", "label": "Very High (256 kbps)" },
+              { "value": "lossless", "label": "Lossless (FLAC / WAV)" }
+            ]
+          },
+          {
+            "key": "bitrate",
+            "label": "Audio bitrate",
+            "type": "select",
+            "default": "auto",
+            "options": [
+              { "value": "auto", "label": "Auto (From Quality Preset)" },
+              { "value": "64k", "label": "64 kbps" },
+              { "value": "96k", "label": "96 kbps" },
+              { "value": "128k", "label": "128 kbps" },
+              { "value": "160k", "label": "160 kbps" },
+              { "value": "192k", "label": "192 kbps" },
+              { "value": "256k", "label": "256 kbps" },
+              { "value": "320k", "label": "320 kbps" },
+              { "value": "custom", "label": "Custom..." }
+            ]
+          },
+          {
+            "key": "bitrateCustom",
+            "label": "Custom audio bitrate (e.g. 224k)",
+            "type": "text",
+            "default": "192k",
+            "hint": "224k",
+            "showIf": { "bitrate": "custom" }
+          },
+          {
+            "key": "sampleRate",
+            "label": "Sample rate",
+            "type": "select",
+            "default": "original",
+            "options": [
+              { "value": "original", "label": "Original Sample Rate" },
+              { "value": "22050", "label": "22050 Hz" },
+              { "value": "44100", "label": "44100 Hz (CD)" },
+              { "value": "48000", "label": "48000 Hz (Video Standard)" }
+            ]
+          },
+          {
+            "key": "channels",
+            "label": "Audio channels",
+            "type": "select",
+            "default": "original",
+            "options": [
+              { "value": "original", "label": "Original (Auto-Stereo for Browser MP4 5.1)" },
+              { "value": "mono", "label": "Mono (1.0)" },
+              { "value": "stereo", "label": "Stereo (2.0 Downmix)" },
+              { "value": "5.1", "label": "5.1 Surround (where supported)" }
+            ]
+          },
+          {
+            "key": "volume",
+            "label": "Volume adjustment",
+            "type": "select",
+            "default": "1.0",
+            "options": [
+              { "value": "1.0", "label": "Original (100%)" },
+              { "value": "0.5", "label": "50% (-6 dB)" },
+              { "value": "0.75", "label": "75%" },
+              { "value": "1.25", "label": "125%" },
+              { "value": "1.5", "label": "150% (+3.5 dB)" },
+              { "value": "2.0", "label": "200% (+6 dB)" },
+              { "value": "custom", "label": "Custom (%)..." }
+            ]
+          },
+          {
+            "key": "volumeCustom",
+            "label": "Custom volume percent (10 - 400)",
+            "type": "number",
+            "default": "135",
+            "hint": "135",
+            "showIf": { "volume": "custom" }
+          },
+          {
+            "key": "keepMultipleTracksInMp4",
+            "label": "Keep multiple audio tracks in MP4",
+            "type": "switch",
+            "default": false,
+            "hint": "Off = Browser Safe MP4 keeps primary/default audio track only; MKV always keeps all selected tracks."
+          },
+          {
+            "key": "preserveMetadata",
+            "label": "Preserve audio language & metadata",
+            "type": "switch",
+            "default": true
           }
         ]
       },

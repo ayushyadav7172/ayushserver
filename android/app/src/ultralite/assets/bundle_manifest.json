@@ -1,9 +1,9 @@
 {
   "name": "termux-ffmpeg-studio",
   "version": "1.0.0",
-  "gitCommit": "ec654bcc49a6bf189c4dc1950910d5d06f6d9cd7",
+  "gitCommit": "fc12a401c3a7e6570486cfe4dd1431d40bba712c",
   "bundleFile": "ayushserver_bundle.tgz",
-  "fileCount": 2815,
-  "sizeBytes": 10597063,
-  "sha256": "bfd1abfc360618e226cf158a77b050d9be9b694d8980f0f8f3f99cb77b3b682b"
+  "fileCount": 2816,
+  "sizeBytes": 10619729,
+  "sha256": "18ce6ef3c32b85c46b939d5806091b51ad622a80106f5078366dbbe8b7193f93"
 }

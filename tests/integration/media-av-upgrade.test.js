@@ -107,6 +107,51 @@ describe('Media Studio A/V Upgrade: Independent Video/Audio Controls & Compatibi
       '-y', fixtures.audioMp3
     ], { stdio: 'ignore' });
 
+    // 7. MKV with H.264 + AAC 5.1
+    fixtures.mkvAac51 = path.join(fixtureDir, 'src_aac51.mkv');
+    execFileSync(ffmpeg, [
+      '-f', 'lavfi', '-i', 'testsrc=duration=1.5:size=320x240:rate=24',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5',
+      '-filter_complex', '[1:a]pan=5.1|FL=c0|FR=c0|FC=c0|LFE=0.5*c0|BL=c0|BR=c0[a51]',
+      '-map', '0:v', '-map', '[a51]',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '256k',
+      '-y', fixtures.mkvAac51
+    ], { stdio: 'ignore' });
+
+    // 8. MKV with H.264 + AC3 5.1 & multiple SRT subtitle tracks
+    fixtures.mkvAc351Subs = path.join(fixtureDir, 'src_ac351_subs.mkv');
+    const sub1 = path.join(fixtureDir, 'sub1.srt');
+    const sub2 = path.join(fixtureDir, 'sub2.srt');
+    fs.writeFileSync(sub1, '1\n00:00:00,000 --> 00:00:01,200\nEnglish subtitle line\n');
+    fs.writeFileSync(sub2, '1\n00:00:00,000 --> 00:00:01,200\nHindi subtitle line\n');
+    execFileSync(ffmpeg, [
+      '-f', 'lavfi', '-i', 'testsrc=duration=1.5:size=320x240:rate=24',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5',
+      '-i', sub1,
+      '-i', sub2,
+      '-filter_complex', '[1:a]pan=5.1|FL=c0|FR=c0|FC=c0|LFE=0.5*c0|BL=c0|BR=c0[a51]',
+      '-map', '0:v', '-map', '[a51]', '-map', '2:s', '-map', '3:s',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      '-c:a', 'ac3', '-b:a', '384k',
+      '-c:s', 'subrip',
+      '-metadata:s:s:0', 'language=eng',
+      '-metadata:s:s:1', 'language=hin',
+      '-y', fixtures.mkvAc351Subs
+    ], { stdio: 'ignore' });
+
+    // 9. MKV with HEVC + DTS 5.1
+    fixtures.mkvHevcDts51 = path.join(fixtureDir, 'src_hevc_dts51.mkv');
+    execFileSync(ffmpeg, [
+      '-f', 'lavfi', '-i', 'testsrc=duration=1.5:size=320x240:rate=24',
+      '-f', 'lavfi', '-i', 'sine=frequency=520:duration=1.5',
+      '-filter_complex', '[1:a]pan=5.1|FL=c0|FR=c0|FC=c0|LFE=0.5*c0|BL=c0|BR=c0[a51]',
+      '-map', '0:v', '-map', '[a51]',
+      '-c:v', 'libx265', '-preset', 'ultrafast',
+      '-c:a', 'dca', '-strict', '-2',
+      '-y', fixtures.mkvHevcDts51
+    ], { stdio: 'ignore' });
+
     server = http.createServer(app);
     await new Promise((resolve) => {
       server.listen(0, '127.0.0.1', () => {
@@ -236,7 +281,8 @@ describe('Media Studio A/V Upgrade: Independent Video/Audio Controls & Compatibi
     assert.ok(args.includes('aac_low'));
     assert.ok(args.includes('160k'));
     assert.ok(args.includes('48000'));
-    assert.ok(args.includes('volume=1.25'));
+    assert.ok(args.some((a) => a.includes('volume=1.25')));
+    assert.ok(args.some((a) => a.includes('alimiter=limit=0.98')));
   });
 
   test('API: GET /api/ffmpeg/capabilities reports available encoders & container rules', async () => {
@@ -464,5 +510,88 @@ describe('Media Studio A/V Upgrade: Independent Video/Audio Controls & Compatibi
     assert.equal(aLarge.codec_name, 'aac');
     assert.equal(aLarge.sample_rate, '44100');
     assert.equal(aLarge.channels, 2);
+  });
+
+  test('Scenario 10: 5.1 AAC, AC3 5.1, and HEVC+DTS 5.1 downmix to Stereo AAC-LC 48kHz in Browser Safe MP4', async () => {
+    for (const srcPath of [fixtures.mkvAac51, fixtures.mkvAc351Subs, fixtures.mkvHevcDts51]) {
+      const { post } = await runDirectAndAwaitCompletion({
+        filePath: srcPath,
+        operations: {
+          format: { enabled: true, format: 'mp4' },
+          output: { browserCompatible: true, faststart: true },
+          isLosslessCopy: true
+        }
+      });
+      const probe = runFfprobe(post.outputPath);
+      const v = probe.streams.find((s) => s.codec_type === 'video');
+      const a = probe.streams.find((s) => s.codec_type === 'audio');
+      assert.equal(v.codec_name, 'h264');
+      assert.equal(v.pix_fmt, 'yuv420p');
+      assert.equal(a.codec_name, 'aac');
+      assert.equal(a.profile, 'LC');
+      assert.equal(a.channels, 2);
+      assert.equal(a.sample_rate, '48000');
+      assert.ok(post.warnings.some((w) => /downmix/i.test(w)));
+    }
+  });
+
+  test('Scenario 11: Multi-Audio Browser Safe MP4 selects single default/chosen track vs MKV preserves all', async () => {
+    // Browser Safe MP4 singleDefaultTrackOnly with chosen alternative track 0:2 (jpn)
+    const { post: safeMp4 } = await runDirectAndAwaitCompletion({
+      filePath: fixtures.mkvMultiAudio,
+      operations: {
+        format: { enabled: true, format: 'mp4' },
+        output: { browserCompatible: true, singleDefaultAudioOnly: true },
+        audio: { enabled: true, codec: 'aac', bitrate: '192k', sampleRate: '48000', channels: 'stereo', defaultTrack: '0:2', singleDefaultTrackOnly: true }
+      },
+      audioTracks: ['0:1', '0:2']
+    });
+    const pSafe = runFfprobe(safeMp4.outputPath);
+    const aSafe = pSafe.streams.filter((s) => s.codec_type === 'audio');
+    assert.equal(aSafe.length, 1);
+    assert.equal(aSafe[0].tags?.language, 'jpn');
+    assert.ok(safeMp4.warnings.some((w) => /primary audio track/i.test(w)));
+
+    // MKV preserves both selected tracks + language metadata
+    const { post: mkvOut } = await runDirectAndAwaitCompletion({
+      filePath: fixtures.mkvMultiAudio,
+      operations: {
+        format: { enabled: true, format: 'mkv' },
+        audio: { enabled: true, codec: 'aac', bitrate: '192k' }
+      },
+      audioTracks: ['0:1', '0:2']
+    });
+    const pMkv = runFfprobe(mkvOut.outputPath);
+    const aMkv = pMkv.streams.filter((s) => s.codec_type === 'audio');
+    assert.equal(aMkv.length, 2);
+    assert.equal(aMkv[0].tags?.language, 'eng');
+    assert.equal(aMkv[1].tags?.language, 'jpn');
+  });
+
+  test('Scenario 12: Multi-subtitle SRT preservation (mov_text in MP4) & Volume adjustment with limiter', async () => {
+    const { post } = await runDirectAndAwaitCompletion({
+      filePath: fixtures.mkvAc351Subs,
+      operations: {
+        format: { enabled: true, format: 'mp4' },
+        output: { browserCompatible: true },
+        audio: { enabled: true, codec: 'aac', bitrate: '192k', sampleRate: '48000', channels: 'stereo', volume: '1.5' }
+      },
+      subtitleConfig: {
+        mode: 'keep',
+        tracks: ['0:2', '0:3']
+      }
+    });
+    assert.ok(post.commandString.includes('alimiter=limit=0.98'));
+    const probe = runFfprobe(post.outputPath);
+    const subs = probe.streams.filter((s) => s.codec_type === 'subtitle');
+    assert.equal(subs.length, 2);
+    assert.equal(subs[0].codec_name, 'mov_text');
+    assert.equal(subs[0].tags?.language, 'eng');
+    assert.equal(subs[1].tags?.language, 'hin');
+
+    // Verify expectAudio validation flags missing audio strictly as valid=false
+    const noAudioFailCheck = await verifyConvertedOutput(fixtures.mp4NoAudio, { expectVideo: true, expectAudio: true, targetFormat: 'mp4' });
+    assert.equal(noAudioFailCheck.valid, false);
+    assert.ok(noAudioFailCheck.errors.some((e) => /missing expected audio/i.test(e)));
   });
 });

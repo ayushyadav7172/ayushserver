@@ -25,7 +25,11 @@ class StudioUiSchemaTest {
         assertEquals(6, schema.home.blocks.size)
         assertEquals(6, schema.dashboard.blocks.size)
         assertTrue(schema.mediaStudio.quickPresets.isNotEmpty())
-        assertTrue(schema.mediaStudio.operations.size >= 4)
+        assertTrue(schema.mediaStudio.operations.size >= 5)
+        val audioOp = schema.mediaStudio.operations.firstOrNull { it.id == "audio" }
+        assertTrue(audioOp != null && audioOp.enabledByDefault)
+        val audioKeys = audioOp?.fields?.map { it.key }.orEmpty()
+        assertTrue(audioKeys.containsAll(listOf("codec", "qualityPreset", "bitrate", "sampleRate", "channels", "volume")))
         assertEquals(8, schema.pdfStudio.tools.size)
         assertEquals(5, schema.imageStudio.tools.size)
     }
