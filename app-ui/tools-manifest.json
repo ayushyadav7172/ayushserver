@@ -102,6 +102,23 @@
           "smokeArg": "-v"
         }
       ]
+    },
+    {
+      "packageName": "jq",
+      "displayName": "jq JSON Processor",
+      "required": false,
+      "includeInFullApk": false,
+      "bundledVersion": "1.8.2",
+      "binaries": [
+        {
+          "name": "jq",
+          "shortName": "jq",
+          "usrRelPath": "bin/jq",
+          "bundledSo": "libayush_jq.so",
+          "envVar": "AYUSHSERVER_BIN_JQ",
+          "smokeArg": "--version"
+        }
+      ]
     }
   ]
 }
