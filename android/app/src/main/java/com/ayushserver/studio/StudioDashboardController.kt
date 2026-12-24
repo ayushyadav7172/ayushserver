@@ -295,9 +295,13 @@ class StudioDashboardController(
                 "button_row" -> {
                     val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                     val btns = block.buttons.filter { it.visible }
+                    val compactRow = btns.size >= 4
                     btns.forEachIndexed { idx, spec ->
                         val b = DynamicActionExecutor.createStyledButton(context, spec).apply {
-                            textSize = 13f
+                            textSize = if (compactRow) 11.5f else 13f
+                            minWidth = 0
+                            minimumWidth = 0
+                            if (compactRow) setPadding(dp(6), dp(2), dp(6), dp(2))
                             minHeight = dp(44)
                             minimumHeight = dp(44)
                             setOnClickListener {

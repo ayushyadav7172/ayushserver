@@ -66,6 +66,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".LiveAnalyticsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".MoreAppsActivity"
             android:exported="false" />
 
