@@ -8,7 +8,7 @@ DIST_DIR="$ANDROID_DIR/dist"
 
 mkdir -p "$DIST_DIR"
 
-FLAVOR="${1:-ultralite}"
+FLAVOR="${1:-full}"
 echo "[1/4] Bundling AyushServer production backend..."
 python3 "$SCRIPT_DIR/bundle_backend.py" \
   --repo-root "$REPO_ROOT" \

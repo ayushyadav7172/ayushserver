@@ -24,8 +24,8 @@ This repository contains the **AyushServer** Node.js/Express backend, WebUI (`pu
 - **Commands:**
   - Backend & API tests: `npm test`
   - Android unit tests only: `cd android && JAVA_HOME=/data/data/com.termux/files/usr/lib/jvm/java-17-openjdk ./gradlew --no-daemon -Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2 testFullDebugUnitTest`
-  - Full APK (pre-bundles all `"includeInFullApk": true` tools): `bash android/scripts/build_apks.sh full`
-  - UltraLite APK (no bundled native binaries): `bash android/scripts/build_apks.sh ultralite`
+  - **DEFAULT APK FLAVOR:** ALWAYS build the **`full` APK** flavor (`bash android/scripts/build_apks.sh full`, which is also the default when running `bash android/scripts/build_apks.sh` without arguments) unless the user explicitly asks for `ultralite`.
+  - UltraLite APK (no bundled native binaries, only if explicitly requested): `bash android/scripts/build_apks.sh ultralite`
   - Always copy built release APKs to `/sdcard/Download/AyushServer-<version>-<flavor>-release.apk`.
 - **Save User Mobile Data on GitHub Push:**
   - After building locally, APKs live in `android/dist/` and `/sdcard/Download/`. Restore regenerated `android/app/src/main/assets/ayushserver_bundle.tgz`, `bundle_manifest.json`, `android/app/src/main/assets/native_share`, and `android/app/src/main/jniLibs/` back to git `HEAD` before committing so `git push` only transfers small source/UI/manifest diffs.
