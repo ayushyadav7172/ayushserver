@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.8.2-dev9",
+  "uiVersion": "1.8.2-dev9.1",
   "appTitle": "AyushServer Studio",
   "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
   "announcement": "",
@@ -1055,9 +1055,9 @@
         "type": "button_row",
         "visible": true,
         "buttons": [
-          { "id": "refresh_metrics", "label": "Refresh", "style": "action_red", "action": "dashboard:refresh", "weight": 0.85 },
-          { "id": "live_analytics", "label": "Live Analytics", "style": "primary", "action": "open_screen:live_analytics", "weight": 1.25 },
-          { "id": "native_tools", "label": "Native Tools", "style": "tonal", "action": "open_screen:native_tools", "weight": 1.1 }
+          { "id": "refresh_metrics", "label": "Refresh", "style": "action_red", "action": "dashboard:refresh", "weight": 1 },
+          { "id": "live_analytics", "label": "Live Analytics", "style": "primary", "action": "open_screen:live_analytics", "weight": 1 },
+          { "id": "native_tools", "label": "Native Tools", "style": "tonal", "action": "open_screen:native_tools", "weight": 1 }
         ]
       },
       {
@@ -1067,14 +1067,20 @@
         "buttons": [
           { "id": "updates", "label": "Updates", "style": "tonal", "action": "open_screen:update_manager", "weight": 1 },
           { "id": "settings", "label": "Settings", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 },
-          { "id": "more_apps", "label": "More Apps", "style": "tonal", "action": "open_screen:more_apps", "weight": 1.05 },
-          { "id": "about", "label": "About", "style": "outlined", "action": "open_about", "weight": 0.85 }
+          { "id": "more_apps", "label": "More Apps", "style": "tonal", "action": "open_screen:more_apps", "weight": 1 }
+        ]
+      },
+      {
+        "id": "dash_extra_actions",
+        "type": "button_row",
+        "visible": true,
+        "buttons": [
+          { "id": "about", "label": "About", "style": "outlined", "action": "open_about", "weight": 1 }
         ]
       },
       { "id": "jobs", "type": "jobs", "title": "Queue & Recent Jobs", "visible": true },
       { "id": "cleanup", "type": "cleanup", "title": "Storage Cleanup", "visible": true },
-      { "id": "backup", "type": "backup", "title": "SQLite Database Backups", "visible": true },
-      { "id": "tools", "type": "tools", "title": "System & Engines", "visible": false }
+      { "id": "backup", "type": "backup", "title": "SQLite Database Backups", "visible": true }
     ]
   }
 }
