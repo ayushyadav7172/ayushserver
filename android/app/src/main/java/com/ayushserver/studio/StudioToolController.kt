@@ -43,6 +43,7 @@ class StudioToolController(
 
     private var lastRenderedResult: StudioResultSnapshot? = null
     private var collectorStarted: Boolean = false
+    private var submitIdleLabel: String = "Run"
 
     private val pdfExts = setOf(".pdf")
     private val imageExts = setOf(".jpg", ".jpeg", ".png", ".webp", ".avif", ".tiff", ".tif")
@@ -172,8 +173,10 @@ class StudioToolController(
 
         // File Picker Row
         val pickRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnPick = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
-            text = s.pickLabel
+        val btnPick = DynamicActionExecutor.createStyledButton(
+            context,
+            UiButtonSpec(label = s.pickLabel, style = "primary")
+        ).apply {
             setOnClickListener {
                 val tool = currentTool() ?: return@setOnClickListener
                 val multi = tool.fileMode != "single_pdf"
@@ -184,8 +187,10 @@ class StudioToolController(
                 onRequestPickFiles(mimes, multi)
             }
         }
-        val btnBrowse = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = s.browseLabel
+        val btnBrowse = DynamicActionExecutor.createStyledButton(
+            context,
+            UiButtonSpec(label = s.browseLabel, style = "outlined")
+        ).apply {
             setOnClickListener {
                 val tool = currentTool() ?: return@setOnClickListener
                 val multi = tool.fileMode != "single_pdf"
@@ -209,8 +214,10 @@ class StudioToolController(
                 }
             }
         }
-        val btnClear = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = s.clearLabel
+        val btnClear = DynamicActionExecutor.createStyledButton(
+            context,
+            UiButtonSpec(label = s.clearLabel, style = "outlined")
+        ).apply {
             visibility = if (s.showClearButton) View.VISIBLE else View.GONE
             setOnClickListener {
                 StudioSessionState.updateTool(studioKind) {
@@ -272,7 +279,10 @@ class StudioToolController(
         }
         inner.addView(txtErrorBanner)
 
-        btnSubmit = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
+        btnSubmit = DynamicActionExecutor.createStyledButton(
+            context,
+            UiButtonSpec(label = submitIdleLabel, style = "action_red")
+        ).apply {
             textSize = 15f
             setOnClickListener { executeActiveTool() }
         }
@@ -303,18 +313,30 @@ class StudioToolController(
 
     private fun renderToolHeaderAndFields(index: Int) {
         val tool = schema?.tools?.getOrNull(index) ?: return
+        val density = context.resources.displayMetrics.density
         toolButtons.forEachIndexed { idx, btn ->
             val selected = idx == index
-            btn.setBackgroundColor(
-                ContextCompat.getColor(context, if (selected) R.color.selected_bg else R.color.bg_secondary)
+            btn.backgroundTintList = ContextCompat.getColorStateList(
+                context,
+                if (selected) R.color.selected_bg else R.color.bg_elevated
             )
             btn.setTextColor(
                 ContextCompat.getColor(context, if (selected) R.color.selected_fg else R.color.text_primary)
             )
+            btn.strokeColor = ContextCompat.getColorStateList(
+                context,
+                if (selected) R.color.selected_bg else R.color.stroke_subtle
+            )
+            btn.strokeWidth = (1.2f * density).toInt()
         }
         txtToolTitle?.text = if (tool.tag.isNotBlank()) "${tool.title}  [${tool.tag}]" else tool.title
         txtToolDesc?.text = tool.description
-        btnSubmit?.text = tool.submitLabel
+        submitIdleLabel = tool.submitLabel
+        btnSubmit?.let { btn ->
+            if (!StudioSessionState.toolFlow(studioKind).value.isRunning) {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE, submitIdleLabel)
+            }
+        }
 
         formController = DynamicFormController(context)
         fieldsContainer?.let { formController.renderFields(it, tool.fields) }
@@ -345,7 +367,13 @@ class StudioToolController(
         } else {
             txtStatus?.visibility = View.GONE
         }
-        btnSubmit?.isEnabled = !snap.isRunning
+        btnSubmit?.let { btn ->
+            if (snap.isRunning) {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.WORKING_GREEN, "Working...")
+            } else {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE, submitIdleLabel)
+            }
+        }
 
         if (!snap.errorMessage.isNullOrBlank()) {
             txtErrorBanner?.text = snap.errorMessage

@@ -61,10 +61,10 @@
     </style>
 
     <style name="Widget.AyushServer.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
-        <item name="backgroundTint">@color/bg_secondary</item>
+        <item name="backgroundTint">@color/bg_elevated</item>
         <item name="android:textColor">@color/text_primary</item>
         <item name="strokeColor">@color/stroke_subtle</item>
-        <item name="strokeWidth">1dp</item>
+        <item name="strokeWidth">1.25dp</item>
         <item name="cornerRadius">12dp</item>
     </style>
 

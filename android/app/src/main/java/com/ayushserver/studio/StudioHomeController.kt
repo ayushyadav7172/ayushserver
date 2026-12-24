@@ -54,6 +54,7 @@ class StudioHomeController(
     private var txtDynamicUiInfo: TextView? = null
     private var txtRuntimeSummary: TextView? = null
     private var btnSyncCard: MaterialButton? = null
+    private var syncCardIdleLabel: String = "Sync Now"
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).roundToInt()
 
@@ -66,7 +67,13 @@ class StudioHomeController(
     }
 
     fun setSyncing(syncing: Boolean, progressText: String? = null) {
-        btnSyncCard?.isEnabled = !syncing
+        btnSyncCard?.let { btn ->
+            if (syncing) {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.WORKING_BLUE, "Syncing...")
+            } else {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE, syncCardIdleLabel)
+            }
+        }
         if (!progressText.isNullOrBlank()) {
             txtDynamicUiInfo?.text = progressText
         } else if (!syncing) {
@@ -402,12 +409,31 @@ class StudioHomeController(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        inner.addView(TextView(context).apply {
+        val btnSpec = block.buttons.firstOrNull() ?: UiButtonSpec(
+            label = "Sync Now",
+            style = "action_red",
+            action = "sync_github"
+        )
+        syncCardIdleLabel = if (btnSpec.label.length > 16) "Sync Now" else btnSpec.label
+        val hdrRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        hdrRow.addView(TextView(context).apply {
             text = block.title.ifBlank { "Dynamic UI & GitHub Live Sync" }
             textSize = 15f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
         })
+        btnSyncCard = DynamicActionExecutor.createCompactActionButton(context, syncCardIdleLabel).apply {
+            setOnClickListener { DynamicActionExecutor.execute(context, scope, btnSpec.action, host) }
+        }
+        hdrRow.addView(btnSyncCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        inner.addView(hdrRow)
+
         txtDynamicUiInfo = TextView(context).apply {
             text = "Loading UI schema status..."
             textSize = 12f
@@ -415,21 +441,6 @@ class StudioHomeController(
             setPadding(0, dp(6), 0, 0)
         }
         inner.addView(txtDynamicUiInfo)
-
-        val btnSpec = block.buttons.firstOrNull() ?: UiButtonSpec(
-            label = "Sync Dynamic UI & Backend from GitHub",
-            style = "tonal",
-            action = "sync_github"
-        )
-        btnSyncCard = DynamicActionExecutor.createStyledButton(context, btnSpec).apply {
-            setOnClickListener { DynamicActionExecutor.execute(context, scope, btnSpec.action, host) }
-        }
-        inner.addView(
-            btnSyncCard,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
-            }
-        )
         card.addView(inner)
         return card
     }
@@ -495,39 +506,48 @@ class StudioHomeController(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        inner.addView(TextView(context).apply {
-            text = block.title.ifBlank { "Live Status" }
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-        })
+        val (hdrRow, btn) = run {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val title = TextView(context).apply {
+                text = block.title.ifBlank { "Live Status" }
+                textSize = 15f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(8)
+                }
+            }
+            val compactBtn = DynamicActionExecutor.createCompactActionButton(context, "Fetch")
+            row.addView(title)
+            row.addView(compactBtn)
+            row to compactBtn
+        }
+        inner.addView(hdrRow)
         val txtBody = TextView(context).apply {
-            text = block.subtitle.ifBlank { "Tap Refresh to fetch ${block.endpoint}" }
+            text = block.subtitle.ifBlank { "Tap Fetch to load ${block.endpoint}" }
             textSize = 12f
             typeface = Typeface.MONOSPACE
             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
             setPadding(0, dp(6), 0, 0)
         }
         inner.addView(txtBody)
-        val btn = DynamicActionExecutor.createStyledButton(
-            context,
-            UiButtonSpec(label = "Fetch", style = "outlined")
-        ).apply {
-            setOnClickListener {
-                scope.launch {
-                    try {
-                        LocalStudioApiClient.ensureServerRunning(context)
-                        val res = LocalStudioApiClient.requestJson("GET", block.endpoint)
-                        txtBody.text = res.toString(2).take(600)
-                    } catch (e: Exception) {
-                        txtBody.text = "Error: ${e.message}"
-                    }
+        btn.setOnClickListener {
+            scope.launch {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.WORKING_BLUE, "Loading...")
+                try {
+                    LocalStudioApiClient.ensureServerRunning(context)
+                    val res = LocalStudioApiClient.requestJson("GET", block.endpoint)
+                    txtBody.text = res.toString(2).take(600)
+                } catch (e: Exception) {
+                    txtBody.text = "Error: ${e.message}"
+                } finally {
+                    DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE, "Fetch")
                 }
             }
         }
-        inner.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(8)
-        })
         card.addView(inner)
         return card
     }

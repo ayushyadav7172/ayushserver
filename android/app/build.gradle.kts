@@ -20,8 +20,8 @@ android {
         minSdk = 26
         // targetSdk 28 allows executing Termux APT-updated binaries from filesDir/usr/bin (Termux W^X model)
         targetSdk = 28
-        versionCode = 29
-        versionName = "1.8.2-dev5"
+        versionCode = 30
+        versionName = "1.8.2-dev6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

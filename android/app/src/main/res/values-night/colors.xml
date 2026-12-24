@@ -29,6 +29,7 @@
     <color name="action_start_green_pressed">#15803D</color>
     <color name="action_stop_red">#DC2626</color>
     <color name="action_stop_red_pressed">#B91C1C</color>
+    <color name="action_idle_red_stroke">#F87171</color>
     <color name="action_restart_blue">#3B82F6</color>
     <color name="action_restart_blue_pressed">#2563EB</color>
     <color name="action_disabled_fg">#7E7868</color>

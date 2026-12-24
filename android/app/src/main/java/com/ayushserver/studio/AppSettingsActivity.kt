@@ -1,8 +1,10 @@
 package com.ayushserver.studio
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -14,6 +16,42 @@ class AppSettingsActivity : AppCompatActivity() {
 
     companion object {
         private const val WEBSITE_URL = "https://ayushserver.dpdns.org"
+
+        fun showAboutDialog(context: Context) {
+            val prefs = ServerPreferences(context)
+            val edition = if (BuildConfig.IS_ULTRA_LITE) "Ultra-Lite" else "Full"
+            val aboutBinding = DialogAboutBinding.inflate(LayoutInflater.from(context))
+            val githubUrl = "https://github.com/${prefs.githubRepo}"
+
+            aboutBinding.txtAboutVersion.text =
+                "v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) • $edition • MIT License"
+            aboutBinding.txtAboutGithubUrl.text = githubUrl
+
+            val dialog = AlertDialog.Builder(context)
+                .setView(aboutBinding.root)
+                .create()
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+            aboutBinding.btnAboutGithub.setOnClickListener {
+                openUrl(context, githubUrl)
+            }
+            aboutBinding.btnAboutWebsite.setOnClickListener {
+                openUrl(context, WEBSITE_URL)
+            }
+            aboutBinding.btnAboutClose.setOnClickListener {
+                dialog.dismiss()
+            }
+
+            dialog.show()
+        }
+
+        private fun openUrl(context: Context, url: String) {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (e: Exception) {
+                Toast.makeText(context, "No browser found to open $url", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private lateinit var binding: ActivityAppSettingsBinding
@@ -53,40 +91,6 @@ class AppSettingsActivity : AppCompatActivity() {
         binding.btnOpenNetworkSetup.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-
-        binding.btnOpenUpdateManager.setOnClickListener {
-            startActivity(Intent(this, UpdateManagerActivity::class.java))
-        }
-
-        binding.btnOpenAbout.setOnClickListener {
-            showAboutDialog(prefs.githubRepo, edition)
-        }
-    }
-
-    private fun showAboutDialog(githubRepo: String, edition: String) {
-        val aboutBinding = DialogAboutBinding.inflate(layoutInflater)
-        val githubUrl = "https://github.com/$githubRepo"
-
-        aboutBinding.txtAboutVersion.text =
-            "v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) • $edition • MIT License"
-        aboutBinding.txtAboutGithubUrl.text = githubUrl
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(aboutBinding.root)
-            .create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        aboutBinding.btnAboutGithub.setOnClickListener {
-            openExternalUrl(githubUrl)
-        }
-        aboutBinding.btnAboutWebsite.setOnClickListener {
-            openExternalUrl(WEBSITE_URL)
-        }
-        aboutBinding.btnAboutClose.setOnClickListener {
-            dialog.dismiss()
-        }
-
-        dialog.show()
     }
 
     private fun updateThemeRowHighlights(selectedId: Int) {
@@ -103,15 +107,6 @@ class AppSettingsActivity : AppCompatActivity() {
                 if (isSelected) R.drawable.bg_selected_olive_row else R.drawable.bg_unselected_row
             )
             button.setTextColor(if (isSelected) selectedText else normalText)
-        }
-    }
-
-    private fun openExternalUrl(url: String) {
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            startActivity(intent)
-        } catch (e: Exception) {
-            Toast.makeText(this, "No browser found to open $url", Toast.LENGTH_SHORT).show()
         }
     }
 }

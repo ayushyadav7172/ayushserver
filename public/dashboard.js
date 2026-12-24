@@ -708,6 +708,7 @@
   if (btnTriggerCleanup) {
     btnTriggerCleanup.addEventListener('click', async () => {
       btnTriggerCleanup.disabled = true;
+      btnTriggerCleanup.classList.add('is-working');
       btnTriggerCleanup.textContent = 'Cleaning...';
       try {
         const res = await fetch('/api/cleanup/run', {
@@ -721,6 +722,7 @@
         alert('Cleanup error: ' + e.message);
       } finally {
         btnTriggerCleanup.disabled = false;
+        btnTriggerCleanup.classList.remove('is-working');
         btnTriggerCleanup.textContent = 'Run Cleanup';
       }
     });

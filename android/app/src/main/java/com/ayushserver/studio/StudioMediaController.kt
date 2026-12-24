@@ -74,7 +74,9 @@ class StudioMediaController(
     private var txtErrorBanner: TextView? = null
     private var resultContainer: LinearLayout? = null
     private var btnRunMedia: MaterialButton? = null
+    private var btnCustomRun: MaterialButton? = null
     private var btnCancelJob: MaterialButton? = null
+    private var runMediaIdleLabel: String = "Run Media Operations"
 
     private var lastRenderedResult: StudioResultSnapshot? = null
     private var lastRenderedProbe: JSONObject? = null
@@ -246,7 +248,20 @@ class StudioMediaController(
 
         updateConversionSummary()
 
-        btnRunMedia?.isEnabled = !snap.isRunning
+        btnRunMedia?.let { btn ->
+            if (snap.isRunning) {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.WORKING_GREEN, "Working...")
+            } else {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE, runMediaIdleLabel)
+            }
+        }
+        btnCustomRun?.let { btn ->
+            if (snap.isRunning) {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.WORKING_BLUE, "Running...")
+            } else {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE, "Run")
+            }
+        }
         if (snap.isRunning) {
             progressCard?.visibility = View.VISIBLE
             txtProgressTitle?.text = snap.activeJobTitle
@@ -763,8 +778,11 @@ class StudioMediaController(
         rootContainer.addView(summaryCard, cardLp())
 
         // Run Operations Button
-        btnRunMedia = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonStyle).apply {
-            text = s.runLabel
+        runMediaIdleLabel = s.runLabel.ifBlank { "Run Media Operations" }
+        btnRunMedia = DynamicActionExecutor.createStyledButton(
+            context,
+            UiButtonSpec(label = runMediaIdleLabel, style = "action_red")
+        ).apply {
             textSize = 15f
             setOnClickListener { runMultiOp() }
         }
@@ -781,12 +799,22 @@ class StudioMediaController(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        customInner.addView(TextView(context).apply {
+        val customHdr = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        customHdr.addView(TextView(context).apply {
             text = s.customCommandTitle
             textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         })
+        btnCustomRun = DynamicActionExecutor.createCompactActionButton(context, "Run").apply {
+            setOnClickListener { runCustomCommand() }
+        }
+        customHdr.addView(btnCustomRun)
+        customInner.addView(customHdr)
         if (s.customCommands.isNotEmpty()) {
             val tplScroll = HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
@@ -794,8 +822,10 @@ class StudioMediaController(
             }
             val tplRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             for (tpl in s.customCommands) {
-                val btn = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    text = tpl.label
+                val btn = DynamicActionExecutor.createStyledButton(
+                    context,
+                    UiButtonSpec(label = tpl.label, style = "outlined")
+                ).apply {
                     textSize = 11.5f
                     setOnClickListener { customCmdEdit?.setText(tpl.command) }
                 }
@@ -815,11 +845,6 @@ class StudioMediaController(
         }
         til.addView(customCmdEdit)
         customInner.addView(til, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        val btnCustom = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Run Custom Command"
-            setOnClickListener { runCustomCommand() }
-        }
-        customInner.addView(btnCustom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         customCard.addView(customInner)
         rootContainer.addView(customCard, cardLp())
 

@@ -22,21 +22,66 @@ interface DynamicHostCallbacks {
     fun onRefreshDashboardRequested()
 }
 
+enum class ActionButtonPhase { IDLE, WORKING_BLUE, WORKING_GREEN }
+
 object DynamicActionExecutor {
+
+    fun setActionPhase(
+        context: Context,
+        button: MaterialButton,
+        phase: ActionButtonPhase,
+        label: String? = null
+    ) {
+        val density = context.resources.displayMetrics.density
+        val bgRes = when (phase) {
+            ActionButtonPhase.IDLE -> R.color.action_stop_red
+            ActionButtonPhase.WORKING_BLUE -> R.color.action_restart_blue
+            ActionButtonPhase.WORKING_GREEN -> R.color.action_start_green
+        }
+        val strokeRes = when (phase) {
+            ActionButtonPhase.IDLE -> R.color.action_idle_red_stroke
+            else -> R.color.button_action_stroke
+        }
+        button.isEnabled = true
+        button.isClickable = (phase == ActionButtonPhase.IDLE)
+        button.alpha = 1f
+        button.backgroundTintList = ContextCompat.getColorStateList(context, bgRes)
+        button.setTextColor(android.graphics.Color.WHITE)
+        button.strokeColor = ContextCompat.getColorStateList(context, strokeRes)
+        button.strokeWidth = (1 * density).toInt()
+        if (label != null) button.text = label
+    }
+
+    fun createCompactActionButton(context: Context, idleLabel: String): MaterialButton {
+        val density = context.resources.displayMetrics.density
+        val wrapped = ContextThemeWrapper(context, R.style.Widget_AyushServer_Button_ServerAction)
+        return MaterialButton(wrapped, null, com.google.android.material.R.attr.materialButtonStyle).apply {
+            text = idleLabel
+            textSize = 12f
+            isAllCaps = false
+            isSingleLine = true
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = (36 * density).toInt()
+            minimumHeight = (36 * density).toInt()
+            setPadding((12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), (4 * density).toInt())
+            setActionPhase(context, this, ActionButtonPhase.IDLE, idleLabel)
+        }
+    }
 
     fun createStyledButton(context: Context, spec: UiButtonSpec): MaterialButton {
         val styleRes = when (spec.style.lowercase()) {
             "primary" -> R.style.Widget_AyushServer_Button_Primary
             "tonal" -> R.style.Widget_AyushServer_Button_Tonal
             "start" -> R.style.Widget_AyushServer_Button_Start
-            "stop" -> R.style.Widget_AyushServer_Button_Stop
+            "stop", "action_red" -> R.style.Widget_AyushServer_Button_Stop
             "restart" -> R.style.Widget_AyushServer_Button_Restart
             "selected" -> R.style.Widget_AyushServer_Button_Selected
             else -> R.style.Widget_AyushServer_Button_Outlined
         }
         val wrapped = ContextThemeWrapper(context, styleRes)
         val attr = when (spec.style.lowercase()) {
-            "primary", "start", "stop", "restart", "selected" -> com.google.android.material.R.attr.materialButtonStyle
+            "primary", "start", "stop", "action_red", "restart", "selected" -> com.google.android.material.R.attr.materialButtonStyle
             else -> com.google.android.material.R.attr.materialButtonOutlinedStyle
         }
         return MaterialButton(wrapped, null, attr).apply {
@@ -45,31 +90,34 @@ object DynamicActionExecutor {
             when (spec.style.lowercase()) {
                 "tonal" -> {
                     backgroundTintList = ContextCompat.getColorStateList(context, R.color.button_tonal_bg)
-                    setTextColor(ContextCompat.getColor(context, R.color.button_tonal_fg))
+                    setTextColor(ContextCompat.getColorStateList(context, R.color.button_tonal_fg))
                     strokeColor = ContextCompat.getColorStateList(context, R.color.stroke_subtle)
-                    strokeWidth = (1 * context.resources.displayMetrics.density).toInt()
+                    strokeWidth = (1.2f * context.resources.displayMetrics.density).toInt()
+                }
+                "outlined" -> {
+                    backgroundTintList = ContextCompat.getColorStateList(context, R.color.bg_elevated)
+                    setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                    strokeColor = ContextCompat.getColorStateList(context, R.color.stroke_subtle)
+                    strokeWidth = (1.2f * context.resources.displayMetrics.density).toInt()
                 }
                 "start" -> {
                     backgroundTintList = ContextCompat.getColorStateList(context, R.color.button_start_bg)
-                    setTextColor(ContextCompat.getColor(context, R.color.button_action_fg))
+                    setTextColor(ContextCompat.getColorStateList(context, R.color.button_action_fg))
                     strokeColor = ContextCompat.getColorStateList(context, R.color.button_action_stroke)
                     strokeWidth = (1 * context.resources.displayMetrics.density).toInt()
                 }
-                "stop" -> {
-                    backgroundTintList = ContextCompat.getColorStateList(context, R.color.button_stop_bg)
-                    setTextColor(ContextCompat.getColor(context, R.color.button_action_fg))
-                    strokeColor = ContextCompat.getColorStateList(context, R.color.button_action_stroke)
-                    strokeWidth = (1 * context.resources.displayMetrics.density).toInt()
+                "stop", "action_red" -> {
+                    setActionPhase(context, this, ActionButtonPhase.IDLE, spec.label)
                 }
                 "restart" -> {
                     backgroundTintList = ContextCompat.getColorStateList(context, R.color.button_restart_bg)
-                    setTextColor(ContextCompat.getColor(context, R.color.button_action_fg))
+                    setTextColor(ContextCompat.getColorStateList(context, R.color.button_action_fg))
                     strokeColor = ContextCompat.getColorStateList(context, R.color.button_action_stroke)
                     strokeWidth = (1 * context.resources.displayMetrics.density).toInt()
                 }
                 "primary" -> {
                     backgroundTintList = ContextCompat.getColorStateList(context, R.color.button_primary_bg)
-                    setTextColor(ContextCompat.getColor(context, R.color.button_primary_fg))
+                    setTextColor(ContextCompat.getColorStateList(context, R.color.button_primary_fg))
                 }
             }
         }
@@ -134,6 +182,9 @@ object DynamicActionExecutor {
                     }
                 }
             }
+            raw.startsWith("open_about") -> {
+                AppSettingsActivity.showAboutDialog(context)
+            }
             raw.startsWith("open_screen:") -> {
                 val target = raw.removePrefix("open_screen:").trim().lowercase()
                 val cls = when (target) {
@@ -143,6 +194,10 @@ object DynamicActionExecutor {
                     "update_manager" -> UpdateManagerActivity::class.java
                     "more_apps" -> MoreAppsActivity::class.java
                     "simple_server" -> SimpleServerActivity::class.java
+                    "about" -> {
+                        AppSettingsActivity.showAboutDialog(context)
+                        return
+                    }
                     else -> null
                 }
                 if (cls != null) {

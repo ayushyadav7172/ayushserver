@@ -119,6 +119,25 @@ body {
   opacity: 0.9;
 }
 
+.btn-action-red {
+  background: var(--dash-danger);
+  color: #ffffff;
+  border-color: var(--dash-danger);
+}
+
+.btn-action-red:hover {
+  opacity: 0.92;
+  background: #b91c1c;
+  border-color: #991b1b;
+}
+
+.btn-action-red.is-working {
+  background: var(--dash-success);
+  color: #ffffff;
+  border-color: var(--dash-success);
+  cursor: wait;
+}
+
 .select-dash {
   background: var(--dash-surface);
   color: var(--dash-text);

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.8.2-dev5.2",
+  "uiVersion": "1.8.2-dev6",
   "appTitle": "AyushServer Studio",
   "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
   "announcement": "",
@@ -61,7 +61,7 @@
         "title": "Dynamic UI & GitHub Live Sync",
         "visible": true,
         "buttons": [
-          { "id": "sync_now", "label": "Sync Dynamic UI & Backend from GitHub", "style": "tonal", "action": "sync_github" }
+          { "id": "sync_now", "label": "Sync Now", "style": "action_red", "action": "sync_github" }
         ]
       },
       {
@@ -1055,7 +1055,7 @@
         "type": "button_row",
         "visible": true,
         "buttons": [
-          { "id": "refresh_metrics", "label": "Refresh Metrics", "style": "primary", "action": "dashboard:refresh", "weight": 1 },
+          { "id": "refresh_metrics", "label": "Refresh Metrics", "style": "action_red", "action": "dashboard:refresh", "weight": 1 },
           { "id": "updates", "label": "Update Manager", "style": "tonal", "action": "open_screen:update_manager", "weight": 1 }
         ]
       },
@@ -1065,7 +1065,8 @@
         "visible": true,
         "buttons": [
           { "id": "settings", "label": "Settings", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 },
-          { "id": "more_apps", "label": "More Apps", "style": "tonal", "action": "open_screen:more_apps", "weight": 1 }
+          { "id": "more_apps", "label": "More Apps", "style": "tonal", "action": "open_screen:more_apps", "weight": 1 },
+          { "id": "about", "label": "About", "style": "outlined", "action": "open_about", "weight": 0.9 }
         ]
       },
       { "id": "jobs", "type": "jobs", "title": "Queue & Recent Jobs", "visible": true },
