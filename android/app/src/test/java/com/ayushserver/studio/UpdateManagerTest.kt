@@ -92,4 +92,27 @@ class UpdateManagerTest {
         assertEquals("7zip", custom[0].packageName)
         assertEquals("AYUSHSERVER_BIN_7Z", custom[0].binaries[0].envVar)
     }
+
+    @Test
+    fun computePrunablePackagesDeletesExclusiveDepsAndKeepsSharedDeps() {
+        val meta = org.json.JSONObject(
+            """
+            {
+              "packages": {
+                "7zip": { "version": "24.09", "userRequested": true, "depends": ["libc++", "lib7zonly"] },
+                "yt-dlp": { "version": "2026.1", "userRequested": true, "depends": ["libc++", "python-yt"] },
+                "libc++": { "version": "27c", "userRequested": false, "depends": [] },
+                "lib7zonly": { "version": "1.0", "userRequested": false, "depends": [] },
+                "python-yt": { "version": "3.12", "userRequested": false, "depends": [] }
+              }
+            }
+            """.trimIndent()
+        )
+        val prunable = TermuxAptUpdater.computePrunablePackages(meta, setOf("7zip"))
+        assertTrue(prunable.contains("7zip"))
+        assertTrue(prunable.contains("lib7zonly"))
+        assertTrue(!prunable.contains("libc++"))
+        assertTrue(!prunable.contains("yt-dlp"))
+        assertTrue(!prunable.contains("python-yt"))
+    }
 }

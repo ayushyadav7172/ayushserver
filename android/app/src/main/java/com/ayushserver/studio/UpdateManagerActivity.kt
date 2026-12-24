@@ -303,6 +303,9 @@ class UpdateManagerActivity : AppCompatActivity() {
                         binding.txtProjectSyncStatus.text = msg
                     }
                 }
+                val prunedTools = TermuxAptUpdater.pruneRemovedToolsAfterSync(this@UpdateManagerActivity)
+                refreshInstalledTermuxToolsLabel()
+                refreshSetupCard()
 
                 if (wasRunning) {
                     NodeForegroundService.startServer(this@UpdateManagerActivity)
@@ -325,6 +328,9 @@ class UpdateManagerActivity : AppCompatActivity() {
                     append("✓ Synced ${syncRes.filesUpdated} updated")
                     if (syncRes.filesRemoved > 0) append(", ${syncRes.filesRemoved} removed")
                     append(" file(s) ($sizeLabel) to ${syncRes.updatedCommitSha.take(7)}!\n")
+                    if (prunedTools.isNotEmpty()) {
+                        append("Removed deleted User Tools from storage: ${prunedTools.joinToString(", ")}\n")
+                    }
                     append("Database, node_modules, and user files preserved.")
                     if (syncRes.dependenciesChanged) {
                         append("\n\nNote: package.json dependencies changed. If new npm modules are required, apply a Backend Bundle (.tgz) update.")

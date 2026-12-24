@@ -192,6 +192,7 @@ object DynamicActionExecutor {
                     "settings" -> SettingsActivity::class.java
                     "app_settings" -> AppSettingsActivity::class.java
                     "update_manager" -> UpdateManagerActivity::class.java
+                    "native_tools" -> NativeToolsActivity::class.java
                     "more_apps" -> MoreAppsActivity::class.java
                     "simple_server" -> SimpleServerActivity::class.java
                     "about" -> {

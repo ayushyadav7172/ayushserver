@@ -62,6 +62,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".NativeToolsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".MoreAppsActivity"
             android:exported="false" />
 

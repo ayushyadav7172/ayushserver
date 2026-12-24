@@ -46,6 +46,20 @@ data class TermuxRepoCheckResult(
     val indexPackagesCount: Int
 )
 
+data class InstalledNativeToolInfo(
+    val packageName: String,
+    val displayName: String,
+    val isSystemTool: Boolean,
+    val isInstalled: Boolean,
+    val hasAptOverride: Boolean,
+    val inManifest: Boolean,
+    val installedVersion: String,
+    val bundledVersion: String,
+    val sourceLabel: String,
+    val binaryNames: List<String>,
+    val userDiskBytes: Long
+)
+
 object TermuxAptUpdater {
 
     val DEFAULT_MIRRORS = listOf(
@@ -60,6 +74,103 @@ object TermuxAptUpdater {
     fun getUsrDir(context: Context): File = File(context.filesDir, "usr")
 
     fun getInstalledStateFile(context: Context): File = File(getUsrDir(context), ".apt_installed.json")
+
+    fun getMetadataFile(context: Context): File = File(getUsrDir(context), ".apt_metadata.json")
+
+    fun isBundledSystemTool(context: Context, spec: DynamicToolSpec): Boolean {
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+        return spec.binaries.any { bin ->
+            bin.bundledSo.isNotBlank() &&
+                File(nativeDir, bin.bundledSo).let { it.exists() && it.canExecute() }
+        }
+    }
+
+    fun isBundledSystemPackage(context: Context, pkg: String): Boolean {
+        val spec = getManagedTools(context).firstOrNull { it.packageName == pkg } ?: return false
+        return isBundledSystemTool(context, spec)
+    }
+
+    fun getAllNativeToolsInfo(context: Context): List<InstalledNativeToolInfo> {
+        val usrDir = getUsrDir(context)
+        val specs = getManagedTools(context)
+        val specMap = specs.associateBy { it.packageName }
+        val installedState = loadPackageState(getInstalledStateFile(context))
+        val metadataRoot = loadMetadataRoot(getMetadataFile(context))
+        val pkgsObj = metadataRoot.optJSONObject("packages") ?: JSONObject()
+
+        val result = mutableListOf<InstalledNativeToolInfo>()
+        for (spec in specs) {
+            val isSys = isBundledSystemTool(context, spec)
+            val primary = spec.binaries.firstOrNull()
+            val hasApt = primary != null && File(usrDir, primary.usrRelPath).let { it.exists() && it.canExecute() }
+            val metaPkg = pkgsObj.optJSONObject(spec.packageName)
+            val aptVer = metaPkg?.optString("version", "")?.takeIf { it.isNotBlank() }
+                ?: installedState.optString(spec.packageName, "")
+            val installed = isSys || hasApt
+            val verLabel = when {
+                hasApt && aptVer.isNotBlank() -> aptVer
+                hasApt -> spec.bundledVersion.ifBlank { "installed" }
+                isSys -> spec.bundledVersion.ifBlank { "1.0.0" }
+                else -> "Not installed"
+            }
+            val srcLabel = when {
+                isSys && hasApt -> "System APK + APT Update"
+                isSys -> "Bundled APK (System)"
+                hasApt -> "Termux APT (User)"
+                else -> "Not installed"
+            }
+            val diskBytes = if (hasApt) computeRecordedDiskBytes(usrDir, metaPkg, spec.binaries.map { it.usrRelPath }) else 0L
+            result.add(
+                InstalledNativeToolInfo(
+                    packageName = spec.packageName,
+                    displayName = spec.displayName,
+                    isSystemTool = isSys,
+                    isInstalled = installed,
+                    hasAptOverride = hasApt,
+                    inManifest = true,
+                    installedVersion = verLabel,
+                    bundledVersion = spec.bundledVersion,
+                    sourceLabel = srcLabel,
+                    binaryNames = spec.binaries.map { it.name },
+                    userDiskBytes = diskBytes
+                )
+            )
+        }
+
+        // Include any user-requested packages recorded in metadata that are no longer in tools-manifest.json
+        val pkgKeys = pkgsObj.keys()
+        while (pkgKeys.hasNext()) {
+            val pkgName = pkgKeys.next()
+            if (specMap.containsKey(pkgName)) continue
+            val pkgObj = pkgsObj.optJSONObject(pkgName) ?: continue
+            if (!pkgObj.optBoolean("userRequested", false)) continue
+            val diskBytes = computeRecordedDiskBytes(usrDir, pkgObj, emptyList())
+            val filesArr = pkgObj.optJSONArray("files")
+            val bins = mutableListOf<String>()
+            if (filesArr != null) {
+                for (i in 0 until filesArr.length()) {
+                    val p = filesArr.optString(i, "")
+                    if (p.startsWith("bin/")) bins.add(p.removePrefix("bin/"))
+                }
+            }
+            result.add(
+                InstalledNativeToolInfo(
+                    packageName = pkgName,
+                    displayName = pkgName,
+                    isSystemTool = false,
+                    isInstalled = true,
+                    hasAptOverride = true,
+                    inManifest = false,
+                    installedVersion = pkgObj.optString("version", "installed"),
+                    bundledVersion = "",
+                    sourceLabel = "Termux APT (Removed from manifest)",
+                    binaryNames = bins,
+                    userDiskBytes = diskBytes
+                )
+            )
+        }
+        return result
+    }
 
     fun isToolInstalled(context: Context, pkg: String): Boolean {
         val spec = getManagedTools(context).firstOrNull { it.packageName == pkg } ?: return false
@@ -164,12 +275,13 @@ object TermuxAptUpdater {
             }
 
             val total = resolved.size
+            val extractedByPkg = linkedMapOf<String, List<String>>()
             resolved.forEachIndexed { idx, pkg ->
                 val pct = 10 + ((idx * 70) / total)
                 onProgress("Downloading ${pkg.name} ${pkg.version} (${idx + 1}/$total)...", pct)
                 val debFile = downloadAndVerifyDeb(mirror, pkg, cacheDir)
                 onProgress("Extracting ${pkg.name}...", pct + 2)
-                extractDebToUsr(debFile, stagingDir)
+                extractedByPkg[pkg.name] = extractDebToUsr(debFile, stagingDir)
             }
 
             onProgress("Verifying updated binaries...", 85)
@@ -177,14 +289,28 @@ object TermuxAptUpdater {
 
             onProgress("Activating updated tools...", 95)
             val stateJson = loadPackageState(File(stagingDir, ".apt_installed.json"))
+            val metadataRoot = loadMetadataRoot(File(stagingDir, ".apt_metadata.json"))
+            val pkgsObj = metadataRoot.optJSONObject("packages") ?: JSONObject().also { metadataRoot.put("packages", it) }
+
             val updatedMap = mutableMapOf<String, String>()
             for (pkg in resolved) {
                 stateJson.put(pkg.name, pkg.version)
+                val prevObj = pkgsObj.optJSONObject(pkg.name)
+                val wasUserReq = prevObj?.optBoolean("userRequested", false) ?: false
+                val isUserReq = targetPackages.contains(pkg.name) || wasUserReq
+                val entryObj = JSONObject()
+                entryObj.put("version", pkg.version)
+                entryObj.put("userRequested", isUserReq)
+                entryObj.put("depends", org.json.JSONArray(pkg.depends))
+                entryObj.put("files", org.json.JSONArray(extractedByPkg[pkg.name] ?: emptyList<String>()))
+                pkgsObj.put(pkg.name, entryObj)
+
                 if (targetPackages.contains(pkg.name)) {
                     updatedMap[pkg.name] = pkg.version
                 }
             }
             File(stagingDir, ".apt_installed.json").writeText(stateJson.toString(2))
+            File(stagingDir, ".apt_metadata.json").writeText(metadataRoot.toString(2))
 
             if (usrDir.exists()) {
                 if (!usrDir.renameTo(backupDir)) {
@@ -350,8 +476,9 @@ object TermuxAptUpdater {
         return debFile
     }
 
-    private fun extractDebToUsr(debFile: File, usrDir: File) {
+    private fun extractDebToUsr(debFile: File, usrDir: File): List<String> {
         val canonicalUsr = usrDir.canonicalPath
+        val extracted = mutableListOf<String>()
         FileInputStream(debFile).use { fis ->
             ArArchiveInputStream(BufferedInputStream(fis, 64 * 1024)).use { ar ->
                 var arEntry = ar.nextEntry
@@ -364,16 +491,22 @@ object TermuxAptUpdater {
                             name.endsWith(".bz2") -> BZip2CompressorInputStream(ar)
                             else -> ar
                         }
-                        extractDataTar(decompressed, usrDir, canonicalUsr)
+                        extractDataTar(decompressed, usrDir, canonicalUsr, extracted)
                         break
                     }
                     arEntry = ar.nextEntry
                 }
             }
         }
+        return extracted
     }
 
-    private fun extractDataTar(stream: InputStream, usrDir: File, canonicalUsr: String) {
+    private fun extractDataTar(
+        stream: InputStream,
+        usrDir: File,
+        canonicalUsr: String,
+        extractedOut: MutableList<String>
+    ) {
         val prefixes = listOf(
             "./data/data/com.termux/files/usr/",
             "data/data/com.termux/files/usr/"
@@ -407,6 +540,7 @@ object TermuxAptUpdater {
                                 entry.linkName
                             }
                             Os.symlink(linkTarget, dest.absolutePath)
+                            extractedOut.add(relPath)
                         }
                         entry.isFile -> {
                             dest.parentFile?.mkdirs()
@@ -421,6 +555,7 @@ object TermuxAptUpdater {
                             if ((entry.mode and 0b001_000_000) != 0 || relPath.startsWith("bin/") || relPath.contains(".so")) {
                                 dest.setExecutable(true, false)
                             }
+                            extractedOut.add(relPath)
                         }
                     }
                 }
@@ -515,6 +650,170 @@ object TermuxAptUpdater {
         } else {
             JSONObject()
         }
+    }
+
+    private fun loadMetadataRoot(file: File): JSONObject {
+        if (!file.exists()) return JSONObject().put("packages", JSONObject())
+        return try {
+            val root = JSONObject(file.readText())
+            if (!root.has("packages")) root.put("packages", JSONObject())
+            root
+        } catch (_: Exception) {
+            JSONObject().put("packages", JSONObject())
+        }
+    }
+
+    private fun computeRecordedDiskBytes(
+        usrDir: File,
+        pkgObj: JSONObject?,
+        fallbackRelPaths: List<String>
+    ): Long {
+        var total = 0L
+        val arr = pkgObj?.optJSONArray("files")
+        if (arr != null && arr.length() > 0) {
+            for (i in 0 until arr.length()) {
+                val rel = arr.optString(i, "")
+                if (rel.isBlank()) continue
+                val f = File(usrDir, rel)
+                if (f.exists() && f.isFile && !isSymlink(f)) {
+                    total += f.length()
+                }
+            }
+            return total
+        }
+        for (rel in fallbackRelPaths) {
+            val f = File(usrDir, rel)
+            if (f.exists() && f.isFile && !isSymlink(f)) {
+                total += f.length()
+            }
+        }
+        return total
+    }
+
+    internal fun computePrunablePackages(metadataRoot: JSONObject, removeRoots: Set<String>): Set<String> {
+        val pkgsObj = metadataRoot.optJSONObject("packages") ?: return emptySet()
+        val allNames = mutableListOf<String>()
+        val keys = pkgsObj.keys()
+        while (keys.hasNext()) allNames.add(keys.next())
+
+        val activeRoots = allNames.filter { name ->
+            !removeRoots.contains(name) && (pkgsObj.optJSONObject(name)?.optBoolean("userRequested", false) == true)
+        }
+        val reachable = HashSet<String>()
+        val queue = ArrayDeque(activeRoots)
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            if (!reachable.add(cur)) continue
+            val depsArr = pkgsObj.optJSONObject(cur)?.optJSONArray("depends") ?: continue
+            for (i in 0 until depsArr.length()) {
+                val d = depsArr.optString(i, "").trim()
+                if (d.isNotEmpty() && pkgsObj.has(d) && !reachable.contains(d)) {
+                    queue.addLast(d)
+                }
+            }
+        }
+        val prunable = linkedSetOf<String>()
+        for (name in allNames) {
+            if (!reachable.contains(name)) prunable.add(name)
+        }
+        return prunable
+    }
+
+    suspend fun uninstallTool(context: Context, packageName: String): Int = withContext(Dispatchers.IO) {
+        val usrDir = getUsrDir(context)
+        if (!usrDir.exists()) return@withContext 0
+
+        val metaFile = getMetadataFile(context)
+        val stateFile = getInstalledStateFile(context)
+        val metadataRoot = loadMetadataRoot(metaFile)
+        val pkgsObj = metadataRoot.optJSONObject("packages") ?: JSONObject()
+        val stateJson = loadPackageState(stateFile)
+
+        val prunable = computePrunablePackages(metadataRoot, setOf(packageName)).toMutableSet()
+        prunable.add(packageName)
+
+        val protectedFiles = HashSet<String>()
+        val allKeys = pkgsObj.keys()
+        while (allKeys.hasNext()) {
+            val name = allKeys.next()
+            if (prunable.contains(name)) continue
+            val filesArr = pkgsObj.optJSONObject(name)?.optJSONArray("files") ?: continue
+            for (i in 0 until filesArr.length()) {
+                val rel = filesArr.optString(i, "")
+                if (rel.isNotBlank()) protectedFiles.add(rel)
+            }
+        }
+
+        val pathsToDelete = linkedSetOf<String>()
+        for (pkg in prunable) {
+            val filesArr = pkgsObj.optJSONObject(pkg)?.optJSONArray("files")
+            if (filesArr != null) {
+                for (i in 0 until filesArr.length()) {
+                    val rel = filesArr.optString(i, "")
+                    if (rel.isNotBlank() && !protectedFiles.contains(rel)) {
+                        pathsToDelete.add(rel)
+                    }
+                }
+            }
+        }
+        // Fallback if binaries were installed before file tracking was added
+        getManagedTools(context).firstOrNull { it.packageName == packageName }?.binaries?.forEach { bin ->
+            if (!protectedFiles.contains(bin.usrRelPath)) {
+                pathsToDelete.add(bin.usrRelPath)
+            }
+        }
+
+        var deletedCount = 0
+        val canonicalUsr = usrDir.canonicalPath
+        for (rel in pathsToDelete) {
+            val f = File(usrDir, rel)
+            val parent = f.parentFile
+            if (f.canonicalPath.startsWith(canonicalUsr + File.separator) && (f.exists() || isSymlink(f))) {
+                if (f.delete()) deletedCount++
+                var dir = parent
+                while (dir != null && dir.canonicalPath != canonicalUsr && dir.canonicalPath.startsWith(canonicalUsr + File.separator)) {
+                    val children = dir.listFiles()
+                    if (children != null && children.isEmpty()) {
+                        dir.delete()
+                        dir = dir.parentFile
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+
+        for (pkg in prunable) {
+            pkgsObj.remove(pkg)
+            stateJson.remove(pkg)
+        }
+        metadataRoot.put("packages", pkgsObj)
+        metaFile.writeText(metadataRoot.toString(2))
+        stateFile.writeText(stateJson.toString(2))
+        deletedCount
+    }
+
+    suspend fun pruneRemovedToolsAfterSync(context: Context): List<String> = withContext(Dispatchers.IO) {
+        val usrDir = getUsrDir(context)
+        if (!usrDir.exists()) return@withContext emptyList()
+        val manifestPkgs = getManagedTools(context).map { it.packageName }.toSet()
+        val metadataRoot = loadMetadataRoot(getMetadataFile(context))
+        val pkgsObj = metadataRoot.optJSONObject("packages") ?: return@withContext emptyList()
+        val toRemove = mutableListOf<String>()
+        val keys = pkgsObj.keys()
+        while (keys.hasNext()) {
+            val pkgName = keys.next()
+            val obj = pkgsObj.optJSONObject(pkgName) ?: continue
+            if (obj.optBoolean("userRequested", false) && !manifestPkgs.contains(pkgName) && !isBundledSystemPackage(context, pkgName)) {
+                toRemove.add(pkgName)
+            }
+        }
+        val removed = mutableListOf<String>()
+        for (pkg in toRemove) {
+            uninstallTool(context, pkg)
+            removed.add(pkg)
+        }
+        removed
     }
 
     /**

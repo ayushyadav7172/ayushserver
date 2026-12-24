@@ -318,16 +318,22 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
                             homeController.setSyncing(true, "[$pct%] $msg")
                         }
                     }
+                    val prunedTools = TermuxAptUpdater.pruneRemovedToolsAfterSync(this@MainActivity)
                     loadAndApplyDynamicSchema()
                     val backendChanged = check.changedRuntimeFiles.any {
                         it.endsWith(".js") || it == "package.json"
                     }
-                    if (backendChanged && ServerStateBus.state.value.status == ServerStatus.RUNNING) {
+                    if ((backendChanged || prunedTools.isNotEmpty()) && ServerStateBus.state.value.status == ServerStatus.RUNNING) {
                         NodeForegroundService.restartServer(this@MainActivity)
+                    }
+                    val extraNote = if (prunedTools.isNotEmpty()) {
+                        " Removed ${prunedTools.size} old tool(s)."
+                    } else {
+                        ""
                     }
                     Toast.makeText(
                         this@MainActivity,
-                        "Synced ${result.filesUpdated} file(s) to ${result.updatedCommitSha.take(7)}!",
+                        "Synced ${result.filesUpdated} file(s) to ${result.updatedCommitSha.take(7)}!$extraNote",
                         Toast.LENGTH_LONG
                     ).show()
                 }
