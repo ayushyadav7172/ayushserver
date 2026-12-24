@@ -6,6 +6,7 @@ plus runtime share assets (Ghostscript resources, Fontconfig, CA certs).
 """
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -31,7 +32,7 @@ SYSTEM_NDK_LIBS = {
     "libOpenSLES.so",
 }
 
-EXECUTABLES = {
+DEFAULT_EXECUTABLES = {
     "node": "libayush_node.so",
     "ffmpeg": "libayush_ffmpeg.so",
     "ffprobe": "libayush_ffprobe.so",
@@ -40,6 +41,22 @@ EXECUTABLES = {
     "pdftoppm": "libayush_pdftoppm.so",
     "pdfinfo": "libayush_pdfinfo.so",
 }
+
+
+def load_executables(manifest_path: Path | None) -> dict[str, str]:
+    if not manifest_path or not manifest_path.exists():
+        return dict(DEFAULT_EXECUTABLES)
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    mapping: dict[str, str] = {}
+    for tool in data.get("tools", []):
+        if not tool.get("includeInFullApk", False):
+            continue
+        for binary in tool.get("binaries", []):
+            name = str(binary.get("name", "")).strip()
+            so_name = str(binary.get("bundledSo", "")).strip()
+            if name and so_name:
+                mapping[name] = so_name
+    return mapping or dict(DEFAULT_EXECUTABLES)
 
 
 def get_needed(elf_path: Path) -> list[str]:
@@ -125,10 +142,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--jnilibs-dir", required=True, help="Output arm64-v8a jniLibs directory")
     parser.add_argument("--assets-share-dir", required=True, help="Output assets/native_share directory")
+    parser.add_argument(
+        "--manifest",
+        default=str(Path(__file__).resolve().parents[2] / "app-ui" / "tools-manifest.json"),
+        help="Path to dynamic app-ui/tools-manifest.json",
+    )
     args = parser.parse_args()
 
     jnilibs_dir = Path(args.jnilibs_dir)
     assets_share_dir = Path(args.assets_share_dir)
+    executables = load_executables(Path(args.manifest))
+
+    for req_cmd in ("readelf", "patchelf"):
+        if not shutil.which(req_cmd):
+            raise RuntimeError(
+                f"Required build tool '{req_cmd}' not found in PATH. Install it via Termux: pkg install -y {req_cmd}"
+            )
 
     if jnilibs_dir.exists():
         shutil.rmtree(jnilibs_dir)
@@ -139,7 +168,7 @@ def main():
     rename_map: dict[str, str] = {}
     queue: list[Path] = []
 
-    for tool, out_name in EXECUTABLES.items():
+    for tool, out_name in executables.items():
         src = TERMUX_BIN / tool
         if not src.exists():
             raise FileNotFoundError(f"Missing required Termux binary: {src}")
@@ -178,7 +207,7 @@ def main():
             copied_targets.add(target_name)
 
     # 3. Copy and patch main executables as libayush_<tool>.so
-    for tool, out_name in EXECUTABLES.items():
+    for tool, out_name in executables.items():
         src = (TERMUX_BIN / tool).resolve()
         dst = jnilibs_dir / out_name
         shutil.copy2(src, dst)

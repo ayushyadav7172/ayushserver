@@ -15,12 +15,22 @@ python3 "$SCRIPT_DIR/bundle_backend.py" \
   --output-dir "$ANDROID_DIR/app/src/main/assets"
 mkdir -p "$ANDROID_DIR/app/src/main/assets/app-ui" "$ANDROID_DIR/app/src/ultralite/assets/app-ui"
 cp "$REPO_ROOT/app-ui/studio-ui.json" "$ANDROID_DIR/app/src/main/assets/app-ui/studio-ui.json"
+cp "$REPO_ROOT/app-ui/tools-manifest.json" "$ANDROID_DIR/app/src/main/assets/app-ui/tools-manifest.json"
 cp "$REPO_ROOT/app-ui/studio-ui.json" "$ANDROID_DIR/app/src/ultralite/assets/app-ui/studio-ui.json"
+cp "$REPO_ROOT/app-ui/tools-manifest.json" "$ANDROID_DIR/app/src/ultralite/assets/app-ui/tools-manifest.json"
 cp "$ANDROID_DIR/app/src/main/assets/bundle_manifest.json" "$ANDROID_DIR/app/src/ultralite/assets/bundle_manifest.json"
 
-if [ "$FLAVOR" = "full" ] && [ -d "/data/data/com.termux/files/usr/bin" ] && [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then
-  echo "[1b/4] Packaging Termux ARM64 native tools..."
+NEED_NATIVE_PACK=0
+if [ "$FLAVOR" = "full" ] && [ -d "/data/data/com.termux/files/usr/bin" ]; then
+  if [ "${FORCE_NATIVE_REBUILD:-0}" = "1" ] || [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ] || [ "$REPO_ROOT/app-ui/tools-manifest.json" -nt "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then
+    NEED_NATIVE_PACK=1
+  fi
+fi
+
+if [ "$NEED_NATIVE_PACK" = "1" ]; then
+  echo "[1b/4] Packaging Termux ARM64 native tools from app-ui/tools-manifest.json..."
   python3 "$SCRIPT_DIR/prepare_native_libs.py" \
+    --manifest "$REPO_ROOT/app-ui/tools-manifest.json" \
     --jnilibs-dir "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a" \
     --assets-share-dir "$ANDROID_DIR/app/src/main/assets/native_share"
 fi

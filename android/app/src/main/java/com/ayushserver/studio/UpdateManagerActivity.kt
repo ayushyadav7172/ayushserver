@@ -126,7 +126,10 @@ class UpdateManagerActivity : AppCompatActivity() {
         val hasNode = BackendExtractor.isNodeInstalled(this)
         val hasServer = BackendExtractor.isServerInstalled(this)
         val hasBundled = BackendExtractor.hasBundledArchive(this)
-        val missingOptional = listOf("ffmpeg", "qpdf", "ghostscript", "poppler")
+        val optionalTools = DynamicToolsCatalog.loadTools(this)
+            .filter { !it.required }
+            .map { it.packageName }
+        val missingOptional = optionalTools
             .filter { !TermuxAptUpdater.isToolInstalled(this, it) }
 
         val showCard = BuildConfig.IS_ULTRA_LITE || !hasNode || (!hasServer && !hasBundled) || missingOptional.isNotEmpty()
@@ -194,11 +197,14 @@ class UpdateManagerActivity : AppCompatActivity() {
                     pkgsToInstall.add("nodejs-lts")
                 }
                 if (includeOptionalTools) {
-                    listOf("ffmpeg", "qpdf", "ghostscript", "poppler").forEach { pkg ->
-                        if (!TermuxAptUpdater.isToolInstalled(this@UpdateManagerActivity, pkg)) {
-                            pkgsToInstall.add(pkg)
+                    DynamicToolsCatalog.loadTools(this@UpdateManagerActivity)
+                        .filter { !it.required }
+                        .map { it.packageName }
+                        .forEach { pkg ->
+                            if (!TermuxAptUpdater.isToolInstalled(this@UpdateManagerActivity, pkg)) {
+                                pkgsToInstall.add(pkg)
+                            }
                         }
-                    }
                 }
 
                 if (pkgsToInstall.isNotEmpty()) {
@@ -341,9 +347,9 @@ class UpdateManagerActivity : AppCompatActivity() {
 
     private fun refreshInstalledTermuxToolsLabel() {
         val installed = TermuxAptUpdater.getInstalledVersions(this)
-        binding.txtTermuxToolsStatus.text = TermuxAptUpdater.MANAGED_TOOLS.joinToString("\n") { (pkg, label) ->
-            val (ver, src) = installed[pkg] ?: ("unknown" to "Bundled APK")
-            "• $label: $ver ($src)"
+        binding.txtTermuxToolsStatus.text = TermuxAptUpdater.getManagedTools(this).joinToString("\n") { spec ->
+            val (ver, src) = installed[spec.packageName] ?: ("unknown" to "Bundled APK")
+            "• ${spec.displayName}: $ver ($src)"
         } + "\n\nRepo: https://packages-cf.termux.dev/apt/termux-main"
     }
 

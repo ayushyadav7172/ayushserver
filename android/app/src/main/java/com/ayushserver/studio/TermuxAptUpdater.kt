@@ -54,56 +54,22 @@ object TermuxAptUpdater {
         "https://mirror.fcix.net/termux/termux-main"
     )
 
-    val MANAGED_TOOLS = listOf(
-        "nodejs-lts" to "Node.js",
-        "ffmpeg" to "FFmpeg + FFprobe",
-        "qpdf" to "qpdf",
-        "ghostscript" to "Ghostscript",
-        "poppler" to "Poppler (pdftoppm/pdfinfo)"
-    )
-
-    private val BUNDLED_BASE_VERSIONS = mapOf(
-        "nodejs-lts" to "24.22.3",
-        "ffmpeg" to "9.1",
-        "qpdf" to "12.4.2",
-        "ghostscript" to "10.08.0",
-        "poppler" to "26.11.0"
-    )
+    fun getManagedTools(context: Context? = null): List<DynamicToolSpec> =
+        DynamicToolsCatalog.loadTools(context)
 
     fun getUsrDir(context: Context): File = File(context.filesDir, "usr")
 
     fun getInstalledStateFile(context: Context): File = File(getUsrDir(context), ".apt_installed.json")
 
-    private fun binRelForPackage(pkg: String): String = when (pkg) {
-        "nodejs-lts" -> "bin/node"
-        "ffmpeg" -> "bin/ffmpeg"
-        "qpdf" -> "bin/qpdf"
-        "ghostscript" -> "bin/gs"
-        "poppler" -> "bin/pdftoppm"
-        else -> ""
-    }
-
-    private fun bundledSoForPackage(pkg: String): String = when (pkg) {
-        "nodejs-lts" -> "libayush_node.so"
-        "ffmpeg" -> "libayush_ffmpeg.so"
-        "qpdf" -> "libayush_qpdf.so"
-        "ghostscript" -> "libayush_gs.so"
-        "poppler" -> "libayush_pdftoppm.so"
-        else -> ""
-    }
-
     fun isToolInstalled(context: Context, pkg: String): Boolean {
-        val binRel = binRelForPackage(pkg)
-        if (binRel.isNotEmpty()) {
-            val aptBin = File(getUsrDir(context), binRel)
-            if (aptBin.exists() && aptBin.canExecute()) return true
+        val spec = getManagedTools(context).firstOrNull { it.packageName == pkg } ?: return false
+        return spec.binaries.any { bin ->
+            val aptBin = File(getUsrDir(context), bin.usrRelPath)
+            val aptOk = aptBin.exists() && aptBin.canExecute()
+            val bundledOk = bin.bundledSo.isNotBlank() &&
+                File(context.applicationInfo.nativeLibraryDir, bin.bundledSo).let { it.exists() && it.canExecute() }
+            aptOk || bundledOk
         }
-        val bundledSo = bundledSoForPackage(pkg)
-        if (bundledSo.isNotEmpty()) {
-            val nativeBin = File(context.applicationInfo.nativeLibraryDir, bundledSo)
-            if (nativeBin.exists() && nativeBin.canExecute()) return true
-        }
-        return false
     }
 
     fun getInstalledVersions(context: Context): Map<String, Pair<String, String>> {
@@ -121,17 +87,17 @@ object TermuxAptUpdater {
         }
 
         val result = mutableMapOf<String, Pair<String, String>>()
-        for ((pkg, _) in MANAGED_TOOLS) {
-            val binRel = binRelForPackage(pkg)
-            val aptInstalled = binRel.isNotEmpty() && File(usrDir, binRel).let { it.exists() && it.canExecute() }
-            val bundledSo = bundledSoForPackage(pkg)
-            val bundledInstalled = bundledSo.isNotEmpty() && File(nativeDir, bundledSo).let { it.exists() && it.canExecute() }
-            val savedVer = saved.optString(pkg, "")
+        for (spec in getManagedTools(context)) {
+            val primary = spec.binaries.firstOrNull()
+            val aptInstalled = primary != null && File(usrDir, primary.usrRelPath).let { it.exists() && it.canExecute() }
+            val bundledInstalled = primary != null && primary.bundledSo.isNotBlank() &&
+                File(nativeDir, primary.bundledSo).let { it.exists() && it.canExecute() }
+            val savedVer = saved.optString(spec.packageName, "")
             when {
-                aptInstalled && savedVer.isNotBlank() -> result[pkg] = savedVer to "Termux APT"
-                aptInstalled -> result[pkg] = (BUNDLED_BASE_VERSIONS[pkg] ?: "installed") to "Termux APT"
-                bundledInstalled -> result[pkg] = (BUNDLED_BASE_VERSIONS[pkg] ?: "1.0.0") to "Bundled APK"
-                else -> result[pkg] = "Not installed" to "Not installed"
+                aptInstalled && savedVer.isNotBlank() -> result[spec.packageName] = savedVer to "Termux APT"
+                aptInstalled -> result[spec.packageName] = spec.bundledVersion.ifBlank { "installed" } to "Termux APT"
+                bundledInstalled -> result[spec.packageName] = spec.bundledVersion.ifBlank { "1.0.0" } to "Bundled APK"
+                else -> result[spec.packageName] = "Not installed" to "Not installed"
             }
         }
         return result
@@ -141,9 +107,9 @@ object TermuxAptUpdater {
         val (mirror, index) = fetchPackagesIndex()
         val installed = getInstalledVersions(context)
 
-        val statuses = MANAGED_TOOLS.map { (pkg, label) ->
-            val (curVer, source) = installed[pkg] ?: ("Not installed" to "Not installed")
-            val remote = index[pkg]
+        val statuses = getManagedTools(context).map { spec ->
+            val (curVer, source) = installed[spec.packageName] ?: ("Not installed" to "Not installed")
+            val remote = index[spec.packageName]
             val remoteVer = remote?.version ?: curVer
             val hasUpdate = if (source == "Not installed") {
                 remote != null
@@ -151,8 +117,8 @@ object TermuxAptUpdater {
                 remote != null && compareDebVersions(remoteVer, curVer) > 0
             }
             ToolUpdateStatus(
-                packageName = pkg,
-                displayName = label,
+                packageName = spec.packageName,
+                displayName = spec.displayName,
                 installedVersion = curVer,
                 latestVersion = remoteVer,
                 source = source,
@@ -466,20 +432,16 @@ object TermuxAptUpdater {
     private fun smokeTestStagedTools(stagingDir: File, targetPackages: List<String>, context: Context) {
         val nativeDir = File(context.applicationInfo.nativeLibraryDir)
         val ldPath = "${File(stagingDir, "lib").absolutePath}:${nativeDir.absolutePath}"
-        val checks = listOf(
-            "nodejs-lts" to Pair("bin/node", "-v"),
-            "ffmpeg" to Pair("bin/ffmpeg", "-version"),
-            "qpdf" to Pair("bin/qpdf", "--version"),
-            "ghostscript" to Pair("bin/gs", "--version"),
-            "poppler" to Pair("bin/pdftoppm", "-v")
-        )
-        for ((pkg, cmdPair) in checks) {
-            if (!targetPackages.contains(pkg)) continue
-            val binFile = File(stagingDir, cmdPair.first)
+        val specs = getManagedTools(context)
+        for (spec in specs) {
+            if (!targetPackages.contains(spec.packageName)) continue
+            val primary = spec.binaries.firstOrNull() ?: continue
+            val binFile = File(stagingDir, primary.usrRelPath)
             if (!binFile.exists() || !binFile.canExecute()) {
-                throw IllegalStateException("Updated binary missing or non-executable: ${cmdPair.first}")
+                throw IllegalStateException("Updated binary missing or non-executable: ${primary.usrRelPath}")
             }
-            val pb = ProcessBuilder(binFile.absolutePath, cmdPair.second)
+            if (primary.smokeArg.isBlank()) continue
+            val pb = ProcessBuilder(binFile.absolutePath, primary.smokeArg)
             pb.redirectErrorStream(true)
             val env = pb.environment()
             val emptyOsslDir = File(context.cacheDir, "ossl_empty").apply { mkdirs() }
@@ -512,7 +474,7 @@ object TermuxAptUpdater {
             val out = proc.inputStream.bufferedReader().readText()
             val code = proc.waitFor()
             if (code != 0) {
-                throw IllegalStateException("Smoke test failed for $pkg (exit $code): ${out.take(300)}")
+                throw IllegalStateException("Smoke test failed for ${spec.packageName} (exit $code): ${out.take(300)}")
             }
         }
     }

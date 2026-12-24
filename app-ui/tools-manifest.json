@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-24",
+  "tools": [
+    {
+      "packageName": "nodejs-lts",
+      "displayName": "Node.js Runtime",
+      "required": true,
+      "includeInFullApk": true,
+      "bundledVersion": "24.22.3",
+      "binaries": [
+        {
+          "name": "node",
+          "shortName": "Node.js",
+          "usrRelPath": "bin/node",
+          "bundledSo": "libayush_node.so",
+          "envVar": "",
+          "smokeArg": "-v"
+        }
+      ]
+    },
+    {
+      "packageName": "ffmpeg",
+      "displayName": "FFmpeg + FFprobe",
+      "required": false,
+      "includeInFullApk": true,
+      "bundledVersion": "9.1",
+      "binaries": [
+        {
+          "name": "ffmpeg",
+          "shortName": "FFmpeg",
+          "usrRelPath": "bin/ffmpeg",
+          "bundledSo": "libayush_ffmpeg.so",
+          "envVar": "AYUSHSERVER_BIN_FFMPEG",
+          "smokeArg": "-version"
+        },
+        {
+          "name": "ffprobe",
+          "shortName": "FFprobe",
+          "usrRelPath": "bin/ffprobe",
+          "bundledSo": "libayush_ffprobe.so",
+          "envVar": "AYUSHSERVER_BIN_FFPROBE",
+          "smokeArg": "-version"
+        }
+      ]
+    },
+    {
+      "packageName": "qpdf",
+      "displayName": "qpdf",
+      "required": false,
+      "includeInFullApk": true,
+      "bundledVersion": "12.4.4",
+      "binaries": [
+        {
+          "name": "qpdf",
+          "shortName": "qpdf",
+          "usrRelPath": "bin/qpdf",
+          "bundledSo": "libayush_qpdf.so",
+          "envVar": "AYUSHSERVER_BIN_QPDF",
+          "smokeArg": "--version"
+        }
+      ]
+    },
+    {
+      "packageName": "ghostscript",
+      "displayName": "Ghostscript",
+      "required": false,
+      "includeInFullApk": true,
+      "bundledVersion": "10.08.1",
+      "binaries": [
+        {
+          "name": "gs",
+          "shortName": "Ghostscript",
+          "usrRelPath": "bin/gs",
+          "bundledSo": "libayush_gs.so",
+          "envVar": "AYUSHSERVER_BIN_GS",
+          "smokeArg": "--version"
+        }
+      ]
+    },
+    {
+      "packageName": "poppler",
+      "displayName": "Poppler (pdftoppm/pdfinfo)",
+      "required": false,
+      "includeInFullApk": true,
+      "bundledVersion": "26.11.0",
+      "binaries": [
+        {
+          "name": "pdftoppm",
+          "shortName": "pdftoppm",
+          "usrRelPath": "bin/pdftoppm",
+          "bundledSo": "libayush_pdftoppm.so",
+          "envVar": "AYUSHSERVER_BIN_PDFTOPPM",
+          "smokeArg": "-v"
+        },
+        {
+          "name": "pdfinfo",
+          "shortName": "pdfinfo",
+          "usrRelPath": "bin/pdfinfo",
+          "bundledSo": "libayush_pdfinfo.so",
+          "envVar": "AYUSHSERVER_BIN_PDFINFO",
+          "smokeArg": "-v"
+        }
+      ]
+    }
+  ]
+}

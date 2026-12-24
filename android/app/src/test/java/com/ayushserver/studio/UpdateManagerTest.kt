@@ -3,6 +3,7 @@ package com.ayushserver.studio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class UpdateManagerTest {
 
@@ -52,5 +53,43 @@ class UpdateManagerTest {
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("database/ayushserver.db"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("node_modules/express/index.js"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("android/app/build.gradle.kts"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/tools-manifest.json"))
+    }
+
+    @Test
+    fun parsesDynamicToolsManifestAndCustomToolAdditions() {
+        val candidates = listOf(
+            File("../app-ui/tools-manifest.json"),
+            File("../../app-ui/tools-manifest.json"),
+            File("app-ui/tools-manifest.json")
+        )
+        val file = candidates.firstOrNull { it.exists() }
+            ?: throw IllegalStateException("Could not locate app-ui/tools-manifest.json")
+        val tools = DynamicToolsCatalog.parseTools(file.readText())
+        assertTrue(tools.size >= 5)
+        assertTrue(tools.any { it.packageName == "nodejs-lts" && it.required })
+        assertTrue(tools.any { it.packageName == "ffmpeg" && it.binaries.size == 2 })
+
+        val customJson = """
+            {
+              "schemaVersion": 1,
+              "tools": [
+                {
+                  "packageName": "7zip",
+                  "displayName": "7-Zip",
+                  "required": false,
+                  "includeInFullApk": true,
+                  "bundledVersion": "24.09",
+                  "binaries": [
+                    { "name": "7z", "shortName": "7-Zip", "usrRelPath": "bin/7z", "bundledSo": "libayush_7z.so", "envVar": "AYUSHSERVER_BIN_7Z", "smokeArg": "-h" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val custom = DynamicToolsCatalog.parseTools(customJson)
+        assertEquals(1, custom.size)
+        assertEquals("7zip", custom[0].packageName)
+        assertEquals("AYUSHSERVER_BIN_7Z", custom[0].binaries[0].envVar)
     }
 }

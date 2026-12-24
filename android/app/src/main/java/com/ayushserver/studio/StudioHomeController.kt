@@ -120,24 +120,19 @@ class StudioHomeController(
             val summary = withContext(Dispatchers.IO) {
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val usrDir = TermuxAptUpdater.getUsrDir(context)
-                val tools = listOf(
-                    Triple("Node.js", "bin/node", "libayush_node.so"),
-                    Triple("FFmpeg", "bin/ffmpeg", "libayush_ffmpeg.so"),
-                    Triple("FFprobe", "bin/ffprobe", "libayush_ffprobe.so"),
-                    Triple("qpdf", "bin/qpdf", "libayush_qpdf.so"),
-                    Triple("Ghostscript", "bin/gs", "libayush_gs.so"),
-                    Triple("pdftoppm", "bin/pdftoppm", "libayush_pdftoppm.so"),
-                    Triple("pdfinfo", "bin/pdfinfo", "libayush_pdfinfo.so")
-                ).joinToString("\n") { (name, usrRel, so) ->
-                    val aptOk = File(usrDir, usrRel).let { it.exists() && it.canExecute() }
-                    val bundledOk = File(nativeDir, so).let { it.exists() && it.canExecute() }
-                    val status = when {
-                        aptOk -> "Ready (Termux APT)"
-                        bundledOk -> "Ready (Bundled APK)"
-                        else -> "Not installed (Update Manager)"
+                val tools = DynamicToolsCatalog.loadTools(context)
+                    .flatMap { it.binaries }
+                    .joinToString("\n") { bin ->
+                        val aptOk = File(usrDir, bin.usrRelPath).let { it.exists() && it.canExecute() }
+                        val bundledOk = bin.bundledSo.isNotBlank() &&
+                            File(nativeDir, bin.bundledSo).let { it.exists() && it.canExecute() }
+                        val status = when {
+                            aptOk -> "Ready (Termux APT)"
+                            bundledOk -> "Ready (Bundled APK)"
+                            else -> "Not installed (Update Manager)"
+                        }
+                        "• ${bin.shortName}: $status"
                     }
-                    "• $name: $status"
-                }
 
                 val backendReady = BackendExtractor.isServerInstalled(context)
                 val backendLabel = if (backendReady) {

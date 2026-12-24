@@ -236,13 +236,17 @@ class NodeForegroundService : Service() {
             env["AYUSHSERVER_DATA_DIR"] = envData.dataDir.absolutePath
             env["AYUSHSERVER_DB_PATH"] = envData.dbFile.absolutePath
             env["AYUSHSERVER_BACKUPS_DIR"] = envData.backupsDir.absolutePath
+            val usrBinDir = File(usrDir, "bin")
+            val existingPath = env["PATH"] ?: "/system/bin:/system/xbin"
+            env["PATH"] = "${usrBinDir.absolutePath}:${nativeDir.absolutePath}:$existingPath"
             env["AYUSHSERVER_NATIVE_BIN_DIR"] = nativeDir.absolutePath
-            resolveTool("bin/ffmpeg", "libayush_ffmpeg.so")?.let { env["AYUSHSERVER_BIN_FFMPEG"] = it.absolutePath }
-            resolveTool("bin/ffprobe", "libayush_ffprobe.so")?.let { env["AYUSHSERVER_BIN_FFPROBE"] = it.absolutePath }
-            resolveTool("bin/qpdf", "libayush_qpdf.so")?.let { env["AYUSHSERVER_BIN_QPDF"] = it.absolutePath }
-            resolveTool("bin/gs", "libayush_gs.so")?.let { env["AYUSHSERVER_BIN_GS"] = it.absolutePath }
-            resolveTool("bin/pdftoppm", "libayush_pdftoppm.so")?.let { env["AYUSHSERVER_BIN_PDFTOPPM"] = it.absolutePath }
-            resolveTool("bin/pdfinfo", "libayush_pdfinfo.so")?.let { env["AYUSHSERVER_BIN_PDFINFO"] = it.absolutePath }
+            DynamicToolsCatalog.loadTools(this)
+                .flatMap { it.binaries }
+                .forEach { bin ->
+                    if (bin.envVar.isNotBlank()) {
+                        resolveTool(bin.usrRelPath, bin.bundledSo)?.let { env[bin.envVar] = it.absolutePath }
+                    }
+                }
             env["AYUSHSERVER_BRIDGE_URL"] = "http://127.0.0.1:${bridge.port}"
             env["AYUSHSERVER_BRIDGE_TOKEN"] = bridge.token
             if (gsLib.isNotBlank()) env["GS_LIB"] = gsLib
