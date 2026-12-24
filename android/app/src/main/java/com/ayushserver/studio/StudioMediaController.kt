@@ -181,13 +181,15 @@ class StudioMediaController(
                 }
                 val aTracks = meta.optJSONArray("audioStreams") ?: JSONArray()
                 val sTracks = meta.optJSONArray("subtitleStreams") ?: JSONArray()
+                val attachedCount = meta.optInt("attachedPictureCount", 0)
 
                 val summary = buildString {
                     if (fmtName.isNotBlank()) append("${fmtName.uppercase()} • ")
                     append("Duration: $duration")
                     if (resText.isNotBlank()) append(" • $resText")
                     if (vCodec.isNotBlank()) append(" • Video: $vCodec")
-                    append(" • Audio tracks: ${aTracks.length()} • Subtitles: ${sTracks.length()}")
+                    append(" • Audio: ${aTracks.length()} • Subtitles: ${sTracks.length()}")
+                    if (attachedCount > 0) append(" • Cover Art: $attachedCount (excluded)")
                 }
                 StudioSessionState.updateMedia {
                     it.copy(
@@ -323,11 +325,13 @@ class StudioMediaController(
                     if (streamIdx >= 0) "0:$streamIdx" else "0:a:$i"
                 }
                 val lang = t.optString("language", "").ifBlank { "und" }
+                val title = t.optString("title", "").trim()
                 val codec = t.optString("codec", "audio").uppercase()
                 val channels = t.optInt("channels", 0)
                 val layout = t.optString("channelLayout", "")
                 val chLabel = formatChannelLabel(channels, layout)
                 val sRate = t.optString("sampleRate", "")
+                val brText = t.optString("bitrate", "")
                 val isDef = t.optBoolean("isDefault", i == 0)
 
                 selectedAudioTracks.add(spec)
@@ -336,10 +340,12 @@ class StudioMediaController(
                 }
 
                 val descParts = listOfNotNull(
+                    title.takeIf { it.isNotBlank() && !it.equals(lang, true) },
                     codec,
                     lang.uppercase(),
                     chLabel.takeIf { it.isNotBlank() },
                     sRate.takeIf { it.isNotBlank() },
+                    brText.takeIf { it.isNotBlank() },
                     if (isDef) "Default" else null
                 )
                 val labelText = "Track #${i + 1} ($spec) • ${descParts.joinToString(" · ")}"
@@ -1143,6 +1149,10 @@ class StudioMediaController(
         if (meta != null && aArr.length() == 0) {
             warnings.add("⚠️ Input has no audio track; output will contain no sound.")
         }
+        val picCount = meta?.optInt("attachedPictureCount", 0) ?: 0
+        if (picCount > 0 && ops?.optJSONObject("audioOnly")?.optBoolean("enabled", false) != true) {
+            warnings.add("ℹ️ Detected $picCount cover picture stream(s) — excluded from video stream (-map 0:V:0?).")
+        }
 
         if (warnings.isEmpty()) {
             warnView.visibility = View.GONE
@@ -1329,7 +1339,15 @@ class StudioMediaController(
                             }
                             break
                         } else if (status == "failed" || status == "error" || status == "cancelled" || status == "interrupted") {
-                            val err = matched.optString("error", "Job $status")
+                            var err = matched.optString("error", "Job $status")
+                            try {
+                                val logRes = LocalStudioApiClient.requestJson("GET", "/api/jobs/$jobId/logs")
+                                val rawLogs = logRes.optString("stderr", logRes.optString("logs", "")).trim()
+                                val tail = rawLogs.lines().map { it.trim() }.filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
+                                if (tail.isNotBlank() && !err.contains(tail.take(40))) {
+                                    err = "$err\n\nFFmpeg log tail:\n$tail"
+                                }
+                            } catch (_: Exception) {}
                             StudioSessionState.updateMedia {
                                 it.copy(
                                     isRunning = false,

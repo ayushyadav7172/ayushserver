@@ -1473,6 +1473,9 @@ function populateSelectedMediaUI(data) {
   } else {
     pills.push(`🎬 No Video Stream`);
   }
+  if (selectedMedia.attachedPictureCount > 0) {
+    pills.push(`🖼️ ${selectedMedia.attachedPictureCount} Cover Art (excluded)`);
+  }
 
   const audioStreams = selectedMedia.audioStreams || [];
   if (audioStreams.length > 0) {
@@ -1677,21 +1680,25 @@ function renderAudioTrackCheckboxes(audioStreams) {
     const trackVal = stream.index || (stream.streamIndex != null ? `0:${stream.streamIndex}` : '');
     const codecBadge = stream.codec ? stream.codec.toUpperCase() : 'AUDIO';
     const channelsText = stream.channels === 1 ? 'Mono' : (stream.channels === 2 ? 'Stereo' : (stream.channels === 6 ? '5.1' : (stream.channels ? `${stream.channels}ch` : '')));
+    const layoutText = stream.channelLayout && stream.channels > 2 ? stream.channelLayout : '';
     const sampleRateText = stream.sampleRate || '';
+    const bitrateText = stream.bitrate || '';
     const langText = stream.language ? stream.language.toUpperCase() : 'UND';
+    const titleSuffix = stream.title ? ` — ${stream.title}` : '';
 
     item.innerHTML = `
       <label class="custom-checkbox audio-track-label" for="${checkboxId}">
         <input type="checkbox" id="${checkboxId}" class="audio-track-checkbox" value="${escapeHtml(trackVal)}" data-index="${escapeHtml(stream.index)}" data-lang="${escapeHtml(stream.language || '')}" checked>
         <span class="checkmark"></span>
         <div class="audio-track-text-group">
-          <span class="audio-track-title">Track #${idx + 1}: ${escapeHtml(stream.label || ('Audio Track ' + (idx + 1)))}</span>
+          <span class="audio-track-title">Track #${idx + 1}: ${escapeHtml(stream.label || ('Audio Track ' + (idx + 1)))}${escapeHtml(titleSuffix)}</span>
           <div class="audio-track-badges">
             <span class="meta-pill-sm">${escapeHtml(codecBadge)}</span>
             <span class="meta-pill-sm">${escapeHtml(trackVal)}</span>
             <span class="meta-pill-sm">${escapeHtml(langText)}</span>
-            ${channelsText ? `<span class="meta-pill-sm">${escapeHtml(channelsText)}</span>` : ''}
+            ${channelsText ? `<span class="meta-pill-sm">${escapeHtml(channelsText)}${layoutText ? ` (${escapeHtml(layoutText)})` : ''}</span>` : ''}
             ${sampleRateText ? `<span class="meta-pill-sm">${escapeHtml(sampleRateText)}</span>` : ''}
+            ${bitrateText ? `<span class="meta-pill-sm">${escapeHtml(bitrateText)}</span>` : ''}
             ${stream.isDefault ? '<span class="meta-pill-sm">Default</span>' : ''}
           </div>
         </div>
@@ -2011,6 +2018,9 @@ function updateOperationsSummary() {
   if (targetFmt === 'mp4' && s.isBrowserCompat && s.videoCodec === 'auto' && srcVideoCodec && !['h264', 'avc', 'avc1'].includes(srcVideoCodec) && s.isLossless) {
     notices.push(`Source video (${srcVideoCodec.toUpperCase()}) will be converted to H.264 (yuv420p) for browser playback.`);
   }
+  if (selectedMedia && selectedMedia.attachedPictureCount > 0 && !s.isAudioOnly) {
+    notices.push(`Detected ${selectedMedia.attachedPictureCount} attached cover picture(s); excluding from video stream via -map 0:V:0?.`);
+  }
   const maxSrcCh = (selectedMedia?.audioStreams || []).reduce((m, st) => Math.max(m, parseInt(st.channels || 0, 10)), 0);
   if (targetFmt === 'mp4' && s.isBrowserCompat && !s.isAudioOnly && maxSrcCh > 2 && s.audioChannels === 'original') {
     notices.push(`Detected ${maxSrcCh}-channel audio (e.g. 5.1) — automatically downmixing to Stereo AAC-LC 48kHz for browser playback.`);
@@ -2089,10 +2099,25 @@ function updateOperationsSummary() {
 
     if (s.isAudioOnly) {
       previewArgs.push('-vn');
-      previewArgs.push(s.checkedAudioLabels.length > 0 ? `-map ${s.checkedAudioTracks[0]}` : '-map 0:a?');
+      previewArgs.push(s.checkedAudioTracks.length > 0 ? `-map ${s.checkedAudioTracks[0]}` : '-map 0:a?');
       previewArgs.push(`-c:a ${effectiveAudioCodec.toLowerCase()}`, `-b:a ${resolvedAudioRate}`);
     } else {
-      previewArgs.push('-map 0:v?', s.muteAudio ? '-an' : '-map 0:a?');
+      previewArgs.push('-map 0:V:0?');
+      if (s.muteAudio) {
+        previewArgs.push('-an');
+      } else if (s.checkedAudioTracks.length > 0) {
+        s.checkedAudioTracks.forEach(trk => previewArgs.push(`-map ${trk}`));
+      } else {
+        previewArgs.push('-map 0:a?');
+      }
+      if (!s.isBurnSub && s.checkedSubTracks.length > 0 && !['webm', 'avi', 'gif'].includes(targetFmt)) {
+        s.checkedSubTracks.forEach(strk => previewArgs.push(`-map ${strk}`));
+        previewArgs.push(targetFmt === 'mp4' || targetFmt === 'mov' ? '-c:s mov_text' : '-c:s copy');
+      }
+      const volNum = parseFloat(s.audioVolume);
+      if (Number.isFinite(volNum) && Math.abs(volNum - 1.0) > 0.01) {
+        previewArgs.push(`-af ${volNum > 1.0 ? `volume=${volNum}:precision=float,alimiter=limit=0.98` : `volume=${volNum}`}`);
+      }
       previewArgs.push(`# Video: ${videoLabel}`, `# Audio: ${audioLabel}`);
       if (targetFmt === 'mp4' || targetFmt === 'mov') previewArgs.push('-movflags +faststart');
     }
@@ -3227,22 +3252,24 @@ function handleJobFailed(data) {
   activeJobStatusPill.textContent = 'Failed';
   if (activePulse) activePulse.style.display = 'none';
 
-  const errMsg = (data.error || '').toString();
-  const rawStderr = (data.stderr || '').toString();
-  const isDirectCopyFail = errMsg.includes('Direct copy failed') || 
-                           rawStderr.includes('codec not currently supported in container') ||
+  const errMsg = (data.error || '').toString().trim();
+  const rawStderr = (data.stderr || '').toString().trim();
+  const isDirectCopyFail = (rawStderr.includes('codec not currently supported in container') ||
                            rawStderr.includes('Could not find tag for codec') ||
-                           rawStderr.includes('not supported by MP4') ||
-                           (activeJobCommand && activeJobCommand.textContent.includes('-c:v copy'));
+                           rawStderr.includes('not supported by MP4'));
 
-  if (isDirectCopyFail) {
-    showToast('Direct copy failed. The source file has codecs not supported by MP4. Please try Re-encoding.', 'error');
-  } else {
-    showToast('FFmpeg process failed: ' + (errMsg || 'Check logs'), 'error');
+  const displayError = isDirectCopyFail
+    ? `Direct copy failed: ${errMsg || 'Source codecs incompatible with target container. Please disable Smart Copy / re-encode.'}`
+    : (errMsg || 'FFmpeg conversion failed. Check logs for details.');
+
+  showToast(displayError, 'error');
+  if (jobResultPreviewBox && mediaPreviewContainer) {
+    jobResultPreviewBox.style.display = 'block';
+    mediaPreviewContainer.innerHTML = `<div class="notice notice-warning">${escapeHtml(displayError)}</div>`;
   }
 
   loadJobHistory();
-  openLogModal(data.jobId || currentJobId, activeJobCommand.textContent, data.stderr || data.error);
+  openLogModal(data.jobId || currentJobId, activeJobCommand.textContent, data.stderr || displayError);
 }
 
 function handleJobCancelled(data) {

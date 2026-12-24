@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.8.2-dev4",
+  "uiVersion": "1.8.2-dev5",
   "appTitle": "AyushServer Studio",
   "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
   "announcement": "",
@@ -555,11 +555,11 @@
     "customCommands": [
       {
         "label": "Browser Safe MP4 (H.264 + AAC)",
-        "command": "ffmpeg -i {input} -map 0:v? -map 0:a? -c:v libx264 -pix_fmt yuv420p -crf 22 -preset fast -c:a aac -profile:a aac_low -b:a 192k -movflags +faststart -y {output_dir}/browser_safe.mp4"
+        "command": "ffmpeg -i {input} -map 0:V:0? -map 0:a:0? -c:v libx264 -pix_fmt yuv420p -crf 22 -preset fast -c:a aac -profile:a aac_low -b:a 192k -ar 48000 -ac 2 -movflags +faststart -y {output_dir}/browser_safe.mp4"
       },
       {
         "label": "Remux Video + AAC Audio MP4",
-        "command": "ffmpeg -i {input} -map 0:v? -map 0:a? -c:v copy -c:a aac -profile:a aac_low -b:a 192k -movflags +faststart -y {output_dir}/remux_aac.mp4"
+        "command": "ffmpeg -i {input} -map 0:V:0? -map 0:a:0? -c:v copy -c:a aac -profile:a aac_low -b:a 192k -movflags +faststart -y {output_dir}/remux_aac.mp4"
       },
       {
         "label": "Extract M4A / AAC Audio (192k)",

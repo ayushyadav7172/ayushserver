@@ -1426,9 +1426,19 @@ function analyzeMedia(filePath) {
         const size = parseInt(format.size, 10) || (fs.existsSync(filePath) ? fs.statSync(filePath).size : 0);
         const streams = data.streams || [];
 
-        // 1. Video Codec & Stream
-        const videoStream = streams.find(s => s.codec_type === 'video');
+        // 1. Real Video Codec & Stream vs Attached Pictures (Cover Art)
+        const realVideoStreams = streams.filter(s => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
+        const attachedPicStreams = streams.filter(s => s.codec_type === 'video' && Boolean(s.disposition && s.disposition.attached_pic));
+        const videoStream = realVideoStreams[0] || null;
         const videoCodec = videoStream ? (videoStream.codec_name || 'unknown') : null;
+        const attachedPictures = attachedPicStreams.map((p, idx) => ({
+          index: `0:${p.index}`,
+          streamIndex: p.index,
+          picIndex: idx,
+          codec: p.codec_name || 'image',
+          width: p.width || null,
+          height: p.height || null
+        }));
 
         // 2. All Audio Streams
         const audioStreams = [];
@@ -1439,7 +1449,8 @@ function analyzeMedia(filePath) {
             audioCounter++;
             const tags = s.tags || {};
             const langRaw = (tags.language || '').toLowerCase().trim();
-            const titleRaw = (tags.title || '').trim();
+            const rawHandler = (tags.handler_name || '').trim();
+            const titleRaw = (tags.title || (rawHandler && !/^(SoundHandler|VideoHandler|DataHandler|SubtitleHandler|Core Media (Audio|Video|Data))$/i.test(rawHandler) ? rawHandler : '')).trim();
 
             // Language/title label: If no language tag exists, label it as "Audio Track 1"
             let label = '';
@@ -1480,7 +1491,8 @@ function analyzeMedia(filePath) {
             subCounter++;
             const tags = s.tags || {};
             const langRaw = (tags.language || '').toLowerCase().trim();
-            const titleRaw = (tags.title || '').trim();
+            const rawHandler = (tags.handler_name || '').trim();
+            const titleRaw = (tags.title || (rawHandler && !/^(SoundHandler|VideoHandler|DataHandler|SubtitleHandler|Core Media (Audio|Video|Data))$/i.test(rawHandler) ? rawHandler : '')).trim();
 
             let label = '';
             if (titleRaw) {
@@ -1507,7 +1519,7 @@ function analyzeMedia(filePath) {
           }
         }
 
-        const videoStreamCount = streams.filter(s => s.codec_type === 'video').length;
+        const videoStreamCount = realVideoStreams.length;
         resolve({
           success: true,
           filePath,
@@ -1516,6 +1528,8 @@ function analyzeMedia(filePath) {
           durationFormatted: formatTime(duration),
           videoCodec: videoCodec || 'None (Audio Only)',
           videoStreamCount,
+          attachedPictureCount: attachedPictures.length,
+          attachedPictures,
           audioStreamCount: audioStreams.length,
           subtitleStreamCount: subtitleStreams.length,
           hasVideo: Boolean(videoStream),
@@ -1974,7 +1988,8 @@ function buildDynamicFfmpegArgs({
     }
   } else {
     if (hasVideo) {
-      args.push('-map', '0:v?');
+      // Uppercase V excludes attached cover-art / thumbnail image streams (attached_pic)
+      args.push('-map', '0:V:0?');
     }
 
     if (muteAudio || audioPlan.action === 'mute' || audioPlan.action === 'no_source') {
@@ -2122,7 +2137,7 @@ function buildFfmpegArgs(operation, options, inputPaths, outputPath, primaryDura
     case 'convert': {
       const fmt = (options.format || 'mp4').toLowerCase();
       const videoMode = options.videoMode || 'original'; // 'original' (lossless stream copy) or 'reencode'
-      args.push('-i', primaryInput);
+      args.push('-i', primaryInput, '-map', '0:V:0?', '-map', '0:a?');
       if (fmt === 'mp4' || fmt === 'mov') {
         if (videoMode === 'original' || videoMode === 'copy') {
           // Remux MKV/other container video cleanly while ensuring browser-compatible AAC-LC audio
@@ -2150,11 +2165,12 @@ function buildFfmpegArgs(operation, options, inputPaths, outputPath, primaryDura
       const audioCodec = (options.audioCodec || 'aac').toLowerCase();
       const audioBitrate = options.audioBitrate || '192k';
       const volume = parseFloat(options.volume) || 1.0;
-      args.push('-i', primaryInput, '-c:v', 'copy');
+      args.push('-i', primaryInput, '-map', '0:V:0?', '-c:v', 'copy');
 
       if (audioCodec === 'none' || audioCodec === 'mute') {
         args.push('-an');
       } else {
+        args.push('-map', '0:a?');
         if (volume !== 1.0) {
           args.push('-af', `volume=${volume}`);
         }
@@ -2201,7 +2217,7 @@ function buildFfmpegArgs(operation, options, inputPaths, outputPath, primaryDura
       const preset = options.preset || 'fast';
       const codec = options.codec || 'libx264';
       const audioBitrate = options.audioBitrate || '128k';
-      args.push('-i', primaryInput, '-c:v', codec, '-crf', crf, '-preset', preset, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', audioBitrate, '-movflags', '+faststart');
+      args.push('-i', primaryInput, '-map', '0:V:0?', '-map', '0:a?', '-c:v', codec, '-crf', crf, '-preset', preset, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', audioBitrate, '-movflags', '+faststart');
       break;
     }
 
@@ -2440,14 +2456,21 @@ if (jobPruneTimer && jobPruneTimer.unref) {
 // Helper to extract relevant error line from raw FFmpeg stderr output
 function extractFfmpegError(stderr) {
   if (!stderr) return null;
-  const lines = stderr.trim().split('\n').map(l => l.trim()).filter(Boolean);
+  const lines = stderr
+    .trim()
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l && !/^frame=\s*\d+/i.test(l) && !/^size=\s*\d+/i.test(l));
+  const matched = [];
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
-    if (/error|invalid|at least one output|failed|cannot|unrecognized|not supported|no such/i.test(line)) {
-      return line;
+    if (/error|invalid|at least one output|failed|cannot|unrecognized|not supported|no such|could not write|unable to|does not match|mismatch|permission denied/i.test(line)) {
+      if (!matched.includes(line)) matched.unshift(line);
+      if (matched.length >= 2) break;
     }
   }
-  return lines[lines.length - 1] || null;
+  if (matched.length > 0) return matched.join(' | ').slice(0, 320);
+  return (lines[lines.length - 1] || '').slice(0, 240) || null;
 }
 
 // Execute FFmpeg Job directly (wrapped with on-demand Termux wake-lock)
@@ -2919,16 +2942,20 @@ function _executeJobInternal(job) {
 
           const isDirectCopy = (job.commandString && job.commandString.includes('-c:v copy')) ||
                                Boolean(job.options?.isLosslessCopy || (job.options?.operations && job.options?.operations?.isLosslessCopy));
+          const extractedErr = extractFfmpegError(rawStderr);
 
           if (job.timedOut) {
             job.error = `Command produced no output for ${Math.round(JOB_INACTIVITY_TIMEOUT_MS / 60000)} minutes and was stopped. It may be waiting for input or stuck.`;
           } else if (job.isCustom) {
-            const extractedErr = extractFfmpegError(rawStderr);
             job.error = extractedErr || `Custom command failed with exit code ${code}`;
+          } else if (isDirectCopy && extractedErr) {
+            job.error = `Direct copy failed (code ${code}): ${extractedErr} — Try disabling Smart Copy / Re-encoding.`;
           } else if (isDirectCopy) {
-            job.error = 'Direct copy failed. The source file has codecs not supported by MP4. Please try Re-encoding.';
+            job.error = `Direct copy failed (exit code ${code}). The source file has codecs not supported by ${path.extname(job.outputPath || '').replace('.', '').toUpperCase() || 'target container'}. Please try Re-encoding.`;
           } else {
-            job.error = `FFmpeg exited with error code ${code}`;
+            job.error = extractedErr
+              ? `FFmpeg failed (code ${code}): ${extractedErr}`
+              : `FFmpeg exited with error code ${code}`;
           }
 
           if (activeJob.jobId === job.id || isPrimaryActiveJob()) {

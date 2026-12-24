@@ -152,6 +152,46 @@ describe('Media Studio A/V Upgrade: Independent Video/Audio Controls & Compatibi
       '-y', fixtures.mkvHevcDts51
     ], { stdio: 'ignore' });
 
+    // 10. MP4 with 1 H.264 video + 5.1 AAC + 2nd audio + PNG attached cover art (reproduces #0:v? bug!)
+    fixtures.mp4WithCoverArt = path.join(fixtureDir, 'src_cover_art_51.mp4');
+    const coverPng = path.join(fixtureDir, 'cover.png');
+    execFileSync(ffmpeg, [
+      '-f', 'lavfi', '-i', 'color=c=blue:s=160x160:d=0.1',
+      '-frames:v', '1',
+      '-y', coverPng
+    ], { stdio: 'ignore' });
+    execFileSync(ffmpeg, [
+      '-f', 'lavfi', '-i', 'testsrc=duration=1.5:size=320x240:rate=24',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5',
+      '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1.5',
+      '-i', coverPng,
+      '-filter_complex', '[1:a]pan=5.1|FL=c0|FR=c0|FC=c0|LFE=0.5*c0|BL=c0|BR=c0[a51]',
+      '-map', '0:v', '-map', '[a51]', '-map', '2:a', '-map', '3:v',
+      '-c:v:0', 'libx264', '-pix_fmt', 'yuv420p',
+      '-c:v:1', 'copy', '-disposition:v:1', 'attached_pic',
+      '-c:a:0', 'aac', '-b:a:0', '256k', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:0', 'handler_name=Main Surround',
+      '-c:a:1', 'aac', '-b:a:1', '128k', '-metadata:s:a:1', 'language=jpn', '-metadata:s:a:1', 'handler_name=Alt Stereo',
+      '-y', fixtures.mp4WithCoverArt
+    ], { stdio: 'ignore' });
+
+    // 11. MKV with 1 H.264 video + 2 audio tracks + 3 SRT subtitle tracks
+    fixtures.mkvMultiAudio3Subs = path.join(fixtureDir, 'src_1v_2a_3s.mkv');
+    const sub3 = path.join(fixtureDir, 'sub3.srt');
+    fs.writeFileSync(sub3, '1\n00:00:00,000 --> 00:00:01,200\nSpanish subtitle line\n');
+    execFileSync(ffmpeg, [
+      '-f', 'lavfi', '-i', 'testsrc=duration=1.5:size=320x240:rate=24',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5',
+      '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1.5',
+      '-i', sub1, '-i', sub2, '-i', sub3,
+      '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3:s', '-map', '4:s', '-map', '5:s',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-c:s', 'subrip',
+      '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=hin',
+      '-metadata:s:s:0', 'language=eng', '-metadata:s:s:1', 'language=hin', '-metadata:s:s:2', 'language=spa',
+      '-y', fixtures.mkvMultiAudio3Subs
+    ], { stdio: 'ignore' });
+
     server = http.createServer(app);
     await new Promise((resolve) => {
       server.listen(0, '127.0.0.1', () => {
@@ -593,5 +633,90 @@ describe('Media Studio A/V Upgrade: Independent Video/Audio Controls & Compatibi
     const noAudioFailCheck = await verifyConvertedOutput(fixtures.mp4NoAudio, { expectVideo: true, expectAudio: true, targetFormat: 'mp4' });
     assert.equal(noAudioFailCheck.valid, false);
     assert.ok(noAudioFailCheck.errors.some((e) => /missing expected audio/i.test(e)));
+  });
+
+  test('Scenario 13: Attached PNG cover picture excluded via -map 0:V:0? (never re-encoded into 2nd video)', async () => {
+    const analyze = await apiGet(`/api/analyze-media?path=${encodeURIComponent(fixtures.mp4WithCoverArt)}`);
+    assert.equal(analyze.status, 200);
+    assert.equal(analyze.data.videoStreamCount, 1);
+    assert.equal(analyze.data.attachedPictureCount, 1);
+    assert.equal(analyze.data.audioStreamCount, 2);
+    assert.equal(analyze.data.audioStreams[0].title, 'Main Surround');
+
+    const { post } = await runDirectAndAwaitCompletion({
+      filePath: fixtures.mp4WithCoverArt,
+      operations: {
+        format: { enabled: true, format: 'mp4' },
+        video: { enabled: true, codec: 'h264', resolution: '360p', crf: 24 },
+        output: { browserCompatible: true, singleDefaultAudioOnly: true },
+        audio: { enabled: true, codec: 'aac', bitrate: '192k', sampleRate: '48000', channels: 'stereo', singleDefaultTrackOnly: true }
+      }
+    });
+    assert.ok(post.commandString.includes('0:V:0?'), `Expected uppercase V mapping, got: ${post.commandString}`);
+    assert.ok(!post.commandString.includes('0:v?'));
+    assert.ok(post.warnings.some((w) => /attached picture|cover-art/i.test(w)));
+
+    const probe = runFfprobe(post.outputPath);
+    const vStreams = probe.streams.filter((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
+    const aStreams = probe.streams.filter((s) => s.codec_type === 'audio');
+    assert.equal(vStreams.length, 1);
+    assert.equal(vStreams[0].codec_name, 'h264');
+    assert.equal(vStreams[0].pix_fmt, 'yuv420p');
+    assert.equal(aStreams.length, 1);
+    assert.equal(aStreams[0].codec_name, 'aac');
+    assert.equal(aStreams[0].channels, 2);
+  });
+
+  test('Scenario 14: MKV (1 video, 2 audio, 3 subtitles) to MKV preserves all streams vs Remove Subtitles', async () => {
+    const analyze = await apiGet(`/api/analyze-media?path=${encodeURIComponent(fixtures.mkvMultiAudio3Subs)}`);
+    assert.equal(analyze.status, 200);
+    assert.equal(analyze.data.videoStreamCount, 1);
+    assert.equal(analyze.data.audioStreamCount, 2);
+    assert.equal(analyze.data.subtitleStreamCount, 3);
+
+    const { post: mkvFull } = await runDirectAndAwaitCompletion({
+      filePath: fixtures.mkvMultiAudio3Subs,
+      operations: {
+        format: { enabled: true, format: 'mkv' },
+        audio: { enabled: true, codec: 'aac', bitrate: '192k' }
+      },
+      audioTracks: ['0:1', '0:2'],
+      subtitleConfig: { mode: 'keep', tracks: ['0:3', '0:4', '0:5'] }
+    });
+    const pFull = runFfprobe(mkvFull.outputPath);
+    assert.equal(pFull.streams.filter((s) => s.codec_type === 'audio').length, 2);
+    assert.equal(pFull.streams.filter((s) => s.codec_type === 'subtitle').length, 3);
+
+    // Removing subtitles emits zero subtitle streams cleanly
+    const { post: noSubs } = await runDirectAndAwaitCompletion({
+      filePath: fixtures.mkvMultiAudio3Subs,
+      operations: {
+        format: { enabled: true, format: 'mp4' }
+      },
+      subtitleConfig: { mode: 'keep', tracks: [] }
+    });
+    const pNoSubs = runFfprobe(noSubs.outputPath);
+    assert.equal(pNoSubs.streams.filter((s) => s.codec_type === 'subtitle').length, 0);
+  });
+
+  test('Scenario 15: Invalid/unsupported combinations return clear errors without misleading success', async () => {
+    const badTrackRes = await apiPost('/api/process-direct', {
+      filePath: fixtures.mkvMultiAudio,
+      operations: { format: { enabled: true, format: 'mp4' } },
+      audioTracks: ['0:99']
+    });
+    assert.equal(badTrackRes.status, 400);
+
+    const noAudioExtract = await apiPost('/api/process-direct', {
+      filePath: fixtures.mp4NoAudio,
+      operations: { format: { enabled: true, format: 'mp3' }, audioOnly: { enabled: true } }
+    });
+    assert.equal(noAudioExtract.status, 400);
+
+    const badTrim = await apiPost('/api/process-direct', {
+      filePath: fixtures.mp4Aac,
+      operations: { trim: { enabled: true, start: '00:00:05', end: '00:00:01' } }
+    });
+    assert.equal(badTrim.status, 400);
   });
 });

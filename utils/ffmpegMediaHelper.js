@@ -381,6 +381,12 @@ function resolveMediaConversionPlan({
   const warnings = [];
   const srcVideoCodec = normalizeCodecAlias(mediaInfo.video?.codec);
   const hasVideo = mediaInfo.hasVideo === false ? false : (mediaInfo.video === null ? false : true);
+  const attachedCount = mediaInfo.attachedPictureCount ||
+    (Array.isArray(mediaInfo.attachedPictures) ? mediaInfo.attachedPictures.length : 0);
+
+  if (attachedCount > 0 && !isAudioOnly) {
+    warnings.push(`Detected ${attachedCount} attached picture / cover-art stream(s); excluding from video stream via -map 0:V:0?.`);
+  }
 
   const allAudioStreams = Array.isArray(mediaInfo.audioStreams) ? mediaInfo.audioStreams : [];
   const hasSourceAudio = mediaInfo.hasAudio === false
@@ -729,6 +735,7 @@ function resolveMediaConversionPlan({
     isAudioOnly,
     hasVideo,
     hasSourceAudio,
+    attachedPictureCount: attachedCount,
     browserCompatible,
     faststart,
     preserveMetadata,
@@ -820,13 +827,17 @@ async function verifyConvertedOutput(outputPath, {
       ], { timeout: 10000 });
       const parsed = JSON.parse(stdout);
       const streams = parsed.streams || [];
-      const vStream = streams.find((s) => s.codec_type === 'video');
+      const realVideoStreams = streams.filter((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
+      const attachedPicStreams = streams.filter((s) => s.codec_type === 'video' && Boolean(s.disposition && s.disposition.attached_pic));
+      const vStream = realVideoStreams[0] || null;
       const aStreams = streams.filter((s) => s.codec_type === 'audio');
       const sStreams = streams.filter((s) => s.codec_type === 'subtitle');
       meta = {
         duration: parseFloat(parsed.format?.duration || 0),
         hasVideo: Boolean(vStream),
         hasAudio: aStreams.length > 0,
+        videoStreamCount: realVideoStreams.length,
+        attachedPictureCount: attachedPicStreams.length,
         video: vStream ? {
           codec: vStream.codec_name,
           pixFmt: vStream.pix_fmt,
@@ -858,6 +869,7 @@ async function verifyConvertedOutput(outputPath, {
   const warnings = [];
   const errors = [];
   const hasVideo = Boolean(meta.video || meta.hasVideo);
+  const videoStreamCount = typeof meta.videoStreamCount === 'number' ? meta.videoStreamCount : (hasVideo ? 1 : 0);
   const audioStreams = Array.isArray(meta.audioStreams) ? meta.audioStreams : [];
   const subtitleStreams = Array.isArray(meta.subtitleStreams) ? meta.subtitleStreams : [];
   const hasAudio = audioStreams.length > 0 || Boolean(meta.hasAudio);
@@ -868,6 +880,9 @@ async function verifyConvertedOutput(outputPath, {
 
   if (expectVideo && !hasVideo) {
     errors.push('Output file is missing expected video stream.');
+  }
+  if (videoStreamCount > 1) {
+    warnings.push(`Output contains ${videoStreamCount} video streams (unexpected extra video stream).`);
   }
   if (expectAudio && !hasAudio) {
     errors.push('Output file is missing expected audio stream.');
@@ -912,6 +927,7 @@ async function verifyConvertedOutput(outputPath, {
     valid: errors.length === 0,
     size: fileSize,
     hasVideo,
+    videoStreamCount,
     hasAudio,
     videoCodec: videoCodec || null,
     pixelFormat: pixFmt,
