@@ -1004,32 +1004,53 @@
       const data = await res.json();
       if (!res.ok || !data.success || !data.capabilities) return;
       const caps = data.capabilities;
-      const entries = [
-        ['Node.js', caps.nodejs],
-        ['SQLite (WAL)', caps.sqlite],
-        ['FFmpeg', caps.ffmpeg],
-        ['FFprobe', caps.ffprobe],
-        ['qpdf', caps.qpdf],
-        ['Ghostscript', caps.ghostscript],
-        ['Poppler', caps.poppler],
-        ['pdftoppm', caps.pdftoppm],
-        ['pdfinfo', caps.pdfinfo],
-        ['Sharp', caps.sharp],
-        ['Sharp WASM', caps.sharpWasm]
+
+      const coreEntries = [
+        { label: 'Node.js', item: caps.nodejs, toolType: 'system' },
+        { label: 'SQLite (WAL)', item: caps.sqlite, toolType: 'system' },
+        { label: 'Sharp', item: caps.sharp, toolType: 'system' },
+        { label: 'Sharp WASM', item: caps.sharpWasm, toolType: 'system' }
       ];
-      const availableCount = entries.filter(([, item]) => item && item.available).length;
+
+      const cliEntries = Array.isArray(caps.dynamicTools) && caps.dynamicTools.length > 0
+        ? caps.dynamicTools
+            .filter((t) => String(t.id || '').toLowerCase() !== 'node')
+            .map((t) => ({
+              label: t.label || t.id,
+              item: t,
+              toolType: t.toolType || 'system'
+            }))
+        : [
+            { label: 'FFmpeg', item: caps.ffmpeg, toolType: caps.ffmpeg?.toolType || 'system' },
+            { label: 'FFprobe', item: caps.ffprobe, toolType: caps.ffprobe?.toolType || 'system' },
+            { label: 'qpdf', item: caps.qpdf, toolType: caps.qpdf?.toolType || 'system' },
+            { label: 'Ghostscript', item: caps.ghostscript, toolType: caps.ghostscript?.toolType || 'system' },
+            { label: 'Poppler', item: caps.poppler, toolType: caps.poppler?.toolType || 'system' },
+            { label: 'pdftoppm', item: caps.pdftoppm, toolType: caps.pdftoppm?.toolType || 'system' },
+            { label: 'pdfinfo', item: caps.pdfinfo, toolType: caps.pdfinfo?.toolType || 'system' }
+          ];
+
+      const entries = [...coreEntries, ...cliEntries];
+      const availableCount = entries.filter((e) => e.item && e.item.available).length;
       if (badge) {
         badge.textContent = `${availableCount}/${entries.length} Ready`;
         badge.className = availableCount === entries.length ? 'status-badge status-healthy' : 'status-badge status-warning';
       }
-      grid.innerHTML = entries.map(([label, item]) => {
+      grid.innerHTML = entries.map(({ label, item, toolType }) => {
         const ok = Boolean(item && item.available);
-        const ver = item?.version ? `v${String(item.version).replace(/^v/, '')}` : (ok ? 'Available' : 'Unavailable');
+        const ver = item?.version ? `v${String(item.version).replace(/^v/, '')}` : (ok ? 'Available' : 'Not installed');
+        const isUser = String(toolType || '').toLowerCase() === 'user';
+        const typeBadgeBg = isUser ? 'rgba(245,158,11,0.16)' : 'rgba(56,189,248,0.14)';
+        const typeBadgeColor = isUser ? 'var(--dash-warning)' : 'var(--dash-primary)';
+        const typeBadgeText = isUser ? 'USER' : 'SYSTEM';
         const detail = !ok && item?.error ? `<div style="font-size:10px; color:var(--dash-danger); margin-top:2px;">${escapeHtml(item.error)}</div>` : '';
         return `
           <div class="metric-item" style="border:1px solid var(--dash-border); border-radius:8px; padding:8px 10px;">
             <div>
-              <span class="metric-label">${escapeHtml(label)}</span>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span class="metric-label">${escapeHtml(label)}</span>
+                <span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; background:${typeBadgeBg}; color:${typeBadgeColor}; letter-spacing:0.3px;">${typeBadgeText}</span>
+              </div>
               ${detail}
             </div>
             <span class="metric-value" style="color:${ok ? 'var(--dash-success)' : 'var(--dash-danger)'}; font-size:12px;">${ok ? '✓ ' : '✕ '}${escapeHtml(ver)}</span>

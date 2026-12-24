@@ -7,6 +7,8 @@ const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
 
+const MANIFEST_PATH = path.join(__dirname, '..', 'app-ui', 'tools-manifest.json');
+
 const TOOL_ENV_MAP = {
   ffmpeg: 'AYUSHSERVER_BIN_FFMPEG',
   ffprobe: 'AYUSHSERVER_BIN_FFPROBE',
@@ -24,6 +26,42 @@ const TOOL_ANDROID_SO_MAP = {
   pdftoppm: 'libayush_pdftoppm.so',
   pdfinfo: 'libayush_pdfinfo.so'
 };
+
+function loadDynamicToolsManifest() {
+  try {
+    if (!fs.existsSync(MANIFEST_PATH)) return [];
+    const parsed = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+    return Array.isArray(parsed?.tools) ? parsed.tools : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function getDynamicToolMaps() {
+  const envMap = { ...TOOL_ENV_MAP };
+  const soMap = { ...TOOL_ANDROID_SO_MAP };
+  for (const tool of loadDynamicToolsManifest()) {
+    for (const bin of tool.binaries || []) {
+      const key = String(bin?.name || '').trim().toLowerCase();
+      if (!key) continue;
+      if (bin.envVar) envMap[key] = String(bin.envVar).trim();
+      if (bin.bundledSo) soMap[key] = String(bin.bundledSo).trim();
+    }
+  }
+  return { envMap, soMap };
+}
+
+function classifyToolType(binSpec, toolSpec) {
+  const nativeDir = process.env.AYUSHSERVER_NATIVE_BIN_DIR;
+  if (nativeDir) {
+    const soName = String(binSpec?.bundledSo || '').trim();
+    if (soName && isExecutableFile(path.join(nativeDir, soName))) {
+      return 'system';
+    }
+    return 'user';
+  }
+  return toolSpec && (toolSpec.required || toolSpec.includeInFullApk) ? 'system' : 'user';
+}
 
 /**
  * Checks if a candidate file exists and is executable.
@@ -53,8 +91,10 @@ function findExecutable(toolName) {
   const key = String(toolName || '').trim().toLowerCase();
   if (!key) return null;
 
+  const { envMap, soMap } = getDynamicToolMaps();
+
   // 1. Explicit per-tool env override (used by Android APK nativeLibraryDir)
-  const envVar = TOOL_ENV_MAP[key];
+  const envVar = envMap[key];
   if (envVar && process.env[envVar]) {
     const overridePath = path.resolve(process.env[envVar]);
     if (isExecutableFile(overridePath)) {
@@ -63,8 +103,8 @@ function findExecutable(toolName) {
   }
 
   // 2. Native library dir convention (libayush_<tool>.so)
-  if (process.env.AYUSHSERVER_NATIVE_BIN_DIR && TOOL_ANDROID_SO_MAP[key]) {
-    const soPath = path.join(process.env.AYUSHSERVER_NATIVE_BIN_DIR, TOOL_ANDROID_SO_MAP[key]);
+  if (process.env.AYUSHSERVER_NATIVE_BIN_DIR && soMap[key]) {
+    const soPath = path.join(process.env.AYUSHSERVER_NATIVE_BIN_DIR, soMap[key]);
     if (isExecutableFile(soPath)) {
       return soPath;
     }
@@ -236,30 +276,91 @@ async function getSystemCapabilitiesAsync() {
   const { sharp, sharpWasm } = probeSharpCapabilities();
   const popplerAvailable = Boolean(pdftoppm.available || pdfinfo.available);
 
-  return {
-    nodejs: {
-      available: true,
-      installed: true,
-      version: process.version,
-      platform: process.platform,
-      arch: process.arch
-    },
-    sqlite,
+  const nodejsInfo = {
+    available: true,
+    installed: true,
+    version: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    toolType: 'system'
+  };
+
+  const coreProbedMap = {
+    node: nodejsInfo,
     ffmpeg,
     ffprobe,
     qpdf,
-    ghostscript,
+    gs: ghostscript,
+    pdftoppm,
+    pdfinfo
+  };
+
+  const manifestTools = loadDynamicToolsManifest();
+  const extraProbes = [];
+  for (const tool of manifestTools) {
+    for (const bin of tool.binaries || []) {
+      const binName = String(bin?.name || '').trim();
+      const key = binName.toLowerCase();
+      if (!binName || coreProbedMap[key]) continue;
+      extraProbes.push(
+        (async () => {
+          const arg = String(bin?.smokeArg || '').trim() || '--version';
+          const probed = await probeCliTool(binName, arg, /(?:version\s+|jq-)([^\s,]+)|([0-9]+\.[0-9]+(?:\.[0-9]+)?)/i);
+          return { key, probed };
+        })()
+      );
+    }
+  }
+  const extraResults = await Promise.all(extraProbes);
+  for (const item of extraResults) {
+    coreProbedMap[item.key] = item.probed;
+  }
+
+  const dynamicTools = [];
+  for (const tool of manifestTools) {
+    for (const bin of tool.binaries || []) {
+      const binName = String(bin?.name || '').trim();
+      const key = binName.toLowerCase();
+      if (!binName) continue;
+      const probed = coreProbedMap[key] || { available: false, installed: false, version: null, path: null };
+      const toolType = classifyToolType(bin, tool);
+      if (probed && typeof probed === 'object') {
+        probed.toolType = toolType;
+      }
+      dynamicTools.push({
+        id: binName,
+        packageName: tool.packageName || binName,
+        label: bin.shortName || tool.displayName || binName,
+        toolType,
+        available: Boolean(probed.available),
+        installed: Boolean(probed.installed),
+        version: probed.version || null,
+        path: probed.path || null,
+        error: probed.error || null
+      });
+    }
+  }
+
+  return {
+    nodejs: nodejsInfo,
+    sqlite: { ...sqlite, toolType: 'system' },
+    ffmpeg: { ...ffmpeg, toolType: ffmpeg.toolType || 'system' },
+    ffprobe: { ...ffprobe, toolType: ffprobe.toolType || 'system' },
+    qpdf: { ...qpdf, toolType: qpdf.toolType || 'system' },
+    ghostscript: { ...ghostscript, toolType: ghostscript.toolType || 'system' },
     poppler: {
       available: popplerAvailable,
       installed: popplerAvailable,
       version: pdftoppm.version || pdfinfo.version || null,
       pdftoppm: pdftoppm.available,
-      pdfinfo: pdfinfo.available
+      pdfinfo: pdfinfo.available,
+      toolType: (pdftoppm.toolType === 'user' || pdfinfo.toolType === 'user') ? 'user' : 'system'
     },
-    pdftoppm,
-    pdfinfo,
-    sharp,
-    sharpWasm
+    pdftoppm: { ...pdftoppm, toolType: pdftoppm.toolType || 'system' },
+    pdfinfo: { ...pdfinfo, toolType: pdfinfo.toolType || 'system' },
+    sharp: { ...sharp, toolType: 'system' },
+    sharpWasm: { ...sharpWasm, toolType: 'system' },
+    dynamicTools
   };
 }
 

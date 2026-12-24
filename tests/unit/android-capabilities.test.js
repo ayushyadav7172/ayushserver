@@ -71,6 +71,11 @@ describe('Android Capabilities, Native Tools & Bridge Integration', () => {
     assert.strictEqual(data.capabilities.nodejs.available, true);
     assert.strictEqual(data.capabilities.sqlite.available, true);
     assert.strictEqual(data.capabilities.sharp.available, true);
+    assert.ok(Array.isArray(data.capabilities.dynamicTools));
+    const ffmpegDyn = data.capabilities.dynamicTools.find((t) => t.id === 'ffmpeg');
+    const jqDyn = data.capabilities.dynamicTools.find((t) => t.id === 'jq');
+    assert.ok(ffmpegDyn && ffmpegDyn.toolType === 'system');
+    assert.ok(jqDyn && jqDyn.toolType === 'user');
     assert.ok(data.storage && typeof data.storage.sdcardAccessible === 'boolean');
     assert.ok(data.wakeLock && typeof data.wakeLock.mode === 'string');
   });
