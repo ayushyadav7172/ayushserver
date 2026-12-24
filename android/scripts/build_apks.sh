@@ -22,7 +22,21 @@ cp "$ANDROID_DIR/app/src/main/assets/bundle_manifest.json" "$ANDROID_DIR/app/src
 
 NEED_NATIVE_PACK=0
 if [ "$FLAVOR" = "full" ] && [ -d "/data/data/com.termux/files/usr/bin" ]; then
-  if [ "${FORCE_NATIVE_REBUILD:-0}" = "1" ] || [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ] || [ "$REPO_ROOT/app-ui/tools-manifest.json" -nt "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then
+  MISSING_FULL_SO="$(python3 - << 'PY' "$REPO_ROOT/app-ui/tools-manifest.json" "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a"
+import json, pathlib, sys
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+jni_dir = pathlib.Path(sys.argv[2])
+for tool in manifest.get("tools", []):
+    if not tool.get("includeInFullApk", False):
+        continue
+    for b in tool.get("binaries", []):
+        so = str(b.get("bundledSo", "")).strip()
+        if so and not (jni_dir / so).is_file():
+            print(so)
+            raise SystemExit(0)
+PY
+)"
+  if [ "${FORCE_NATIVE_REBUILD:-0}" = "1" ] || [ -n "$MISSING_FULL_SO" ] || [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ] || [ "$REPO_ROOT/app-ui/tools-manifest.json" -nt "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then
     NEED_NATIVE_PACK=1
   fi
 fi
