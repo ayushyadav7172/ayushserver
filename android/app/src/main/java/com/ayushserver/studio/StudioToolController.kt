@@ -301,11 +301,12 @@ class StudioToolController(
     }
 
     private fun selectTool(index: Int) {
+        val wasRunning = StudioSessionState.toolFlow(studioKind).value.isRunning
         StudioSessionState.updateTool(studioKind) {
             it.copy(
                 activeToolIndex = index,
-                errorMessage = null,
-                lastResult = null
+                errorMessage = if (wasRunning) it.errorMessage else null,
+                lastResult = if (wasRunning) it.lastResult else null
             )
         }
         renderToolHeaderAndFields(index)
@@ -403,11 +404,14 @@ class StudioToolController(
     }
 
     private fun inspectSelectedImages(files: List<StagedLocalFile>) {
+        val targetPaths = files.map { it.path }
         val paths = JSONArray().apply { files.forEach { put(it.path) } }
         StudioSessionState.appScope.launch {
             try {
                 LocalStudioApiClient.ensureServerRunning(context)
                 val res = LocalStudioApiClient.requestJson("POST", "/api/image/inspect", JSONObject().put("paths", paths))
+                val currentPaths = StudioSessionState.toolFlow(studioKind).value.selectedFiles.map { it.path }
+                if (currentPaths != targetPaths) return@launch
                 val arr = res.optJSONArray("results") ?: return@launch
                 val lines = mutableListOf<String>()
                 for (i in 0 until arr.length()) {
@@ -418,7 +422,8 @@ class StudioToolController(
                 }
                 if (lines.isNotEmpty()) {
                     StudioSessionState.updateTool(studioKind) {
-                        it.copy(inspectedSummary = lines.joinToString("\n"))
+                        if (it.selectedFiles.map { f -> f.path } != targetPaths) it
+                        else it.copy(inspectedSummary = lines.joinToString("\n"))
                     }
                 }
             } catch (_: Exception) {
@@ -427,8 +432,13 @@ class StudioToolController(
     }
 
     private fun executeActiveTool() {
+        val snap = StudioSessionState.toolFlow(studioKind).value
+        if (snap.isRunning) {
+            Toast.makeText(context, "A task is already running. Please wait for completion.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val tool = currentTool() ?: return
-        val files = StudioSessionState.toolFlow(studioKind).value.selectedFiles
+        val files = snap.selectedFiles
         if (files.isEmpty()) {
             Toast.makeText(context, "Select at least one file first.", Toast.LENGTH_SHORT).show()
             return

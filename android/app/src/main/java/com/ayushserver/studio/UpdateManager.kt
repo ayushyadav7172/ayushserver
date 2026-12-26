@@ -50,10 +50,14 @@ object UpdateManager {
             setRequestProperty("User-Agent", "AyushServer-Android/${BuildConfig.VERSION_NAME}")
         }
 
-        val code = conn.responseCode
-        val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
-            ?.bufferedReader()?.use { it.readText() } ?: ""
-        conn.disconnect()
+        val (code, body) = try {
+            val respCode = conn.responseCode
+            val raw = (if (respCode in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            respCode to raw
+        } finally {
+            conn.disconnect()
+        }
 
         if (code == 404) {
             throw IllegalStateException("No published GitHub Releases found yet for $repo.")
@@ -143,31 +147,47 @@ object UpdateManager {
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "AyushServer-Android/${BuildConfig.VERSION_NAME}")
         }
-        val total = conn.contentLengthLong.takeIf { it > 0 } ?: asset.sizeBytes
+        val tmpFile = File(updatesDir, "${asset.name}.part")
+        if (tmpFile.exists()) tmpFile.delete()
         val digest = MessageDigest.getInstance("SHA-256")
-        var downloaded = 0L
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("Download failed HTTP $code for ${asset.name}")
+            }
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: asset.sizeBytes
+            var downloaded = 0L
 
-        conn.inputStream.use { inp ->
-            FileOutputStream(targetFile).use { out ->
-                val buf = ByteArray(32 * 1024)
-                while (true) {
-                    val read = inp.read(buf)
-                    if (read == -1) break
-                    out.write(buf, 0, read)
-                    digest.update(buf, 0, read)
-                    downloaded += read
-                    if (total > 0) {
-                        onProgress(((downloaded * 100) / total).toInt().coerceIn(0, 100))
+            conn.inputStream.use { inp ->
+                FileOutputStream(tmpFile).use { out ->
+                    val buf = ByteArray(32 * 1024)
+                    while (true) {
+                        val read = inp.read(buf)
+                        if (read == -1) break
+                        out.write(buf, 0, read)
+                        digest.update(buf, 0, read)
+                        downloaded += read
+                        if (total > 0) {
+                            onProgress(((downloaded * 100) / total).toInt().coerceIn(0, 100))
+                        }
                     }
                 }
             }
+        } catch (t: Throwable) {
+            tmpFile.delete()
+            throw t
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
 
         val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
         if (!asset.expectedSha256.isNullOrBlank() && !actualSha.equals(asset.expectedSha256, ignoreCase = true)) {
-            targetFile.delete()
+            tmpFile.delete()
             throw SecurityException("SHA-256 verification failed! Expected ${asset.expectedSha256}, got $actualSha")
+        }
+        if (!tmpFile.renameTo(targetFile)) {
+            tmpFile.copyTo(targetFile, overwrite = true)
+            tmpFile.delete()
         }
 
         targetFile to actualSha

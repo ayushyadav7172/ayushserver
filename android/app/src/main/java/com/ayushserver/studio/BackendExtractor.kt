@@ -133,6 +133,7 @@ object BackendExtractor {
         return dataRoot
     }
 
+    @Synchronized
     fun prepare(context: Context): ExtractedEnvironment {
         val filesDir = context.filesDir
         val serverDir = File(filesDir, "server")
@@ -232,6 +233,7 @@ object BackendExtractor {
         )
     }
 
+    @Synchronized
     fun installDownloadedBundle(context: Context, tarGzFile: File, newVersion: String): Boolean {
         val serverDir = File(context.filesDir, "server")
         val backupDir = File(context.filesDir, "server_rollback")

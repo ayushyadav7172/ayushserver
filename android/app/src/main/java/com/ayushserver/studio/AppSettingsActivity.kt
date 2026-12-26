@@ -20,6 +20,11 @@ class AppSettingsActivity : AppCompatActivity() {
         private const val WEBSITE_URL = "https://ayushserver.dpdns.org"
 
         fun showAboutDialog(context: Context) {
+            val activity = context as? android.app.Activity
+            if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                openUrl(context, WEBSITE_URL)
+                return
+            }
             val prefs = ServerPreferences(context)
             val edition = if (BuildConfig.IS_ULTRA_LITE) "Ultra-Lite" else "Full"
             val aboutBinding = DialogAboutBinding.inflate(LayoutInflater.from(context))

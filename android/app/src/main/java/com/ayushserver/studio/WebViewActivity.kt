@@ -164,39 +164,63 @@ class WebViewActivity : AppCompatActivity() {
                             setRequestProperty("User-Agent", userAgent)
                         }
                     }
+                    try {
+                        val code = conn.responseCode
+                        if (code !in 200..299) {
+                            throw IllegalStateException("HTTP $code")
+                        }
 
-                    val mime = conn.contentType?.substringBefore(';')?.trim()
-                        ?: mimetype
-                        ?: "application/octet-stream"
+                        val mime = conn.contentType?.substringBefore(';')?.trim()
+                            ?: mimetype
+                            ?: "application/octet-stream"
 
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val values = ContentValues().apply {
-                            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                            put(MediaStore.Downloads.MIME_TYPE, mime)
-                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AyushServer")
-                            put(MediaStore.Downloads.IS_PENDING, 1)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val values = ContentValues().apply {
+                                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                                put(MediaStore.Downloads.MIME_TYPE, mime)
+                                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AyushServer")
+                                put(MediaStore.Downloads.IS_PENDING, 1)
+                            }
+                            val resolver = contentResolver
+                            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                                ?: throw IllegalStateException("Failed to create Downloads entry")
+                            try {
+                                val outStream = resolver.openOutputStream(uri)
+                                    ?: throw IllegalStateException("Cannot write to Downloads entry")
+                                outStream.use { out ->
+                                    conn.inputStream.use { inp -> inp.copyTo(out, 64 * 1024) }
+                                }
+                                values.clear()
+                                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                                resolver.update(uri, values, null, null)
+                            } catch (t: Throwable) {
+                                try { resolver.delete(uri, null, null) } catch (_: Exception) {}
+                                throw t
+                            }
+                        } else {
+                            @Suppress("DEPRECATION")
+                            val dir = File(
+                                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                                "AyushServer"
+                            ).apply { mkdirs() }
+                            val outFile = File(dir, fileName)
+                            val tmpFile = File(dir, "$fileName.part")
+                            try {
+                                FileOutputStream(tmpFile).use { out ->
+                                    conn.inputStream.use { inp -> inp.copyTo(out, 64 * 1024) }
+                                }
+                                if (!tmpFile.renameTo(outFile)) {
+                                    tmpFile.copyTo(outFile, overwrite = true)
+                                    tmpFile.delete()
+                                }
+                            } catch (t: Throwable) {
+                                tmpFile.delete()
+                                throw t
+                            }
                         }
-                        val resolver = contentResolver
-                        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                            ?: throw IllegalStateException("Failed to create Downloads entry")
-                        resolver.openOutputStream(uri)?.use { out ->
-                            conn.inputStream.use { inp -> inp.copyTo(out, 64 * 1024) }
-                        }
-                        values.clear()
-                        values.put(MediaStore.Downloads.IS_PENDING, 0)
-                        resolver.update(uri, values, null, null)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        val dir = File(
-                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                            "AyushServer"
-                        ).apply { mkdirs() }
-                        val outFile = File(dir, fileName)
-                        FileOutputStream(outFile).use { out ->
-                            conn.inputStream.use { inp -> inp.copyTo(out, 64 * 1024) }
-                        }
+                    } finally {
+                        conn.disconnect()
                     }
-                    conn.disconnect()
                     null
                 } catch (e: Exception) {
                     e.message ?: "Download failed"

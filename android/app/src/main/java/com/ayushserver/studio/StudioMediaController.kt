@@ -138,6 +138,8 @@ class StudioMediaController(
     }
 
     private fun setSelectedFile(file: StagedLocalFile) {
+        monitorJob?.cancel()
+        monitorJob = null
         selectedAudioTracks.clear()
         selectedSubtitleTracks.clear()
         defaultAudioTrackIndex = null
@@ -148,6 +150,8 @@ class StudioMediaController(
         StudioSessionState.updateMedia {
             it.copy(
                 selectedFile = file,
+                isRunning = false,
+                activeJobId = null,
                 probedMeta = null,
                 probeSummary = "Inspecting container & streams with FFprobe...",
                 errorMessage = null,
@@ -941,12 +945,14 @@ class StudioMediaController(
 
     private fun applyQuickPreset(preset: UiMediaQuickPreset) {
         for ((fullKey, value) in preset.values) {
-            allFieldBindings[fullKey]?.invoke(value)
             val parts = fullKey.split(".", limit = 2)
-            if (parts.size == 2) {
+            if (parts.size == 2 && opFormControllers.containsKey(parts[0]) && parts[1] != "enabled") {
                 opFormControllers[parts[0]]?.setValue(parts[1], value)
+            } else {
+                allFieldBindings[fullKey]?.invoke(value)
             }
         }
+        updateConversionSummary()
     }
 
     private fun buildOperationsPayload(file: StagedLocalFile): Pair<JSONObject, Boolean>? {
@@ -1259,6 +1265,10 @@ class StudioMediaController(
     }
 
     private fun dispatchMediaJob(endpoint: String, payload: JSONObject) {
+        if (StudioSessionState.media.value.isRunning) {
+            Toast.makeText(context, "A media job is already running. Cancel or wait for completion.", Toast.LENGTH_SHORT).show()
+            return
+        }
         StudioSessionState.updateMedia {
             it.copy(
                 isRunning = true,
@@ -1303,9 +1313,11 @@ class StudioMediaController(
     private fun monitorJobProgress(jobId: String, fallbackOutputPath: String) {
         monitorJob?.cancel()
         monitorJob = StudioSessionState.appScope.launch {
+            var consecutiveErrors = 0
             while (true) {
                 try {
                     val jobsRes = LocalStudioApiClient.requestJson("GET", "/api/jobs")
+                    consecutiveErrors = 0
                     val arr = jobsRes.optJSONArray("jobs") ?: JSONArray()
                     var matched: JSONObject? = null
                     for (i in 0 until arr.length()) {
@@ -1407,6 +1419,18 @@ class StudioMediaController(
                         }
                     }
                 } catch (_: Exception) {
+                    consecutiveErrors++
+                    val srvStatus = ServerStateBus.state.value.status
+                    if (consecutiveErrors >= 25 || (consecutiveErrors >= 3 && (srvStatus == ServerStatus.STOPPED || srvStatus == ServerStatus.ERROR))) {
+                        StudioSessionState.updateMedia {
+                            it.copy(
+                                isRunning = false,
+                                activeJobId = null,
+                                errorMessage = "Lost connection to local processing engine while monitoring job."
+                            )
+                        }
+                        break
+                    }
                 }
                 delay(650)
             }

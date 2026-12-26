@@ -28,6 +28,28 @@ class DynamicFormController(
     private val updaters: MutableMap<String, (Any?) -> Unit> = linkedMapOf()
     private val visibilityEvaluators: MutableList<() -> Unit> = mutableListOf()
 
+    companion object {
+        fun sanitizeSliderBounds(min: Float, max: Float, step: Float): Triple<Float, Float, Float> {
+            val safeFrom = min
+            val safeTo = if (max > safeFrom) max else safeFrom + 1f
+            val safeStep = if (step > 0f && kotlin.math.abs(((safeTo - safeFrom) / step) - kotlin.math.round((safeTo - safeFrom) / step)) < 0.001f) {
+                step
+            } else {
+                0f
+            }
+            return Triple(safeFrom, safeTo, safeStep)
+        }
+
+        fun snapSliderValue(rawValue: Float, safeFrom: Float, safeTo: Float, safeStep: Float): Float {
+            val clamped = rawValue.coerceIn(safeFrom, safeTo)
+            return if (safeStep > 0f) {
+                (safeFrom + kotlin.math.round((clamped - safeFrom) / safeStep) * safeStep).coerceIn(safeFrom, safeTo)
+            } else {
+                clamped
+            }
+        }
+    }
+
     private fun fullKey(key: String): String = if (prefix.isBlank()) key else "$prefix.$key"
 
     fun setValue(fullOrLocalKey: String, value: Any?) {
@@ -333,10 +355,17 @@ class DynamicFormController(
                         setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     }
-                    val initialFloat = getFloat(
-                        field.key,
-                        (field.defaultValue as? Number)?.toFloat() ?: field.min
-                    ).coerceIn(field.min, field.max)
+                    val (safeFrom, safeTo, safeStep) = sanitizeSliderBounds(field.min, field.max, field.step)
+
+                    val initialFloat = snapSliderValue(
+                        getFloat(
+                            field.key,
+                            (field.defaultValue as? Number)?.toFloat() ?: safeFrom
+                        ),
+                        safeFrom,
+                        safeTo,
+                        safeStep
+                    )
                     values[fKey] = initialFloat
 
                     val badge = TextView(context).apply {
@@ -349,9 +378,9 @@ class DynamicFormController(
                     fieldWrapper.addView(header)
 
                     val slider = Slider(context).apply {
-                        valueFrom = field.min
-                        valueTo = field.max
-                        stepSize = field.step
+                        valueFrom = safeFrom
+                        valueTo = safeTo
+                        stepSize = safeStep
                         value = initialFloat
                     }
                     var suppressing = false
@@ -362,8 +391,12 @@ class DynamicFormController(
                         onStateChanged?.invoke()
                     }
                     val updater: (Any?) -> Unit = { v ->
-                        val f = ((v as? Number)?.toFloat() ?: v?.toString()?.toFloatOrNull() ?: field.min)
-                            .coerceIn(field.min, field.max)
+                        val f = snapSliderValue(
+                            (v as? Number)?.toFloat() ?: v?.toString()?.toFloatOrNull() ?: safeFrom,
+                            safeFrom,
+                            safeTo,
+                            safeStep
+                        )
                         values[fKey] = f
                         suppressing = true
                         slider.value = f
@@ -393,8 +426,7 @@ class DynamicFormController(
                             setOnClickListener {
                                 for ((k, v) in item.sets) {
                                     values[k] = v
-                                    externalBindings?.get(k)?.invoke(v)
-                                    updaters[k]?.invoke(v)
+                                    (externalBindings?.get(k) ?: updaters[k])?.invoke(v)
                                 }
                                 evaluateConditions()
                                 onStateChanged?.invoke()

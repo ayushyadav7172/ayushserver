@@ -10,8 +10,11 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import java.io.BufferedReader
+import java.io.BufferedWriter
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -37,6 +40,18 @@ class NodeForegroundService : Service() {
         fun stopServer(context: Context) {
             val intent = Intent(context, NodeForegroundService::class.java).setAction(ACTION_STOP)
             context.startService(intent)
+        }
+
+        suspend fun stopAndWait(context: Context, timeoutMs: Long = 5_000L) {
+            val cur = ServerStateBus.state.value.status
+            if (cur == ServerStatus.STOPPED || cur == ServerStatus.ERROR) return
+            stopServer(context)
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                val st = ServerStateBus.state.value.status
+                if (st == ServerStatus.STOPPED || st == ServerStatus.ERROR) return
+                kotlinx.coroutines.delay(100)
+            }
         }
 
         fun restartServer(context: Context) {
@@ -282,24 +297,38 @@ class NodeForegroundService : Service() {
             val proc = pb.start()
             nodeProcess = proc
 
-            // Stream process output to live UI log buffer + file
+            // Stream process output to live UI log buffer + buffered rotating file
             val logFile = File(envData.dataDir, "logs/android-server.log")
             ioExecutor.execute {
+                var writer: BufferedWriter? = null
                 try {
+                    logFile.parentFile?.mkdirs()
+                    writer = BufferedWriter(OutputStreamWriter(FileOutputStream(logFile, true), Charsets.UTF_8), 8192)
+                    var approxBytes = logFile.length()
                     BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
                         while (true) {
                             val line = reader.readLine() ?: break
                             ServerStateBus.appendLog(line)
                             try {
-                                if (logFile.length() > 2 * 1024 * 1024) {
-                                    logFile.writeText("")
+                                if (approxBytes > 2 * 1024 * 1024) {
+                                    writer?.close()
+                                    val rotated = File(logFile.parentFile, "android-server.log.1")
+                                    if (rotated.exists()) rotated.delete()
+                                    logFile.renameTo(rotated)
+                                    writer = BufferedWriter(OutputStreamWriter(FileOutputStream(logFile, false), Charsets.UTF_8), 8192)
+                                    approxBytes = 0L
                                 }
-                                logFile.appendText("$line\n")
+                                writer?.write(line)
+                                writer?.newLine()
+                                writer?.flush()
+                                approxBytes += line.length + 1
                             } catch (_: Exception) {
                             }
                         }
                     }
                 } catch (_: Exception) {
+                } finally {
+                    try { writer?.close() } catch (_: Exception) {}
                 }
             }
 
@@ -310,17 +339,21 @@ class NodeForegroundService : Service() {
                 } catch (_: InterruptedException) {
                     -1
                 }
-                bridge.forceReleaseWakeLock()
-                if (!isStopping.get()) {
-                    ServerStateBus.appendLog("[AndroidService] Server exited unexpectedly (code=$exitCode)")
-                    ServerStateBus.updateState {
-                        it.copy(
-                            status = ServerStatus.ERROR,
-                            statusDetail = "Server exited with code $exitCode",
-                            startedAtMs = 0L
-                        )
+                val isCurrentProcess = (nodeProcess === proc)
+                if (isCurrentProcess) {
+                    nodeProcess = null
+                    bridge.forceReleaseWakeLock()
+                    if (!isStopping.get()) {
+                        ServerStateBus.appendLog("[AndroidService] Server exited unexpectedly (code=$exitCode)")
+                        ServerStateBus.updateState {
+                            it.copy(
+                                status = ServerStatus.ERROR,
+                                statusDetail = "Server exited with code $exitCode",
+                                startedAtMs = 0L
+                            )
+                        }
+                        updateNotification("Stopped (exit $exitCode)")
                     }
-                    updateNotification("Stopped (exit $exitCode)")
                 }
             }
 
@@ -340,16 +373,29 @@ class NodeForegroundService : Service() {
                 }
                 updateNotification("Running at $localUrl")
                 ServerStateBus.appendLog("[AndroidService] Ready at $localUrl")
-            } else if (!isStopping.get()) {
-                ServerStateBus.updateState {
-                    it.copy(
-                        status = ServerStatus.ERROR,
-                        statusDetail = "Server failed health probe on port $port"
-                    )
+            } else {
+                // Kill unresponsive/unhealthy child process so port never remains leaked
+                if (nodeProcess === proc) nodeProcess = null
+                terminateProcess(proc)
+                bridge.forceReleaseWakeLock()
+                if (!isStopping.get()) {
+                    ServerStateBus.appendLog("[AndroidService] Startup health probe timed out on port $port; stopped hung process.")
+                    ServerStateBus.updateState {
+                        it.copy(
+                            status = ServerStatus.ERROR,
+                            statusDetail = "Server failed health probe on port $port",
+                            startedAtMs = 0L
+                        )
+                    }
+                    updateNotification("Failed to start on port $port")
                 }
-                updateNotification("Failed to start on port $port")
             }
         } catch (e: Exception) {
+            nodeProcess?.let { stale ->
+                nodeProcess = null
+                terminateProcess(stale)
+            }
+            bridgeServer?.forceReleaseWakeLock()
             ServerStateBus.appendLog("[AndroidService] Startup failed: ${e.message}")
             ServerStateBus.updateState {
                 it.copy(
@@ -385,14 +431,8 @@ class NodeForegroundService : Service() {
         return false
     }
 
-    private fun stopNodeProcess() {
-        isStopping.set(true)
-        val proc = nodeProcess
-        nodeProcess = null
-        bridgeServer?.forceReleaseWakeLock()
-
+    private fun terminateProcess(proc: Process?) {
         if (proc != null && isProcessAlive(proc)) {
-            ServerStateBus.appendLog("[AndroidService] Stopping Node.js server...")
             proc.destroy()
             val deadline = System.currentTimeMillis() + 3000L
             while (isProcessAlive(proc) && System.currentTimeMillis() < deadline) {
@@ -405,6 +445,18 @@ class NodeForegroundService : Service() {
             if (isProcessAlive(proc)) {
                 proc.destroyForcibly()
             }
+        }
+    }
+
+    private fun stopNodeProcess() {
+        isStopping.set(true)
+        val proc = nodeProcess
+        nodeProcess = null
+        bridgeServer?.forceReleaseWakeLock()
+
+        if (proc != null && isProcessAlive(proc)) {
+            ServerStateBus.appendLog("[AndroidService] Stopping Node.js server...")
+            terminateProcess(proc)
         }
 
         ServerStateBus.updateState {

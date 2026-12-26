@@ -305,24 +305,26 @@ object ProjectCodeUpdater {
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "AyushServer-ProjectSync/${BuildConfig.VERSION_NAME}")
         }
-        val code = conn.responseCode
-        if (code !in 200..299) {
-            conn.disconnect()
-            throw IllegalStateException("Download HTTP $code for $relPath")
-        }
         var total = 0L
-        val buf = ByteArray(16 * 1024)
-        conn.inputStream.use { inp ->
-            FileOutputStream(outFile).use { out ->
-                while (true) {
-                    val r = inp.read(buf)
-                    if (r == -1) break
-                    out.write(buf, 0, r)
-                    total += r
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("Download HTTP $code for $relPath")
+            }
+            val buf = ByteArray(16 * 1024)
+            conn.inputStream.use { inp ->
+                FileOutputStream(outFile).use { out ->
+                    while (true) {
+                        val r = inp.read(buf)
+                        if (r == -1) break
+                        out.write(buf, 0, r)
+                        total += r
+                    }
                 }
             }
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
         return total
     }
 
@@ -385,9 +387,25 @@ object ProjectCodeUpdater {
             env["OPENSSL_MODULES"] = emptyOsslDir.absolutePath
             env["OPENSSL_ENGINES"] = emptyOsslDir.absolutePath
             val proc = pb.start()
-            val out = proc.inputStream.bufferedReader().readText()
-            if (proc.waitFor() != 0) {
-                throw IllegalStateException("Syntax check failed for ${target.name}: ${out.take(300)}")
+            val out = StringBuilder()
+            val readerThread = Thread {
+                try {
+                    proc.inputStream.bufferedReader().use { r ->
+                        val text = r.readText()
+                        if (text.isNotEmpty()) out.append(text.take(600))
+                    }
+                } catch (_: Exception) {
+                }
+            }.apply { start() }
+            val finished = proc.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                readerThread.join(500)
+                throw IllegalStateException("Syntax check timed out for ${target.name}")
+            }
+            readerThread.join(1000)
+            if (proc.exitValue() != 0) {
+                throw IllegalStateException("Syntax check failed for ${target.name}: ${out.toString().take(300)}")
             }
         }
     }

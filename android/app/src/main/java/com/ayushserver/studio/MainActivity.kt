@@ -34,6 +34,10 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     private var lastLoadedSchemaSignature: String = ""
     private var lastBackPressedAtMs: Long = 0L
     private var activeTabId: Int = R.id.nav_home
+
+    companion object {
+        private const val KEY_ACTIVE_TAB = "ayush_active_tab_id"
+    }
     private var mediaBound: Boolean = false
     private var pdfBound: Boolean = false
     private var imageBound: Boolean = false
@@ -91,6 +95,9 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         setContentView(binding.root)
 
         prefs = ServerPreferences(this)
+        if (savedInstanceState != null) {
+            activeTabId = savedInstanceState.getInt(KEY_ACTIVE_TAB, R.id.nav_home)
+        }
 
         homeController = StudioHomeController(
             context = this,
@@ -138,6 +145,11 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         loadAndApplyDynamicSchema()
         skipNextOnResumeRefresh = true
         setupBottomNavigation()
+        if (binding.bottomNav.selectedItemId != activeTabId) {
+            binding.bottomNav.selectedItemId = activeTabId
+        } else {
+            applyTabVisibilityImmediate(activeTabId)
+        }
         setupBackNavigation()
 
         binding.btnSyncUiHeader.setOnClickListener { syncDynamicUiFromGitHub() }
@@ -158,6 +170,11 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         if (currentSchema.header.autoCheckSyncOnLaunch) {
             checkGitHubUiUpdateBadge()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt(KEY_ACTIVE_TAB, activeTabId)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -255,6 +272,18 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         R.id.nav_image -> binding.tabImage
         R.id.nav_dashboard -> binding.tabDashboard
         else -> null
+    }
+
+    private fun applyTabVisibilityImmediate(targetId: Int) {
+        ensureTabBound(targetId)
+        val tabs = listOf(binding.tabHome, binding.tabMedia, binding.tabPdf, binding.tabImage, binding.tabDashboard)
+        val targetView = tabViewFor(targetId) ?: binding.tabHome
+        for (v in tabs) {
+            v.animate().cancel()
+            v.alpha = 1f
+            v.translationY = 0f
+            v.visibility = if (v === targetView) View.VISIBLE else View.GONE
+        }
     }
 
     private fun ensureTabBound(itemId: Int) {

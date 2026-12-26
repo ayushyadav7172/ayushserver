@@ -392,12 +392,23 @@ class AndroidBridgeServer(
             .take(10)
 
         val stagedFile = File(targetDir, "saf_${pathHash}_$rawName")
-        if (!stagedFile.exists() || stagedFile.length() != doc.length()) {
-            context.contentResolver.openInputStream(doc.uri)?.use { input ->
-                FileOutputStream(stagedFile).use { output ->
-                    input.copyTo(output, 64 * 1024)
+        val stagedTmp = File(targetDir, "saf_${pathHash}_${rawName}.tmp")
+        if (!stagedFile.exists() || (doc.length() > 0L && stagedFile.length() != doc.length())) {
+            try {
+                context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                    FileOutputStream(stagedTmp).use { output ->
+                        input.copyTo(output, 64 * 1024)
+                    }
+                } ?: throw IllegalStateException("Failed to open SAF input stream for $virtualPath")
+                if (stagedFile.exists()) stagedFile.delete()
+                if (!stagedTmp.renameTo(stagedFile)) {
+                    stagedTmp.copyTo(stagedFile, overwrite = true)
+                    stagedTmp.delete()
                 }
-            } ?: throw IllegalStateException("Failed to open SAF input stream for $virtualPath")
+            } catch (e: Exception) {
+                stagedTmp.delete()
+                throw e
+            }
         }
 
         return JSONObject().apply {
@@ -444,7 +455,12 @@ class AndroidBridgeServer(
         if (b == -1) return null
         while (b != -1) {
             if (b == '\n'.code) break
-            if (b != '\r'.code) sb.append(b.toChar())
+            if (b != '\r'.code) {
+                if (sb.length >= 16_384) {
+                    throw IllegalArgumentException("HTTP header line too long")
+                }
+                sb.append(b.toChar())
+            }
             b = input.read()
         }
         return sb.toString()

@@ -349,17 +349,25 @@ object TermuxAptUpdater {
                         instanceFollowRedirects = true
                         setRequestProperty("User-Agent", "AyushServer-AptClient/${BuildConfig.VERSION_NAME}")
                     }
-                    val code = conn.responseCode
-                    if (code !in 200..299) {
+                    val text = try {
+                        val code = conn.responseCode
+                        if (code !in 200..299) {
+                            if (archPath.contains("binary-all")) {
+                                null
+                            } else {
+                                throw IllegalStateException("HTTP $code from $url")
+                            }
+                        } else {
+                            GZIPInputStream(BufferedInputStream(conn.inputStream, 64 * 1024))
+                                .bufferedReader(Charsets.UTF_8)
+                                .use { it.readText() }
+                        }
+                    } finally {
                         conn.disconnect()
-                        if (archPath.contains("binary-all")) continue
-                        throw IllegalStateException("HTTP $code from $url")
                     }
-                    val text = GZIPInputStream(BufferedInputStream(conn.inputStream, 64 * 1024))
-                        .bufferedReader(Charsets.UTF_8)
-                        .use { it.readText() }
-                    conn.disconnect()
-                    parsePackagesText(text, map)
+                    if (text != null) {
+                        parsePackagesText(text, map)
+                    }
                 }
                 if (map.isNotEmpty()) {
                     return mirror to map
@@ -448,25 +456,29 @@ object TermuxAptUpdater {
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "AyushServer-AptClient/${BuildConfig.VERSION_NAME}")
         }
-        if (conn.responseCode !in 200..299) {
-            val code = conn.responseCode
-            conn.disconnect()
-            throw IllegalStateException("Failed downloading ${pkg.name}: HTTP $code")
-        }
-
         val digest = MessageDigest.getInstance("SHA-256")
-        conn.inputStream.use { inp ->
-            FileOutputStream(debFile).use { out ->
-                val buf = ByteArray(32 * 1024)
-                while (true) {
-                    val read = inp.read(buf)
-                    if (read == -1) break
-                    out.write(buf, 0, read)
-                    digest.update(buf, 0, read)
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("Failed downloading ${pkg.name}: HTTP $code")
+            }
+            conn.inputStream.use { inp ->
+                FileOutputStream(debFile).use { out ->
+                    val buf = ByteArray(32 * 1024)
+                    while (true) {
+                        val read = inp.read(buf)
+                        if (read == -1) break
+                        out.write(buf, 0, read)
+                        digest.update(buf, 0, read)
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            debFile.delete()
+            throw t
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
 
         val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
         if (!actualSha.equals(pkg.sha256, ignoreCase = true)) {
@@ -606,10 +618,26 @@ object TermuxAptUpdater {
                 }
             }
             val proc = pb.start()
-            val out = proc.inputStream.bufferedReader().readText()
-            val code = proc.waitFor()
+            val out = StringBuilder()
+            val readerThread = Thread {
+                try {
+                    proc.inputStream.bufferedReader().use { r ->
+                        val text = r.readText()
+                        if (text.isNotEmpty()) out.append(text.take(600))
+                    }
+                } catch (_: Exception) {
+                }
+            }.apply { start() }
+            val finished = proc.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                readerThread.join(500)
+                throw IllegalStateException("Smoke test timed out for ${spec.packageName}")
+            }
+            readerThread.join(1000)
+            val code = proc.exitValue()
             if (code != 0) {
-                throw IllegalStateException("Smoke test failed for ${spec.packageName} (exit $code): ${out.take(300)}")
+                throw IllegalStateException("Smoke test failed for ${spec.packageName} (exit $code): ${out.toString().take(300)}")
             }
         }
     }

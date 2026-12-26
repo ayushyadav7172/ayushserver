@@ -1188,6 +1188,7 @@ class LiveAnalyticsActivity : AppCompatActivity() {
     }
 
     private fun kickSession(sid: String, btn: MaterialButton) {
+        val originalLabel = btn.text?.toString() ?: "Kick"
         lifecycleScope.launch {
             DynamicActionExecutor.setActionPhase(this@LiveAnalyticsActivity, btn, ActionButtonPhase.WORKING_BLUE, "Removing...")
             try {
@@ -1196,7 +1197,7 @@ class LiveAnalyticsActivity : AppCompatActivity() {
                 fetchSessionsOnly(showWorking = false)
             } catch (e: Exception) {
                 Toast.makeText(this@LiveAnalyticsActivity, e.message, Toast.LENGTH_SHORT).show()
-                DynamicActionExecutor.setActionPhase(this@LiveAnalyticsActivity, btn, ActionButtonPhase.IDLE, "Kick")
+                DynamicActionExecutor.setActionPhase(this@LiveAnalyticsActivity, btn, ActionButtonPhase.IDLE, originalLabel)
             }
         }
     }

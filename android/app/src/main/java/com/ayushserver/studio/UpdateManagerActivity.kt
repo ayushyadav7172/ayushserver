@@ -222,7 +222,6 @@ class UpdateManagerActivity : AppCompatActivity() {
                 BackendExtractor.prepare(this@UpdateManagerActivity)
                 refreshCurrentVersionLabel()
                 refreshSetupCard()
-                refreshSetupCard()
                 refreshInstalledTermuxToolsLabel()
                 Toast.makeText(
                     this@UpdateManagerActivity,
@@ -291,7 +290,8 @@ class UpdateManagerActivity : AppCompatActivity() {
                 UpdateManager.backupDatabaseBeforeUpdate(this@UpdateManagerActivity)
                 val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
                 if (wasRunning) {
-                    NodeForegroundService.stopServer(this@UpdateManagerActivity)
+                    binding.txtProjectSyncStatus.text = "Stopping running server safely..."
+                    NodeForegroundService.stopAndWait(this@UpdateManagerActivity)
                 }
 
                 val syncRes = ProjectCodeUpdater.syncFromMainBranch(
@@ -397,7 +397,8 @@ class UpdateManagerActivity : AppCompatActivity() {
                 UpdateManager.backupDatabaseBeforeUpdate(this@UpdateManagerActivity)
                 val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
                 if (wasRunning) {
-                    NodeForegroundService.stopServer(this@UpdateManagerActivity)
+                    binding.txtTermuxToolsStatus.text = "Stopping server before updating native binaries..."
+                    NodeForegroundService.stopAndWait(this@UpdateManagerActivity)
                 }
 
                 val updated = TermuxAptUpdater.updateToolsFromTermuxRepo(
@@ -505,7 +506,8 @@ class UpdateManagerActivity : AppCompatActivity() {
                 }
                 val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
                 if (wasRunning) {
-                    NodeForegroundService.stopServer(this@UpdateManagerActivity)
+                    binding.txtUpdateStatus.text = "Stopping server before applying backend bundle..."
+                    NodeForegroundService.stopAndWait(this@UpdateManagerActivity)
                 }
                 val ok = BackendExtractor.installDownloadedBundle(this@UpdateManagerActivity, file, newVersion)
                 if (ok) {

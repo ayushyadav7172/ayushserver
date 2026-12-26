@@ -115,4 +115,22 @@ class UpdateManagerTest {
         assertTrue(!prunable.contains("yt-dlp"))
         assertTrue(!prunable.contains("python-yt"))
     }
+
+    @Test
+    fun sanitizeSliderHandlesInvalidRangesAndNonDivisibleSteps() {
+        val (from1, to1, step1) = DynamicFormController.sanitizeSliderBounds(1f, 10f, 4f)
+        assertEquals(1f, from1)
+        assertEquals(10f, to1)
+        assertEquals(0f, step1)
+
+        val (from2, to2, step2) = DynamicFormController.sanitizeSliderBounds(5f, 5f, 1f)
+        assertEquals(5f, from2)
+        assertEquals(6f, to2)
+        assertEquals(1f, step2)
+
+        val (from3, to3, step3) = DynamicFormController.sanitizeSliderBounds(0f, 50f, 5f)
+        assertEquals(5f, step3)
+        assertEquals(15f, DynamicFormController.snapSliderValue(14.2f, from3, to3, step3))
+        assertEquals(50f, DynamicFormController.snapSliderValue(999f, from3, to3, step3))
+    }
 }

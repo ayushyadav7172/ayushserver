@@ -57,6 +57,7 @@ object StorageBrowserDialog {
         val selectedMap = linkedMapOf<String, StagedLocalFile>()
         var currentDir = "/sdcard"
         var parentDir: String? = null
+        var loadSeq = 0
 
         val dialogBuilder = MaterialAlertDialogBuilder(context)
             .setTitle(title)
@@ -81,15 +82,17 @@ object StorageBrowserDialog {
         }
 
         fun loadDir(targetPath: String) {
+            val mySeq = ++loadSeq
             txtPath.text = "Loading $targetPath..."
             listContainer.removeAllViews()
             scope.launch {
                 try {
                     LocalStudioApiClient.ensureServerRunning(context) { msg ->
-                        txtPath.text = msg
+                        if (mySeq == loadSeq && dialog.isShowing) txtPath.text = msg
                     }
                     val encoded = java.net.URLEncoder.encode(targetPath, "UTF-8")
                     val json = LocalStudioApiClient.requestJson("GET", "/api/browse?path=$encoded")
+                    if (mySeq != loadSeq || !dialog.isShowing) return@launch
                     currentDir = json.optString("currentPath", targetPath)
                     parentDir = json.optString("parentPath", "").takeIf { it.isNotBlank() }
                     txtPath.text = currentDir
@@ -172,8 +175,10 @@ object StorageBrowserDialog {
                         )
                     }
                 } catch (e: Exception) {
-                    txtPath.text = "Browse error"
-                    Toast.makeText(context, e.message ?: "Failed to browse storage", Toast.LENGTH_LONG).show()
+                    if (mySeq == loadSeq && dialog.isShowing) {
+                        txtPath.text = "Browse error"
+                        Toast.makeText(context, e.message ?: "Failed to browse storage", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }

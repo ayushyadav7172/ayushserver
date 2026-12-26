@@ -317,6 +317,11 @@ class NativeToolsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             DynamicActionExecutor.setActionPhase(this@NativeToolsActivity, btn, ActionButtonPhase.WORKING_GREEN, workingLabel)
             try {
+                val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                if (wasRunning) {
+                    runOnUiThread { txtRepoNote?.text = "Stopping server before updating tools..." }
+                    NodeForegroundService.stopAndWait(this@NativeToolsActivity)
+                }
                 TermuxAptUpdater.updateToolsFromTermuxRepo(
                     this@NativeToolsActivity,
                     listOf(tool.packageName)
@@ -324,8 +329,8 @@ class NativeToolsActivity : AppCompatActivity() {
                     runOnUiThread { txtRepoNote?.text = "[$pct%] $msg" }
                 }
                 Toast.makeText(this@NativeToolsActivity, "${tool.displayName} installed!", Toast.LENGTH_SHORT).show()
-                if (ServerStateBus.state.value.status == ServerStatus.RUNNING) {
-                    NodeForegroundService.restartServer(this@NativeToolsActivity)
+                if (wasRunning) {
+                    NodeForegroundService.startServer(this@NativeToolsActivity)
                 }
                 renderToolsList()
             } catch (e: Exception) {
@@ -352,14 +357,18 @@ class NativeToolsActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     DynamicActionExecutor.setActionPhase(this@NativeToolsActivity, btn, ActionButtonPhase.WORKING_BLUE, "Deleting...")
                     try {
+                        val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                        if (wasRunning) {
+                            NodeForegroundService.stopAndWait(this@NativeToolsActivity)
+                        }
                         val count = TermuxAptUpdater.uninstallTool(this@NativeToolsActivity, tool.packageName)
                         Toast.makeText(
                             this@NativeToolsActivity,
                             "Deleted ${tool.displayName} ($count files removed)",
                             Toast.LENGTH_LONG
                         ).show()
-                        if (ServerStateBus.state.value.status == ServerStatus.RUNNING) {
-                            NodeForegroundService.restartServer(this@NativeToolsActivity)
+                        if (wasRunning) {
+                            NodeForegroundService.startServer(this@NativeToolsActivity)
                         }
                         renderToolsList()
                     } catch (e: Exception) {
@@ -382,10 +391,14 @@ class NativeToolsActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     DynamicActionExecutor.setActionPhase(this@NativeToolsActivity, btn, ActionButtonPhase.WORKING_BLUE, "Reverting...")
                     try {
+                        val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                        if (wasRunning) {
+                            NodeForegroundService.stopAndWait(this@NativeToolsActivity)
+                        }
                         TermuxAptUpdater.uninstallTool(this@NativeToolsActivity, tool.packageName)
                         Toast.makeText(this@NativeToolsActivity, "Reverted ${tool.displayName} to Bundled APK", Toast.LENGTH_SHORT).show()
-                        if (ServerStateBus.state.value.status == ServerStatus.RUNNING) {
-                            NodeForegroundService.restartServer(this@NativeToolsActivity)
+                        if (wasRunning) {
+                            NodeForegroundService.startServer(this@NativeToolsActivity)
                         }
                         renderToolsList()
                     } catch (e: Exception) {

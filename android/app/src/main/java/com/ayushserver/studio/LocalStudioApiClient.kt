@@ -85,19 +85,22 @@ object LocalStudioApiClient {
             if (st.internalAppToken.isNotBlank()) {
                 setRequestProperty("x-android-app-token", st.internalAppToken)
             }
+        }
+        val (code, raw) = try {
             if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                outputStream.use { out ->
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                conn.outputStream.use { out ->
                     out.write(body.toString().toByteArray(Charsets.UTF_8))
                 }
             }
+            val respCode = conn.responseCode
+            val bodyText = (if (respCode in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: "{}"
+            respCode to bodyText
+        } finally {
+            conn.disconnect()
         }
-
-        val code = conn.responseCode
-        val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
-            ?.bufferedReader()?.use { it.readText() } ?: "{}"
-        conn.disconnect()
 
         val json = try {
             JSONObject(raw)
@@ -133,18 +136,31 @@ object LocalStudioApiClient {
                 setRequestProperty("x-android-app-token", st.internalAppToken)
             }
         }
-        val code = conn.responseCode
-        if (code !in 200..299) {
-            conn.disconnect()
-            throw IllegalStateException("Download failed (HTTP $code)")
-        }
-        destFile.parentFile?.mkdirs()
-        conn.inputStream.use { inp ->
-            FileOutputStream(destFile).use { out ->
-                inp.copyTo(out, 64 * 1024)
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("Download failed (HTTP $code)")
             }
+            destFile.parentFile?.mkdirs()
+            val tmpFile = File(destFile.parentFile, "${destFile.name}.part")
+            try {
+                conn.inputStream.use { inp ->
+                    FileOutputStream(tmpFile).use { out ->
+                        inp.copyTo(out, 64 * 1024)
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!tmpFile.renameTo(destFile)) {
+                    tmpFile.copyTo(destFile, overwrite = true)
+                    tmpFile.delete()
+                }
+            } catch (t: Throwable) {
+                tmpFile.delete()
+                throw t
+            }
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
         destFile
     }
 
@@ -165,21 +181,34 @@ object LocalStudioApiClient {
             if (st.internalAppToken.isNotBlank()) {
                 setRequestProperty("x-android-app-token", st.internalAppToken)
             }
-            outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         }
-        val code = conn.responseCode
-        if (code !in 200..299) {
-            val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
-            conn.disconnect()
-            throw IllegalStateException(err)
-        }
-        destFile.parentFile?.mkdirs()
-        conn.inputStream.use { inp ->
-            FileOutputStream(destFile).use { out ->
-                inp.copyTo(out, 64 * 1024)
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
+                throw IllegalStateException(err)
             }
+            destFile.parentFile?.mkdirs()
+            val tmpFile = File(destFile.parentFile, "${destFile.name}.part")
+            try {
+                conn.inputStream.use { inp ->
+                    FileOutputStream(tmpFile).use { out ->
+                        inp.copyTo(out, 64 * 1024)
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!tmpFile.renameTo(destFile)) {
+                    tmpFile.copyTo(destFile, overwrite = true)
+                    tmpFile.delete()
+                }
+            } catch (t: Throwable) {
+                tmpFile.delete()
+                throw t
+            }
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
         destFile
     }
 
@@ -203,11 +232,18 @@ object LocalStudioApiClient {
         val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val outFile = File(uploadsDir, "app_${System.currentTimeMillis()}_$safeName")
 
-        context.contentResolver.openInputStream(uri)?.use { inp ->
-            FileOutputStream(outFile).use { out ->
-                inp.copyTo(out, 64 * 1024)
+        try {
+            val inp = context.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Cannot read selected file: $displayName")
+            inp.use { stream ->
+                FileOutputStream(outFile).use { out ->
+                    stream.copyTo(out, 64 * 1024)
+                }
             }
-        } ?: throw IllegalStateException("Cannot read selected file: $displayName")
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
+        }
 
         StagedLocalFile(
             path = outFile.absolutePath,
@@ -269,12 +305,19 @@ object LocalStudioApiClient {
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Could not create entry in Downloads/AyushServer")
-            resolver.openOutputStream(uri)?.use { out ->
-                FileInputStream(localFile).use { inp -> inp.copyTo(out, 64 * 1024) }
+            try {
+                val outStream = resolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open Downloads output stream for $fileName")
+                outStream.use { out ->
+                    FileInputStream(localFile).use { inp -> inp.copyTo(out, 64 * 1024) }
+                }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (t: Throwable) {
+                try { resolver.delete(uri, null, null) } catch (_: Exception) {}
+                throw t
             }
-            values.clear()
-            values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
         } else {
             @Suppress("DEPRECATION")
             val dir = File(

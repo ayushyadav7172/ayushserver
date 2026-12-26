@@ -34,6 +34,7 @@ class SimpleServerActivity : AppCompatActivity() {
     private var latestAddresses: List<ServerAddressEntry> = emptyList()
     private var selectedIp: String = "127.0.0.1"
     private var suppressSpinnerCallback: Boolean = false
+    private var lastAddressSignature: String = ""
 
     private val safFolderPicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -333,11 +334,15 @@ class SimpleServerActivity : AppCompatActivity() {
             val selectedIdx = addresses.indexOfFirst { it.ip == selectedIp }.takeIf { it >= 0 } ?: 0
             selectedIp = addresses[selectedIdx].ip
 
-            suppressSpinnerCallback = true
-            binding.spinnerSimpleAddress.adapter =
-                AddressSpinnerAdapter(this@SimpleServerActivity, layoutInflater, addresses, allowLan)
-            binding.spinnerSimpleAddress.setSelection(selectedIdx, false)
-            suppressSpinnerCallback = false
+            val sig = "$allowLan|${addresses.joinToString(",") { "${it.ip}:${it.networkType}" }}"
+            if (sig != lastAddressSignature || binding.spinnerSimpleAddress.adapter == null) {
+                lastAddressSignature = sig
+                suppressSpinnerCallback = true
+                binding.spinnerSimpleAddress.adapter =
+                    AddressSpinnerAdapter(this@SimpleServerActivity, layoutInflater, addresses, allowLan)
+                binding.spinnerSimpleAddress.setSelection(selectedIdx, false)
+                suppressSpinnerCallback = false
+            }
 
             if (showToast) {
                 Toast.makeText(this@SimpleServerActivity, "Found ${addresses.size} IPv4 address(es).", Toast.LENGTH_SHORT).show()
