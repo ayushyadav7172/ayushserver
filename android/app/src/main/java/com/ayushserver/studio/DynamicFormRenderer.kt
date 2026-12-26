@@ -179,14 +179,21 @@ class DynamicFormController(
                     values[fKey] = initialVal
 
                     fun updateChipSelection(activeValue: String) {
+                        val density = context.resources.displayMetrics.density
                         for ((optVal, btn) in chipButtons) {
                             val selected = optVal == activeValue
-                            btn.setBackgroundColor(
-                                ContextCompat.getColor(context, if (selected) R.color.selected_bg else R.color.bg_secondary)
+                            btn.backgroundTintList = ContextCompat.getColorStateList(
+                                context,
+                                if (selected) R.color.selected_bg else R.color.bg_elevated
                             )
                             btn.setTextColor(
                                 ContextCompat.getColor(context, if (selected) R.color.selected_fg else R.color.text_primary)
                             )
+                            btn.strokeColor = ContextCompat.getColorStateList(
+                                context,
+                                if (selected) R.color.selected_bg else R.color.stroke_subtle
+                            )
+                            btn.strokeWidth = (1.1f * density).toInt()
                         }
                     }
 

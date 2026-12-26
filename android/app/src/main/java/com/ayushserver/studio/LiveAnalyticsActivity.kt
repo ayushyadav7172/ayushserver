@@ -968,13 +968,18 @@ class LiveAnalyticsActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
             })
             val isUser = toolType.equals("user", ignoreCase = true)
+            val badgeFg = if (isUser) {
+                ContextCompat.getColor(this@LiveAnalyticsActivity, R.color.selected_fg)
+            } else {
+                Color.WHITE
+            }
             leftRow.addView(TextView(this).apply {
                 text = if (isUser) "USER" else "SYSTEM"
                 textSize = 9.5f
                 setTypeface(typeface, Typeface.BOLD)
-                setTextColor(Color.WHITE)
+                setTextColor(badgeFg)
                 background = GradientDrawable().apply {
-                    setColor(ContextCompat.getColor(this@LiveAnalyticsActivity, if (isUser) R.color.accent_primary else R.color.action_restart_blue))
+                    setColor(ContextCompat.getColor(this@LiveAnalyticsActivity, if (isUser) R.color.selected_bg else R.color.action_restart_blue))
                     cornerRadius = dp(5).toFloat()
                 }
                 setPadding(dp(6), dp(2), dp(6), dp(2))

@@ -398,8 +398,8 @@ class NativeToolsActivity : AppCompatActivity() {
     }
 
     private fun makeTypeBadge(isSystem: Boolean): TextView {
-        val colorRes = if (isSystem) R.color.action_restart_blue else R.color.accent_primary
-        val bgColor = ContextCompat.getColor(this, colorRes)
+        val bgColor = ContextCompat.getColor(this, if (isSystem) R.color.action_restart_blue else R.color.selected_bg)
+        val fgColor = if (isSystem) Color.WHITE else ContextCompat.getColor(this, R.color.selected_fg)
         val badgeBg = GradientDrawable().apply {
             setColor(bgColor)
             cornerRadius = dp(6).toFloat()
@@ -408,7 +408,7 @@ class NativeToolsActivity : AppCompatActivity() {
             text = if (isSystem) "SYSTEM TOOL" else "USER TOOL"
             textSize = 10f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(fgColor)
             background = badgeBg
             setPadding(dp(7), dp(2), dp(7), dp(2))
         }
