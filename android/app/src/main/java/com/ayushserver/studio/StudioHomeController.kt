@@ -71,7 +71,7 @@ class StudioHomeController(
             if (syncing) {
                 DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.WORKING_BLUE, "Syncing...")
             } else {
-                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE, syncCardIdleLabel)
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE_GREEN, syncCardIdleLabel)
             }
         }
         if (!progressText.isNullOrBlank()) {
@@ -423,7 +423,11 @@ class StudioHomeController(
                 marginEnd = dp(8)
             }
         })
-        btnSyncCard = DynamicActionExecutor.createCompactActionButton(context, syncCardIdleLabel).apply {
+        btnSyncCard = DynamicActionExecutor.createCompactActionButton(
+            context,
+            syncCardIdleLabel,
+            idleGreen = true
+        ).apply {
             setOnClickListener { DynamicActionExecutor.execute(context, scope, btnSpec.action, host) }
         }
         hdrRow.addView(btnSyncCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -28,6 +29,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     private var activePickerTarget: String = "media"
     private var isSyncingUi: Boolean = false
     private var lastLoadedSchemaSignature: String = ""
+    private var lastBackPressedAtMs: Long = 0L
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -110,6 +112,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
         loadAndApplyDynamicSchema()
         setupBottomNavigation()
+        setupBackNavigation()
 
         binding.btnSyncUiHeader.setOnClickListener { syncDynamicUiFromGitHub() }
 
@@ -193,6 +196,24 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
     override fun onRefreshDashboardRequested() {
         dashboardController.refreshData()
+    }
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.bottomNav.selectedItemId != R.id.nav_home) {
+                    binding.bottomNav.selectedItemId = R.id.nav_home
+                    return
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressedAtMs < 2000L) {
+                    finish()
+                } else {
+                    lastBackPressedAtMs = now
+                    Toast.makeText(this@MainActivity, "Press back again to exit", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
     }
 
     private fun setupBottomNavigation() {

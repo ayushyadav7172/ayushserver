@@ -22,7 +22,7 @@ interface DynamicHostCallbacks {
     fun onRefreshDashboardRequested()
 }
 
-enum class ActionButtonPhase { IDLE, WORKING_BLUE, WORKING_GREEN }
+enum class ActionButtonPhase { IDLE, IDLE_GREEN, WORKING_BLUE, WORKING_GREEN }
 
 object DynamicActionExecutor {
 
@@ -35,6 +35,7 @@ object DynamicActionExecutor {
         val density = context.resources.displayMetrics.density
         val bgRes = when (phase) {
             ActionButtonPhase.IDLE -> R.color.action_stop_red
+            ActionButtonPhase.IDLE_GREEN -> R.color.action_start_green
             ActionButtonPhase.WORKING_BLUE -> R.color.action_restart_blue
             ActionButtonPhase.WORKING_GREEN -> R.color.action_start_green
         }
@@ -43,7 +44,7 @@ object DynamicActionExecutor {
             else -> R.color.button_action_stroke
         }
         button.isEnabled = true
-        button.isClickable = (phase == ActionButtonPhase.IDLE)
+        button.isClickable = (phase == ActionButtonPhase.IDLE || phase == ActionButtonPhase.IDLE_GREEN)
         button.alpha = 1f
         button.insetTop = 0
         button.insetBottom = 0
@@ -54,7 +55,11 @@ object DynamicActionExecutor {
         if (label != null) button.text = label
     }
 
-    fun createCompactActionButton(context: Context, idleLabel: String): MaterialButton {
+    fun createCompactActionButton(
+        context: Context,
+        idleLabel: String,
+        idleGreen: Boolean = false
+    ): MaterialButton {
         val density = context.resources.displayMetrics.density
         val wrapped = ContextThemeWrapper(context, R.style.Widget_AyushServer_Button_ServerAction)
         return MaterialButton(wrapped, null, com.google.android.material.R.attr.materialButtonStyle).apply {
@@ -67,7 +72,12 @@ object DynamicActionExecutor {
             minHeight = (36 * density).toInt()
             minimumHeight = (36 * density).toInt()
             setPadding((12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), (4 * density).toInt())
-            setActionPhase(context, this, ActionButtonPhase.IDLE, idleLabel)
+            setActionPhase(
+                context,
+                this,
+                if (idleGreen) ActionButtonPhase.IDLE_GREEN else ActionButtonPhase.IDLE,
+                idleLabel
+            )
         }
     }
 
@@ -75,7 +85,7 @@ object DynamicActionExecutor {
         val styleRes = when (spec.style.lowercase()) {
             "primary" -> R.style.Widget_AyushServer_Button_Primary
             "tonal" -> R.style.Widget_AyushServer_Button_Tonal
-            "start" -> R.style.Widget_AyushServer_Button_Start
+            "start", "action_green" -> R.style.Widget_AyushServer_Button_Start
             "stop", "action_red" -> R.style.Widget_AyushServer_Button_Stop
             "restart" -> R.style.Widget_AyushServer_Button_Restart
             "selected" -> R.style.Widget_AyushServer_Button_Selected
@@ -83,7 +93,7 @@ object DynamicActionExecutor {
         }
         val wrapped = ContextThemeWrapper(context, styleRes)
         val attr = when (spec.style.lowercase()) {
-            "primary", "start", "stop", "action_red", "restart", "selected" -> com.google.android.material.R.attr.materialButtonStyle
+            "primary", "start", "action_green", "stop", "action_red", "restart", "selected" -> com.google.android.material.R.attr.materialButtonStyle
             else -> com.google.android.material.R.attr.materialButtonOutlinedStyle
         }
         return MaterialButton(wrapped, null, attr).apply {
@@ -110,6 +120,9 @@ object DynamicActionExecutor {
                 }
                 "stop", "action_red" -> {
                     setActionPhase(context, this, ActionButtonPhase.IDLE, spec.label)
+                }
+                "action_green" -> {
+                    setActionPhase(context, this, ActionButtonPhase.IDLE_GREEN, spec.label)
                 }
                 "restart" -> {
                     backgroundTintList = ContextCompat.getColorStateList(context, R.color.button_restart_bg)

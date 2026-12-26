@@ -333,7 +333,7 @@ class StudioDashboardController(
                                             DynamicActionExecutor.setActionPhase(
                                                 context,
                                                 this@apply,
-                                                ActionButtonPhase.IDLE,
+                                                if (spec.style.equals("action_green", true)) ActionButtonPhase.IDLE_GREEN else ActionButtonPhase.IDLE,
                                                 spec.label
                                             )
                                         }
