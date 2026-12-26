@@ -23,6 +23,8 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -35,6 +37,7 @@ class LiveAnalyticsActivity : AppCompatActivity() {
     private lateinit var rootContainer: LinearLayout
     private var autoRefreshJob: Job? = null
     private var autoIntervalSec: Int = 10
+    private var isFetching: Boolean = false
 
     // Top controls & status
     private var txtHeaderStatus: TextView? = null
@@ -616,26 +619,24 @@ class LiveAnalyticsActivity : AppCompatActivity() {
     }
 
     private fun fetchAllData(showWorkingState: Boolean) {
+        if (isFetching && !showWorkingState) return
         lifecycleScope.launch {
+            isFetching = true
             val btn = btnRefreshNow
             if (showWorkingState && btn != null) {
                 DynamicActionExecutor.setActionPhase(this@LiveAnalyticsActivity, btn, ActionButtonPhase.WORKING_BLUE, "Refreshing...")
             }
             try {
                 LocalStudioApiClient.ensureServerRunning(this@LiveAnalyticsActivity)
-                val stats = LocalStudioApiClient.requestJson("GET", "/api/analytics/stats?t=${System.currentTimeMillis()}")
-                renderStats(stats)
+                val ts = System.currentTimeMillis()
+                coroutineScope {
+                    val statsDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/analytics/stats?t=$ts") } }
+                    val sessDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/analytics/sessions?t=$ts") } }
+                    val capDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/system/capabilities") } }
 
-                try {
-                    val sessRes = LocalStudioApiClient.requestJson("GET", "/api/analytics/sessions?t=${System.currentTimeMillis()}")
-                    renderSessions(sessRes.optJSONArray("sessions") ?: JSONArray())
-                } catch (_: Exception) {
-                }
-
-                try {
-                    val capRes = LocalStudioApiClient.requestJson("GET", "/api/system/capabilities")
-                    capRes.optJSONObject("capabilities")?.let { renderCapabilities(it) }
-                } catch (_: Exception) {
+                    statsDef.await().getOrThrow().let { renderStats(it) }
+                    sessDef.await().onSuccess { renderSessions(it.optJSONArray("sessions") ?: JSONArray()) }
+                    capDef.await().onSuccess { it.optJSONObject("capabilities")?.let { c -> renderCapabilities(c) } }
                 }
             } catch (e: Exception) {
                 txtHeaderStatus?.text = "Server unavailable: ${e.message}"
@@ -643,6 +644,7 @@ class LiveAnalyticsActivity : AppCompatActivity() {
                     Toast.makeText(this@LiveAnalyticsActivity, e.message ?: "Failed to load analytics", Toast.LENGTH_LONG).show()
                 }
             } finally {
+                isFetching = false
                 if (showWorkingState && btn != null) {
                     DynamicActionExecutor.setActionPhase(this@LiveAnalyticsActivity, btn, ActionButtonPhase.IDLE, "Refresh")
                 }

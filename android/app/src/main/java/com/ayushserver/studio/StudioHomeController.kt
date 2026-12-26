@@ -40,6 +40,10 @@ class StudioHomeController(
     private var latestAddresses: List<ServerAddressEntry> = emptyList()
     private var selectedIp: String = "127.0.0.1"
     private var suppressSpinnerCallback: Boolean = false
+    private var lastAddressSignature: String = ""
+    private var lastAddressesFetchedAtMs: Long = 0L
+    private var lastStatusForAddresses: ServerStatus? = null
+    private var lastRuntimeSummaryText: String = ""
 
     private var statusDot: View? = null
     private var txtStatusTitle: TextView? = null
@@ -102,7 +106,11 @@ class StudioHomeController(
         txtStatusTitle?.text = title
         txtStatusDetail?.text = state.statusDetail
 
-        refreshIpv4Addresses(showToast = false)
+        val now = System.currentTimeMillis()
+        if (state.status != lastStatusForAddresses || now - lastAddressesFetchedAtMs > 5_000L) {
+            lastStatusForAddresses = state.status
+            refreshIpv4Addresses(showToast = false)
+        }
 
         txtWakeLockBadge?.text = if (state.wakeLockHeld) "WakeLock: Active" else "WakeLock: Idle"
         val canStart = state.status == ServerStatus.STOPPED || state.status == ServerStatus.ERROR
@@ -156,7 +164,10 @@ class StudioHomeController(
                 val modeTag = if (BuildConfig.IS_ULTRA_LITE) "Ultra-Lite" else "Full"
                 "• Edition: $modeTag\n• Backend Bundle: $backendLabel\n$tools\n• Runtime Folder: $runtimePath\n• SAF Folders: $safCount granted\n• /sdcard All Files Access: ${if (allFiles) "Granted" else "Not granted (SAF available)"}"
             }
-            txtRuntimeSummary?.text = summary
+            if (summary != lastRuntimeSummaryText) {
+                lastRuntimeSummaryText = summary
+                txtRuntimeSummary?.text = summary
+            }
         }
     }
 
@@ -168,14 +179,19 @@ class StudioHomeController(
                 NetworkAddressHelper.getAllIpv4Addresses(port)
             }
             latestAddresses = addresses
+            lastAddressesFetchedAtMs = System.currentTimeMillis()
 
             val selectedIdx = addresses.indexOfFirst { it.ip == selectedIp }.takeIf { it >= 0 } ?: 0
             selectedIp = addresses[selectedIdx].ip
 
-            suppressSpinnerCallback = true
-            spinnerAddress?.adapter = AddressSpinnerAdapter(context, layoutInflater, addresses, allowLan)
-            spinnerAddress?.setSelection(selectedIdx, false)
-            suppressSpinnerCallback = false
+            val sig = "$allowLan|${addresses.joinToString(",") { "${it.ip}:${it.networkType}" }}"
+            if (sig != lastAddressSignature || spinnerAddress?.adapter == null) {
+                lastAddressSignature = sig
+                suppressSpinnerCallback = true
+                spinnerAddress?.adapter = AddressSpinnerAdapter(context, layoutInflater, addresses, allowLan)
+                spinnerAddress?.setSelection(selectedIdx, false)
+                suppressSpinnerCallback = false
+            }
 
             updateNetworkHint(addresses[selectedIdx])
             if (showToast) {
@@ -223,6 +239,8 @@ class StudioHomeController(
         txtDynamicUiInfo = null
         txtRuntimeSummary = null
         btnSyncCard = null
+        lastAddressSignature = ""
+        lastRuntimeSummaryText = ""
 
         val radiusPx = dp(s.theme.cardCornerRadiusDp.roundToInt()).toFloat()
 

@@ -13,6 +13,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.ayushserver.studio.databinding.ActivityMainBinding
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
@@ -30,6 +33,13 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     private var isSyncingUi: Boolean = false
     private var lastLoadedSchemaSignature: String = ""
     private var lastBackPressedAtMs: Long = 0L
+    private var activeTabId: Int = R.id.nav_home
+    private var mediaBound: Boolean = false
+    private var pdfBound: Boolean = false
+    private var imageBound: Boolean = false
+    private var dashboardBound: Boolean = false
+    private var prewarmJob: Job? = null
+    private var skipNextOnResumeRefresh: Boolean = false
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -42,9 +52,18 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     ) { uri ->
         if (uri != null) {
             when (activePickerTarget) {
-                "media" -> mediaController.onPickedUris(listOf(uri))
-                "pdf" -> pdfController.onPickedUris(listOf(uri))
-                "image" -> imageController.onPickedUris(listOf(uri))
+                "media" -> {
+                    ensureTabBound(R.id.nav_media)
+                    mediaController.onPickedUris(listOf(uri))
+                }
+                "pdf" -> {
+                    ensureTabBound(R.id.nav_pdf)
+                    pdfController.onPickedUris(listOf(uri))
+                }
+                "image" -> {
+                    ensureTabBound(R.id.nav_image)
+                    imageController.onPickedUris(listOf(uri))
+                }
             }
         }
     }
@@ -54,8 +73,14 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     ) { uris ->
         if (!uris.isNullOrEmpty()) {
             when (activePickerTarget) {
-                "pdf" -> pdfController.onPickedUris(uris)
-                "image" -> imageController.onPickedUris(uris)
+                "pdf" -> {
+                    ensureTabBound(R.id.nav_pdf)
+                    pdfController.onPickedUris(uris)
+                }
+                "image" -> {
+                    ensureTabBound(R.id.nav_image)
+                    imageController.onPickedUris(uris)
+                }
             }
         }
     }
@@ -111,6 +136,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         )
 
         loadAndApplyDynamicSchema()
+        skipNextOnResumeRefresh = true
         setupBottomNavigation()
         setupBackNavigation()
 
@@ -136,12 +162,17 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
     override fun onResume() {
         super.onResume()
+        if (skipNextOnResumeRefresh) {
+            skipNextOnResumeRefresh = false
+            return
+        }
         val sig = computeSchemaSignature()
         if (sig != lastLoadedSchemaSignature) {
             loadAndApplyDynamicSchema()
+        } else {
+            homeController.refreshRuntimeSummary()
+            homeController.refreshIpv4Addresses(showToast = false)
         }
-        homeController.refreshRuntimeSummary()
-        homeController.refreshIpv4Addresses(showToast = false)
     }
 
     private fun computeSchemaSignature(): String {
@@ -195,7 +226,8 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     }
 
     override fun onRefreshDashboardRequested() {
-        dashboardController.refreshData()
+        ensureTabBound(R.id.nav_dashboard)
+        dashboardController.refreshData(force = true)
     }
 
     private fun setupBackNavigation() {
@@ -216,16 +248,76 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         })
     }
 
+    private fun tabViewFor(itemId: Int): View? = when (itemId) {
+        R.id.nav_home -> binding.tabHome
+        R.id.nav_media -> binding.tabMedia
+        R.id.nav_pdf -> binding.tabPdf
+        R.id.nav_image -> binding.tabImage
+        R.id.nav_dashboard -> binding.tabDashboard
+        else -> null
+    }
+
+    private fun ensureTabBound(itemId: Int) {
+        if (!::currentSchema.isInitialized) return
+        when (itemId) {
+            R.id.nav_media -> if (!mediaBound) {
+                mediaController.bindSchema(currentSchema.mediaStudio)
+                mediaBound = true
+            }
+            R.id.nav_pdf -> if (!pdfBound) {
+                pdfController.bindSchema(currentSchema.pdfStudio)
+                pdfBound = true
+            }
+            R.id.nav_image -> if (!imageBound) {
+                imageController.bindSchema(currentSchema.imageStudio)
+                imageBound = true
+            }
+            R.id.nav_dashboard -> if (!dashboardBound) {
+                dashboardController.bindSchema(currentSchema.dashboard, currentSchema.theme.cardCornerRadiusDp)
+                dashboardBound = true
+            }
+        }
+    }
+
     private fun setupBottomNavigation() {
         binding.bottomNav.setOnItemSelectedListener { item ->
-            binding.tabHome.visibility = if (item.itemId == R.id.nav_home) View.VISIBLE else View.GONE
-            binding.tabMedia.visibility = if (item.itemId == R.id.nav_media) View.VISIBLE else View.GONE
-            binding.tabPdf.visibility = if (item.itemId == R.id.nav_pdf) View.VISIBLE else View.GONE
-            binding.tabImage.visibility = if (item.itemId == R.id.nav_image) View.VISIBLE else View.GONE
-            binding.tabDashboard.visibility = if (item.itemId == R.id.nav_dashboard) View.VISIBLE else View.GONE
+            val targetId = item.itemId
+            ensureTabBound(targetId)
 
-            if (item.itemId == R.id.nav_dashboard) {
-                dashboardController.refreshData()
+            if (targetId == activeTabId) {
+                if (targetId == R.id.nav_dashboard) {
+                    dashboardController.refreshData(force = false)
+                }
+                return@setOnItemSelectedListener true
+            }
+
+            val prevView = tabViewFor(activeTabId)
+            val nextView = tabViewFor(targetId)
+            activeTabId = targetId
+
+            prevView?.let {
+                it.animate().cancel()
+                it.visibility = View.GONE
+                it.alpha = 1f
+                it.translationY = 0f
+            }
+
+            nextView?.let { v ->
+                val shiftPx = 6f * resources.displayMetrics.density
+                v.animate().cancel()
+                v.alpha = 0f
+                v.translationY = shiftPx
+                v.visibility = View.VISIBLE
+                v.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(115L)
+                    .withLayer()
+                    .start()
+            }
+
+            if (targetId == R.id.nav_dashboard) {
+                dashboardController.refreshData(force = false)
             }
             true
         }
@@ -298,10 +390,21 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         }
 
         homeController.bindSchema(currentSchema)
-        mediaController.bindSchema(currentSchema.mediaStudio)
-        pdfController.bindSchema(currentSchema.pdfStudio)
-        imageController.bindSchema(currentSchema.imageStudio)
-        dashboardController.bindSchema(currentSchema.dashboard, currentSchema.theme.cardCornerRadiusDp)
+        mediaBound = false
+        pdfBound = false
+        imageBound = false
+        dashboardBound = false
+        ensureTabBound(activeTabId)
+
+        prewarmJob?.cancel()
+        prewarmJob = lifecycleScope.launch {
+            val order = listOf(R.id.nav_media, R.id.nav_pdf, R.id.nav_image, R.id.nav_dashboard)
+            for (tabId in order) {
+                if (!isActive) break
+                delay(120L)
+                ensureTabBound(tabId)
+            }
+        }
     }
 
     private fun checkGitHubUiUpdateBadge() {

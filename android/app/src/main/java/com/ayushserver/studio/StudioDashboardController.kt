@@ -13,6 +13,8 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,6 +35,8 @@ class StudioDashboardController(
     private var txtBackupsInfo: TextView? = null
     private var txtSimpleServerInfo: TextView? = null
     private var txtToolsInfo: TextView? = null
+    private var isRefreshing: Boolean = false
+    private var lastRefreshedAtMs: Long = 0L
 
     fun bindSchema(dashSchema: UiDashboardSchema, cardRadiusDp: Float = 14f) {
         this.schema = dashSchema
@@ -40,10 +44,14 @@ class StudioDashboardController(
         buildUi()
     }
 
-    fun refreshData() {
+    fun refreshData(force: Boolean = false) {
         val st = ServerStateBus.state.value
         if (st.status != ServerStatus.RUNNING) {
             txtQueueInfo?.text = "Server is stopped. Start server or tap Refresh to start & load live metrics."
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (isRefreshing || (!force && now - lastRefreshedAtMs < 3_000L)) {
             return
         }
         scope.launch {
@@ -52,56 +60,64 @@ class StudioDashboardController(
     }
 
     private suspend fun refreshDataNow() {
+        if (isRefreshing) return
+        isRefreshing = true
         try {
-            val queue = LocalStudioApiClient.requestJson("GET", "/api/queue/status")
-            txtQueueInfo?.text = "Active: ${queue.optInt("activeCount", 0)}/${queue.optInt("concurrency", 1)} • Queued: ${queue.optInt("queuedCount", 0)}"
-        } catch (e: Exception) {
-            txtQueueInfo?.text = "Queue unavailable: ${e.message}"
-        }
+            coroutineScope {
+                val qDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/queue/status") } }
+                val jDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/jobs") } }
+                val cDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/cleanup/stats") } }
+                val bDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/backup/list") } }
+                val sDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/simpleserver-status") } }
+                val tDef = async { runCatching { LocalStudioApiClient.requestJson("GET", "/api/system/tools-info") } }
 
-        try {
-            val jobsRes = LocalStudioApiClient.requestJson("GET", "/api/jobs")
-            val arr = jobsRes.optJSONArray("jobs") ?: JSONArray()
-            if (arr.length() == 0) {
-                txtJobsList?.text = "No jobs recorded yet."
-            } else {
-                val lines = mutableListOf<String>()
-                for (i in 0 until minOf(8, arr.length())) {
-                    val j = arr.optJSONObject(i) ?: continue
-                    lines.add("• ${j.optString("name")} — ${j.optString("status")} (${j.optInt("progress", 0)}%)")
+                qDef.await().fold(
+                    onSuccess = { queue ->
+                        txtQueueInfo?.text = "Active: ${queue.optInt("activeCount", 0)}/${queue.optInt("concurrency", 1)} • Queued: ${queue.optInt("queuedCount", 0)}"
+                    },
+                    onFailure = { e ->
+                        txtQueueInfo?.text = "Queue unavailable: ${e.message}"
+                    }
+                )
+
+                jDef.await().onSuccess { jobsRes ->
+                    val arr = jobsRes.optJSONArray("jobs") ?: JSONArray()
+                    if (arr.length() == 0) {
+                        txtJobsList?.text = "No jobs recorded yet."
+                    } else {
+                        val lines = mutableListOf<String>()
+                        for (i in 0 until minOf(8, arr.length())) {
+                            val j = arr.optJSONObject(i) ?: continue
+                            lines.add("• ${j.optString("name")} — ${j.optString("status")} (${j.optInt("progress", 0)}%)")
+                        }
+                        txtJobsList?.text = lines.joinToString("\n")
+                    }
                 }
-                txtJobsList?.text = lines.joinToString("\n")
+
+                cDef.await().onSuccess { cl ->
+                    val stats = cl.optJSONObject("stats") ?: cl
+                    txtCleanupInfo?.text = "Tracked temp files: ${stats.optInt("fileCount", 0)} • Used: ${stats.optString("totalSizeFormatted", "0 B")}"
+                }
+
+                bDef.await().onSuccess { bk ->
+                    val list = bk.optJSONArray("backups") ?: JSONArray()
+                    txtBackupsInfo?.text = "SQLite backups stored: ${list.length()}"
+                }
+
+                sDef.await().onSuccess { shttp ->
+                    val running = shttp.optBoolean("online", shttp.optBoolean("running", false))
+                    val port = shttp.optInt("port", 5000)
+                    txtSimpleServerInfo?.text = if (running) "Running on port $port" else "Stopped (port $port)"
+                }
+
+                tDef.await().onSuccess { caps ->
+                    val tools = caps.optJSONObject("tools") ?: caps
+                    txtToolsInfo?.text = "Node: ${caps.optString("nodeVersion", "ready")} • Engines: ${tools.toString().take(160)}"
+                }
             }
-        } catch (_: Exception) {
-        }
-
-        try {
-            val cl = LocalStudioApiClient.requestJson("GET", "/api/cleanup/stats")
-            val stats = cl.optJSONObject("stats") ?: cl
-            txtCleanupInfo?.text = "Tracked temp files: ${stats.optInt("fileCount", 0)} • Used: ${stats.optString("totalSizeFormatted", "0 B")}"
-        } catch (_: Exception) {
-        }
-
-        try {
-            val bk = LocalStudioApiClient.requestJson("GET", "/api/backup/list")
-            val list = bk.optJSONArray("backups") ?: JSONArray()
-            txtBackupsInfo?.text = "SQLite backups stored: ${list.length()}"
-        } catch (_: Exception) {
-        }
-
-        try {
-            val shttp = LocalStudioApiClient.requestJson("GET", "/api/simpleserver-status")
-            val running = shttp.optBoolean("online", shttp.optBoolean("running", false))
-            val port = shttp.optInt("port", 5000)
-            txtSimpleServerInfo?.text = if (running) "Running on port $port" else "Stopped (port $port)"
-        } catch (_: Exception) {
-        }
-
-        try {
-            val caps = LocalStudioApiClient.requestJson("GET", "/api/system/tools-info")
-            val tools = caps.optJSONObject("tools") ?: caps
-            txtToolsInfo?.text = "Node: ${caps.optString("nodeVersion", "ready")} • Engines: ${tools.toString().take(160)}"
-        } catch (_: Exception) {
+            lastRefreshedAtMs = System.currentTimeMillis()
+        } finally {
+            isRefreshing = false
         }
     }
 

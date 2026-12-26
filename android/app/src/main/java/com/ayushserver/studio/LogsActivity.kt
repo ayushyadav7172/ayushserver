@@ -8,7 +8,10 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.ayushserver.studio.databinding.ActivityLogsBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LogsActivity : AppCompatActivity() {
 
@@ -53,14 +56,16 @@ class LogsActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             logFlow.collect { lines ->
-                binding.txtLogsOutput.text = if (lines.isEmpty()) {
+                val text = if (lines.isEmpty()) {
                     emptyText
                 } else {
-                    lines.joinToString("\n")
+                    withContext(Dispatchers.Default) { lines.joinToString("\n") }
                 }
+                binding.txtLogsOutput.text = text
                 binding.logsScrollView.post {
                     binding.logsScrollView.fullScroll(View.FOCUS_DOWN)
                 }
+                delay(120L)
             }
         }
     }

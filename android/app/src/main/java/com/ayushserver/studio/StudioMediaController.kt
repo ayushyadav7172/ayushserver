@@ -80,6 +80,8 @@ class StudioMediaController(
 
     private var lastRenderedResult: StudioResultSnapshot? = null
     private var lastRenderedProbe: JSONObject? = null
+    private var lastRenderedFile: StagedLocalFile? = null
+    private var lastRenderedProbeSummary: String? = null
     private var collectorStarted: Boolean = false
     private var suppressingTrackEvents: Boolean = false
 
@@ -141,6 +143,8 @@ class StudioMediaController(
         defaultAudioTrackIndex = null
         lastRenderedProbe = null
         lastRenderedResult = null
+        lastRenderedFile = null
+        lastRenderedProbeSummary = null
         StudioSessionState.updateMedia {
             it.copy(
                 selectedFile = file,
@@ -214,39 +218,56 @@ class StudioMediaController(
 
     private fun applySnapshot(snap: MediaSessionSnapshot, forceResult: Boolean) {
         val file = snap.selectedFile
-        if (file == null) {
-            txtSelectedFile?.text = "No media file selected"
-            txtOutputPathHint?.visibility = View.GONE
-            txtProbeStatusBadge?.visibility = View.GONE
-        } else {
-            txtSelectedFile?.text = "${file.displayName} (${LocalStudioApiClient.formatBytes(file.sizeBytes)})\n${file.path}"
-            val predictedDir = LocalStudioApiClient.predictOutputFolder(context, listOf(file), "media")
-            txtOutputPathHint?.text = "Output folder: $predictedDir"
-            txtOutputPathHint?.visibility = View.VISIBLE
-            txtProbeStatusBadge?.visibility = View.VISIBLE
-            txtProbeStatusBadge?.text = if (snap.probedMeta == null && !snap.probeSummary.contains("failed", true)) {
+        val fileChanged = forceResult || file !== lastRenderedFile
+        if (fileChanged) {
+            lastRenderedFile = file
+            if (file == null) {
+                txtSelectedFile?.text = "No media file selected"
+                txtOutputPathHint?.visibility = View.GONE
+                txtProbeStatusBadge?.visibility = View.GONE
+            } else {
+                txtSelectedFile?.text = "${file.displayName} (${LocalStudioApiClient.formatBytes(file.sizeBytes)})\n${file.path}"
+                val predictedDir = LocalStudioApiClient.predictOutputFolder(context, listOf(file), "media")
+                txtOutputPathHint?.text = "Output folder: $predictedDir"
+                txtOutputPathHint?.visibility = View.VISIBLE
+                txtProbeStatusBadge?.visibility = View.VISIBLE
+            }
+        }
+        if (file != null) {
+            val badgeText = if (snap.probedMeta == null && !snap.probeSummary.contains("failed", true)) {
                 "Inspecting..."
             } else if (snap.probedMeta != null) {
                 "FFprobe Ready"
             } else {
                 "Probe Failed"
             }
+            if (txtProbeStatusBadge?.text != badgeText) {
+                txtProbeStatusBadge?.text = badgeText
+            }
         }
 
-        txtProbeSummary?.text = snap.probeSummary
+        if (lastRenderedProbeSummary != snap.probeSummary) {
+            lastRenderedProbeSummary = snap.probeSummary
+            txtProbeSummary?.text = snap.probeSummary
+        }
 
+        var summaryNeedsRefresh = fileChanged
         if (snap.probedMeta != null && snap.probedMeta !== lastRenderedProbe) {
             lastRenderedProbe = snap.probedMeta
             renderTrackSelectors(snap.probedMeta)
-        } else if (snap.probedMeta == null) {
+            summaryNeedsRefresh = true
+        } else if (snap.probedMeta == null && lastRenderedProbe != null) {
             lastRenderedProbe = null
             audioTracksRow?.removeAllViews()
             subtitleTracksRow?.removeAllViews()
             tracksCard?.visibility = View.GONE
             subtitleCard?.visibility = View.GONE
+            summaryNeedsRefresh = true
         }
 
-        updateConversionSummary()
+        if (summaryNeedsRefresh) {
+            updateConversionSummary()
+        }
 
         btnRunMedia?.let { btn ->
             if (snap.isRunning) {
@@ -478,6 +499,8 @@ class StudioMediaController(
         subtitleTrackSwitches.clear()
         lastRenderedProbe = null
         lastRenderedResult = null
+        lastRenderedFile = null
+        lastRenderedProbeSummary = null
 
         rootContainer.addView(TextView(context).apply {
             text = s.title

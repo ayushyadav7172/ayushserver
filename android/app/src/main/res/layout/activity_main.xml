@@ -87,7 +87,9 @@
                 android:id="@+id/tabHome"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:fillViewport="true">
+                android:fillViewport="true"
+                android:overScrollMode="ifContentScrolls"
+                android:scrollbars="none">
 
                 <LinearLayout
                     android:id="@+id/homeTabContainer"
@@ -105,6 +107,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:fillViewport="true"
+                android:overScrollMode="ifContentScrolls"
+                android:scrollbars="none"
                 android:visibility="gone">
 
                 <LinearLayout
@@ -123,6 +127,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:fillViewport="true"
+                android:overScrollMode="ifContentScrolls"
+                android:scrollbars="none"
                 android:visibility="gone">
 
                 <LinearLayout
@@ -141,6 +147,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:fillViewport="true"
+                android:overScrollMode="ifContentScrolls"
+                android:scrollbars="none"
                 android:visibility="gone">
 
                 <LinearLayout
@@ -159,6 +167,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:fillViewport="true"
+                android:overScrollMode="ifContentScrolls"
+                android:scrollbars="none"
                 android:visibility="gone">
 
                 <LinearLayout
