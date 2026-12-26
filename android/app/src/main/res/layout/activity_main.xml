@@ -174,16 +174,20 @@
 
         <View
             android:layout_width="match_parent"
-            android:layout_height="1dp"
+            android:layout_height="0.75dp"
             android:background="@color/stroke_subtle" />
 
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/bottomNav"
+            style="@style/Widget.AyushServer.BottomNavigationView"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/bg_card"
+            android:layout_height="50dp"
+            android:background="@color/bg_primary"
             app:itemActiveIndicatorStyle="@null"
             app:itemIconTint="@color/bottom_nav_item_tint"
+            app:itemRippleColor="@color/bg_secondary"
+            app:itemTextAppearanceActive="@style/Widget.AyushServer.BottomNav.TextActive"
+            app:itemTextAppearanceInactive="@style/Widget.AyushServer.BottomNav.TextInactive"
             app:itemTextColor="@color/bottom_nav_item_tint"
             app:labelVisibilityMode="labeled"
             app:menu="@menu/bottom_nav_studio" />

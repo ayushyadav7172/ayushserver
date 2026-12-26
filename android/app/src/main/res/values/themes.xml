@@ -118,4 +118,25 @@
     <style name="Widget.AyushServer.DialogButton" parent="Widget.Material3.Button.TextButton">
         <item name="android:textColor">@color/accent_text</item>
     </style>
+
+    <style name="Widget.AyushServer.BottomNavigationView" parent="Widget.MaterialComponents.BottomNavigationView">
+        <item name="android:minHeight">50dp</item>
+        <item name="itemIconSize">22dp</item>
+        <item name="itemPaddingTop">5dp</item>
+        <item name="itemPaddingBottom">5dp</item>
+        <item name="itemHorizontalTranslationEnabled">false</item>
+        <item name="elevation">0dp</item>
+    </style>
+
+    <style name="Widget.AyushServer.BottomNav.TextActive" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">10.5sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:singleLine">true</item>
+    </style>
+
+    <style name="Widget.AyushServer.BottomNav.TextInactive" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">10.5sp</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:singleLine">true</item>
+    </style>
 </resources>
