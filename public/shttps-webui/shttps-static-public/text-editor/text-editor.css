@@ -1,0 +1,76 @@
+.editor-ui-container {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+  background-color: #1a1a1a;
+  font-size: 14px;
+  line-height: 1.5;
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+}
+
+.header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  min-height: 52px;
+  background-color: #222222;
+  font-size: 15px;
+  font-weight: 600;
+  box-sizing: border-box;
+  border-bottom: 1px solid #343434;
+}
+
+#editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  padding: 0;
+  box-sizing: border-box;
+  background: #1a1a1a;
+}
+
+#file-name {
+  font-size: 1.05em;
+  margin: 0;
+  font-weight: 600;
+  color: #ffffff;
+  flex-grow: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+#save-button:not(:disabled) {
+  background-color: #306477;
+  border-color: #4a8ea5;
+  fill: #ffffff;
+}
+
+#save-button:not(:disabled):hover {
+  background-color: #3d798f;
+}
+
+#editor > textarea {
+  color: #e6e6e6;
+  box-sizing: border-box;
+  resize: none;
+  flex-grow: 1;
+  outline: none;
+  border: none;
+  padding: 14px;
+  background: #1a1a1a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.55;
+}

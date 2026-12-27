@@ -1,7 +1,7 @@
 # AyushServer SHTTPS — Android HTTP Server & FFmpeg Media Player
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.9.0-blue?logo=android&logoColor=white" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.9.1--dev-blue?logo=android&logoColor=white" alt="Version">
   <img src="https://img.shields.io/badge/Engine-SHTTPS%20%3A5000-brightgreen" alt="SHTTPS">
   <img src="https://img.shields.io/badge/Media-FFmpeg%20%2B%20FFprobe-red?logo=ffmpeg&logoColor=white" alt="FFmpeg">
   <img src="https://img.shields.io/badge/Sync-GitHub%20Live%20UI-black?logo=github&logoColor=white" alt="GitHub Sync">
@@ -49,7 +49,7 @@ Stream almost any video or audio format (`MKV`, `MP4`, `MOV`, `AVI`, `WEBM`, `TS
   - **FFmpeg Tools:** Check version status and update/revert `FFmpeg + FFprobe` via the Termux APT repository (`NativeToolsActivity`).
   - **App Updates:** Check GitHub Releases for new APKs with SHA-256 verification (`UpdateManagerActivity`).
   - **App Theme:** Switch between `System Default`, `AMOLED Black`, and `Light` themes (`AppSettingsActivity`).
-  - **GitHub Live Sync (`Sync Now`):** Pull latest `public/shttps-player/*` and `app-ui/*` changes from GitHub `main` without reinstalling the APK (`ProjectCodeUpdater`).
+  - **GitHub Live Sync (`Sync Now`):** Pull latest `public/shttps-player/*`, `public/shttps-webui/*`, and `app-ui/*` changes from GitHub `main` without reinstalling the APK (`ProjectCodeUpdater`).
   - **Storage Permission:** Manage `/sdcard` All Files Access directly.
 
 ---
@@ -62,13 +62,14 @@ ayushserver/
 │   ├── studio-ui.json                  # Dynamic UI schema (tabs, buttons, switchOnColor/OffColor)
 │   └── tools-manifest.json             # Managed native binaries manifest (FFmpeg + FFprobe)
 ├── public/
-│   └── shttps-player/                  # Syncable Web Media Player (HTML/CSS/JS)
-│       ├── index.html
-│       ├── player.css
-│       └── player.js
+│   ├── shttps-player/                  # Syncable Web Media Player (HTML/CSS/JS)
+│   │   ├── index.html
+│   │   ├── player.css
+│   │   └── player.js
+│   └── shttps-webui/                   # Syncable SHTTPS Server WebUI (File Browser, Auth, Status, Editor, DB)
 └── android/
     ├── app/
-    │   ├── build.gradle.kts            # App config (versionName 1.9.0, arm64-v8a)
+    │   ├── build.gradle.kts            # App config (versionName 1.9.1-dev, arm64-v8a)
     │   └── src/
     │       ├── main/java/com/ayushserver/studio/
     │       │   ├── AyushServerApp.kt   # SHTTPS init & upgrade migration cleanup

@@ -19,7 +19,7 @@ class StudioUiSchemaTest {
             ?: throw IllegalStateException("Could not locate app-ui/studio-ui.json from ${File(".").absolutePath}")
 
         val schema = StudioUiRepository.parseSchema(file.readText(), "Test")
-        assertTrue(schema.uiVersion.startsWith("1.9.0"))
+        assertTrue(schema.uiVersion.startsWith("1.9."))
         assertEquals("#16A34A", schema.theme.switchOnColor)
         assertEquals("#DC2626", schema.theme.switchOffColor)
         assertEquals(2, schema.schemaVersion)
@@ -35,6 +35,8 @@ class StudioUiSchemaTest {
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/tools-manifest.json"))
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-player/index.html"))
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-player/player.js"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-webui/file-browser.html"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-webui/shttps-static-public/common.css"))
         assertFalse(ProjectCodeUpdater.isRuntimeProjectPath("server.js"))
         assertFalse(ProjectCodeUpdater.isRuntimeProjectPath("android/app/build.gradle.kts"))
     }

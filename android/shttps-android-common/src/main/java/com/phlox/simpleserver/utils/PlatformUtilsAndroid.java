@@ -29,6 +29,7 @@ import org.xmlpull.v1.XmlSerializer;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -149,13 +150,45 @@ public class PlatformUtilsAndroid implements SHTTPSPlatformUtils {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
     }
 
+    private File resolveSyncedWebUiFile(String fileName) {
+        if (fileName == null || fileName.isEmpty() || fileName.contains("..") || fileName.startsWith("/")) {
+            return null;
+        }
+        if (!fileName.equals("file-browser.html") && !fileName.startsWith("shttps-static-public/")) {
+            return null;
+        }
+        try {
+            File webUiRoot = new File(ctx.getFilesDir(), "server/public/shttps-webui");
+            if (!webUiRoot.isDirectory()) {
+                return null;
+            }
+            File candidate = new File(webUiRoot, fileName);
+            String rootCanon = webUiRoot.getCanonicalPath();
+            String candCanon = candidate.getCanonicalPath();
+            if (!candCanon.startsWith(rootCanon + File.separator)) {
+                return null;
+            }
+            return candidate.isFile() ? candidate : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     @Override
     public InputStream openAssetStream(String fileName) throws IOException {
+        File overrideFile = resolveSyncedWebUiFile(fileName);
+        if (overrideFile != null) {
+            return new FileInputStream(overrideFile);
+        }
         return ctx.getResources().getAssets().open(fileName);
     }
 
     @Override
     public long getAssetSize(String fileName) {
+        File overrideFile = resolveSyncedWebUiFile(fileName);
+        if (overrideFile != null) {
+            return overrideFile.length();
+        }
         try {
             InputStream is = openAssetStream(fileName);
             long size = is.available();
@@ -177,6 +210,13 @@ public class PlatformUtilsAndroid implements SHTTPSPlatformUtils {
      */
     @Override
     public long getAssetLastModified(String fileName) {
+        File overrideFile = resolveSyncedWebUiFile(fileName);
+        if (overrideFile != null) {
+            long mod = overrideFile.lastModified();
+            if (mod > 0) {
+                return mod;
+            }
+        }
         long known = packageTime;
         if (known != 0) {
             return known;

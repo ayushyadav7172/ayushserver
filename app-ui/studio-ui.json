@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.9.0",
+  "uiVersion": "1.9.1-dev",
   "appTitle": "AyushServer SHTTPS",
   "appSubtitle": "Simple HTTP Server (:5000) • Media Player",
   "announcement": "",

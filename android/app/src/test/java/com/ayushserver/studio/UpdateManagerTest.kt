@@ -47,6 +47,8 @@ class UpdateManagerTest {
     fun projectCodeUpdaterFiltersRuntimeFilesSafely() {
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-player/index.html"))
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-player/player.js"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-webui/file-browser.html"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-webui/shttps-static-public/common.css"))
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/studio-ui.json"))
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/tools-manifest.json"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("server.js"))

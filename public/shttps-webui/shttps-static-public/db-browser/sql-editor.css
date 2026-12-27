@@ -1,0 +1,202 @@
+#mainUI {
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    overflow: hidden;
+    background: #1a1a1a;
+}
+
+.sizeable {
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    display: block;
+    padding: 0;
+    min-height: 80px;
+}
+
+#actionbar {
+    background: #222222;
+    border-bottom: 1px solid #343434;
+}
+
+.resize-handler {
+    height: 14px;
+    padding: 0;
+    cursor: row-resize;
+    flex: 0 0 auto;
+    background: #242424;
+    border-top: 1px solid #363636;
+    border-bottom: 1px solid #363636;
+    position: relative;
+}
+
+.resize-handler::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 4px;
+    border-radius: 999px;
+    background: #586c75;
+}
+
+.resize-handler:hover::after {
+    background: #79cbe8;
+}
+
+#progress-dialog {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: rgba(0, 0, 0, 0.6);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    z-index: 100;
+    justify-content: center;
+    align-items: center;
+}
+
+.progress-dialog-content {
+    background: #262626;
+    border: 1px solid #3f3f3f;
+    border-radius: 12px;
+    padding: 20px 26px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.progress-dialog-content .loader {
+    visibility: visible;
+}
+
+.progress-dialog-text {
+    color: #e6e6e6;
+    font-weight: 500;
+}
+
+#table-data-container {
+    display: block;
+    width: 100%;
+    overflow: auto;
+    height: 100%;
+}
+
+.db-table-data {
+    flex-grow: 1;
+    white-space: nowrap;
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.db-table-data .db-row {
+    max-height: 48px;
+}
+
+.db-table-data .db-row:nth-child(even) {
+    background-color: #1f1f1f;
+}
+
+.db-table-data .db-row:hover {
+    background-color: #292929;
+}
+
+.db-table-data .selected-row {
+    background-color: rgba(48, 100, 119, 0.55) !important;
+}
+
+.db-table-data .db-header {
+    margin: 0;
+    height: 38px;
+    padding: 0 15px;
+    background-color: #262626;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+}
+
+.db-table-data .db-header th {
+    padding: 10px 15px;
+    color: #ffffff;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    font-weight: 600;
+    border-bottom: 2px solid #306477;
+}
+
+.db-table-data .column-filter input {
+    width: 100%;
+    padding: 6px 10px;
+    margin: 5px 0;
+    box-sizing: border-box;
+    border: 1px solid #404040;
+    border-radius: 6px;
+    background-color: #1c1c1c;
+    color: #e6e6e6;
+}
+
+.db-table-data .column-filter .active-input {
+    background-color: #2c2c2c;
+}
+
+.db-table-data .db-row td {
+    padding: 9px 15px;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-sizing: border-box;
+    border-bottom: 1px solid #2b2b2b;
+}
+
+.last-row-limit-hint {
+    padding: 10px 15px;
+    text-align: center;
+    font-style: italic;
+    color: #d4a574;
+    background: rgba(212, 165, 116, 0.08);
+}
+
+#error-container .error {
+    margin: 14px 16px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    color: #ff9494;
+    background: rgba(201, 86, 86, 0.14);
+    border: 1px solid rgba(201, 86, 86, 0.35);
+}
+
+#success-but-no-data-container .success {
+    margin: 14px 16px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    color: #82dba2;
+    background: rgba(63, 143, 95, 0.15);
+    border: 1px solid rgba(63, 143, 95, 0.35);
+}
+
+#sql-editor-container > textarea {
+    background-color: #1a1a1a;
+    color: #e6e6e6;
+    height: 100%;
+    box-sizing: border-box;
+    width: 100%;
+    resize: none;
+    border: none;
+    padding: 12px 14px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 14px;
+}

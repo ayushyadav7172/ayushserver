@@ -158,17 +158,27 @@ public class SHTTPSApp {
      */
     public String getWebAssetsVersion() {
         String known = webAssetsVersion;
-        if (known != null) {
-            return known;
+        if (known == null) {
+            ServerVersionInfo info = serverVersionInfo;
+            String computed = sanitizeVersionToken(info == null ? null : info.version);
+            if (computed.isEmpty() || computed.equals("unknown")) {
+                long assetsDate = platformUtils.getAssetLastModified(WEB_ASSETS_PATH + "/common.js");
+                computed = assetsDate > 0 ? Long.toHexString(assetsDate) : "0";
+            }
+            webAssetsVersion = computed;
+            known = computed;
         }
-        ServerVersionInfo info = serverVersionInfo;
-        String computed = sanitizeVersionToken(info == null ? null : info.version);
-        if (computed.isEmpty() || computed.equals("unknown")) {
-            long assetsDate = platformUtils.getAssetLastModified(WEB_ASSETS_PATH + "/common.js");
-            computed = assetsDate > 0 ? Long.toHexString(assetsDate) : "0";
+        long syncStamp = Math.max(
+                platformUtils.getAssetLastModified("file-browser.html"),
+                Math.max(
+                        platformUtils.getAssetLastModified(WEB_ASSETS_PATH + "/common.css"),
+                        platformUtils.getAssetLastModified(WEB_ASSETS_PATH + "/file-browser/file-browser.js")
+                )
+        );
+        if (syncStamp > 0) {
+            return sanitizeVersionToken(known + "-" + Long.toHexString(syncStamp));
         }
-        webAssetsVersion = computed;
-        return computed;
+        return known;
     }
 
     /** Keeps the token to what goes into a URL query untouched, whatever a host app reports. */

@@ -40,7 +40,8 @@ object ProjectCodeUpdater {
 
     private val RUNTIME_DIRS = listOf(
         "app-ui/",
-        "public/shttps-player/"
+        "public/shttps-player/",
+        "public/shttps-webui/"
     )
 
     fun isRuntimeProjectPath(relPath: String): Boolean {

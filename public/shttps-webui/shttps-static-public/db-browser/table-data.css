@@ -1,0 +1,297 @@
+#mainUI {
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    overflow: hidden;
+    background: #1a1a1a;
+}
+
+#actionbar {
+    background: #222222;
+    border-bottom: 1px solid #343434;
+}
+
+.table-name {
+    color: #ffffff;
+    font-size: 1.25em;
+    margin: 0 14px 0 0;
+    font-weight: 600;
+}
+
+#table-data-container {
+    display: block;
+    flex-grow: 1;
+    width: 100%;
+    overflow: auto;
+    background: #1a1a1a;
+}
+
+.db-table-data {
+    flex-grow: 1;
+    white-space: nowrap;
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+}
+
+.db-table-data .db-row {
+    max-height: 50px;
+    transition: background-color 0.15s ease;
+}
+
+.db-table-data .db-row:nth-child(even) {
+    background-color: #1f1f1f;
+}
+
+.db-table-data .db-row:hover {
+    background-color: #292929;
+}
+
+.db-table-data .selected-row {
+    background-color: rgba(48, 100, 119, 0.72) !important;
+}
+
+.db-table-data .db-header {
+    margin: 0;
+    height: 60px;
+    padding: 0 15px 0;
+    background-color: #262626;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.db-table-data .db-header th {
+    padding: 6px 14px;
+    color: #ffffff;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    text-align: left;
+    border-bottom: 2px solid #306477;
+}
+
+.db-table-data .column-name {
+    cursor: pointer;
+    transition: color 0.18s ease;
+}
+
+.db-table-data .column-name:hover {
+    color: #79cbe8;
+}
+
+.db-table-data .column-filter input {
+    width: 100%;
+    padding: 7px 10px;
+    margin: 5px 0 2px;
+    box-sizing: border-box;
+    border: 1px solid #3e3e3e;
+    border-radius: 6px;
+    background-color: #1b1b1b;
+    color: #e6e6e6;
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.db-table-data .column-filter input:focus {
+    outline: none;
+    border-color: #4a8ea5;
+    background-color: #252525;
+}
+
+.db-table-data .column-filter .active-input {
+    background-color: #2a2a2a;
+}
+
+.db-table-data .db-row td {
+    padding: 12px 14px;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-sizing: border-box;
+    border-bottom: 1px solid #2b2b2b;
+}
+
+.db-table-data .db-row td a {
+    color: #79cbe8;
+}
+
+.pagination {
+    display: flex;
+    flex-wrap: wrap;
+    min-height: 46px;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    padding: 6px 14px;
+    background: #222222;
+    border-top: 1px solid #343434;
+}
+
+.pagination .pageInfo {
+    margin: 0 8px 0 0;
+    padding: 4px 6px;
+    color: #c2c9cd;
+    font-size: 0.88em;
+    font-variant-numeric: tabular-nums;
+}
+
+.pagination .currentPage {
+    margin: 0 4px;
+    padding: 5px 12px;
+    background-color: #306477;
+    color: #ffffff;
+    border-radius: 6px;
+    font-weight: 600;
+}
+
+.pagination .page-link {
+    background-color: #2e2e2e;
+    border: 1px solid #3f3f3f;
+    color: #ffffff;
+    width: 32px;
+    margin: 0 2px;
+    text-align: center;
+    height: 32px;
+    line-height: 30px;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.pagination .page-link:hover {
+    background-color: #306477;
+    border-color: #4a8ea5;
+}
+
+.disabled-link {
+    pointer-events: none;
+    cursor: default;
+    opacity: 0.45;
+    background-color: #242424 !important;
+}
+
+.modal {
+    display: none;
+    position: fixed;
+    padding: 0;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100vw;
+    height: 100vh;
+    max-height: 100vh;
+    overflow: hidden;
+    background-color: rgba(0, 0, 0, 0.62);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+}
+
+.modal-content {
+    position: relative;
+    width: 92%;
+    max-width: 600px;
+    top: 5%;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 22px;
+    max-height: 86%;
+    overflow: auto;
+    border: 1px solid #3f3f3f;
+    color: #e6e6e6;
+    background-color: #242424;
+    border-radius: 12px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.modal-content h2 {
+    margin-top: 0;
+    margin-bottom: 18px;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+#row-editor-form label {
+    display: block;
+    width: 100%;
+    margin-bottom: 6px;
+    color: #d0d6d9;
+    font-size: 0.9em;
+    font-weight: 500;
+}
+
+#row-editor-form .input-container {
+    width: 100%;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    flex-direction: row;
+    margin-bottom: 14px;
+}
+
+#row-editor-form .input-container .input-field {
+    width: 100%;
+    padding: 10px 12px;
+    margin: 0;
+    box-sizing: border-box;
+    border: 1px solid #3f3f3f;
+    border-radius: 8px;
+    background-color: #1a1a1a;
+    color: #e6e6e6;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+#row-editor-form .input-container .input-field:focus {
+    outline: none;
+    border-color: #4a8ea5;
+    box-shadow: 0 0 0 3px rgba(48, 100, 119, 0.25);
+}
+
+#row-editor-form .input-container .input-menu-button {
+    padding: 10px 12px;
+    margin-left: 8px;
+    box-sizing: border-box;
+    border: 1px solid #3f3f3f;
+    border-radius: 8px;
+    cursor: pointer;
+    background-color: #2e2e2e;
+    color: #e6e6e6;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+#row-editor-form .input-container .input-menu-button:hover {
+    background-color: #3a3a3a;
+    border-color: #4a8ea5;
+}
+
+#row-editor-form button {
+    width: 100%;
+    padding: 11px 14px;
+    margin: 6px 0;
+    box-sizing: border-box;
+    border: none;
+    border-radius: 8px;
+    background-color: #306477;
+    color: #ffffff;
+    cursor: pointer;
+    font-weight: 600;
+    transition: background-color 0.16s ease;
+}
+
+#row-editor-form button:hover {
+    background-color: #3d798f;
+}
+
+#row-editor-form button:last-child {
+    background-color: #363636;
+}
+
+#row-editor-form button:last-child:hover {
+    background-color: #464646;
+}

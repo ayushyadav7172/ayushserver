@@ -42,6 +42,9 @@ import java.util.Objects;
 public class FilesRequestHandler extends StaticFileRequestHandler {
     public static final String EDITING_NOT_ALLOWED = "Editing not allowed";
     final String template;
+    private volatile String cachedTemplate;
+    private volatile long cachedTemplateMtime = Long.MIN_VALUE;
+    private volatile long cachedTemplateSize = Long.MIN_VALUE;
 
     private final SHTTPSPlatformUtils platformUtils = SHTTPSApp.getInstance().platformUtils;
     private final List<String> allowedMethods =
@@ -72,8 +75,33 @@ public class FilesRequestHandler extends StaticFileRequestHandler {
 
         try (InputStream is = platformUtils.openAssetStream("file-browser.html")) {
             template = new String(Utils.readAllBytes(is), StandardCharsets.UTF_8);
+            cachedTemplate = template;
+            cachedTemplateMtime = platformUtils.getAssetLastModified("file-browser.html");
+            cachedTemplateSize = platformUtils.getAssetSize("file-browser.html");
         } catch (IOException e) {
             throw new RuntimeException("Can not read assets");
+        }
+    }
+
+    private String getCurrentTemplate() {
+        long mtime = platformUtils.getAssetLastModified("file-browser.html");
+        long size = platformUtils.getAssetSize("file-browser.html");
+        if (mtime == cachedTemplateMtime && size == cachedTemplateSize && cachedTemplate != null) {
+            return cachedTemplate;
+        }
+        synchronized (this) {
+            if (mtime == cachedTemplateMtime && size == cachedTemplateSize && cachedTemplate != null) {
+                return cachedTemplate;
+            }
+            try (InputStream is = platformUtils.openAssetStream("file-browser.html")) {
+                String loaded = new String(Utils.readAllBytes(is), StandardCharsets.UTF_8);
+                cachedTemplate = loaded;
+                cachedTemplateMtime = mtime;
+                cachedTemplateSize = size;
+                return loaded;
+            } catch (IOException e) {
+                return cachedTemplate != null ? cachedTemplate : template;
+            }
         }
     }
 
@@ -164,7 +192,7 @@ public class FilesRequestHandler extends StaticFileRequestHandler {
             boolean needAuthBlock = authManager instanceof WebAuthManager && user != null;
 
             boolean allowEditing = config.getAllowEditing();
-            HTMLTemplateResponse response = new HTMLTemplateResponse(template, new HashMap<String, Object>() {{
+            HTMLTemplateResponse response = new HTMLTemplateResponse(getCurrentTemplate(), new HashMap<String, Object>() {{
                 put("current_path", request.path);
                 //the build token the bundled pages carry too, see SHTTPSApp.getWebAssetsVersion
                 put("v", SHTTPSApp.getInstance().getWebAssetsVersion());

@@ -18,11 +18,14 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Verify SHTTPS Player JS syntax & asset parity
+      - name: Verify SHTTPS Player & WebUI JS syntax & asset parity
         run: |
           node -c public/shttps-player/player.js
           node -c android/shttps-common/shared-assets/shttps-static-public/player/player.js
+          node -c public/shttps-webui/shttps-static-public/common.js
+          node -c public/shttps-webui/shttps-static-public/file-browser/file-browser.js
           diff -u public/shttps-player/ android/shttps-common/shared-assets/shttps-static-public/player/
+          diff -ru -x player -x default_self_signed.pfx public/shttps-webui/ android/shttps-common/shared-assets/
 
       - name: Validate UI schemas, DOM IDs & CSS braces
         run: |
