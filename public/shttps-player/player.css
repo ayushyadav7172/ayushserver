@@ -78,6 +78,11 @@ html, body {
   background: #252525;
 }
 
+.pill-btn.icon-only {
+  width: 34px;
+  padding: 0;
+}
+
 .pill-btn.primary {
   background: var(--accent);
   color: var(--accent-fg);
@@ -971,6 +976,11 @@ html, body {
     padding: 0 9px;
   }
 
+  .pill-btn.icon-only {
+    width: 30px;
+    padding: 0;
+  }
+
   .player-layout {
     padding: 4px 8px 10px;
   }
@@ -1054,6 +1064,11 @@ html, body {
     height: 32px;
     padding: 0 10px;
     font-size: 12px;
+  }
+
+  .pill-btn.icon-only {
+    width: 32px;
+    padding: 0;
   }
 
   .title-wrap {

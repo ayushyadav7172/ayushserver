@@ -17,6 +17,11 @@
     <button id="menu-button" class="menu-button" aria-label="Menu" title="Menu">☰</button>
     <div id="loader" class="loader"></div>
     <nav id="path" aria-label="Current path">{{current_path}}</nav>
+    <button id="refresh-button" class="header-icon-button" type="button" onclick="onRefreshClick();" aria-label="Refresh folder" title="Refresh">
+      <svg width="17" height="17" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+        <path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z"/>
+      </svg>
+    </button>
     <div id="view-mode" class="form_radio_group">
       <div class="form_radio_group-item">
         <input id="radioList" type="radio" name="radio" value="list" onchange="viewModeChange(this);">

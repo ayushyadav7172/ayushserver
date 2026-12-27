@@ -78,6 +78,33 @@
   flex-shrink: 0;
 }
 
+.header-icon-button {
+  appearance: none;
+  background: #232323;
+  border: 1px solid #3a3a3a;
+  color: #d6d6d6;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.header-icon-button:hover {
+  background: #306477;
+  border-color: #4a8ea5;
+  color: #ffffff;
+}
+
+.header-icon-button:active {
+  background: #265161;
+}
+
 #actionbar {
   background: #222222;
   border: 1px solid #343434;

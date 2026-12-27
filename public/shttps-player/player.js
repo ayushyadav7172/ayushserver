@@ -30,6 +30,7 @@
   const fsTitleEl = document.getElementById("fs-title");
   const mediaBadgesEl = document.getElementById("media-badges");
   const btnBack = document.getElementById("btn-back");
+  const btnRefresh = document.getElementById("btn-refresh");
   const btnRaw = document.getElementById("btn-raw");
   const btnDownload = document.getElementById("btn-download");
   const btnErrorDownload = document.getElementById("btn-error-download");
@@ -1129,6 +1130,24 @@
       } catch (_e) {
         showGestureToast("Copy failed");
       }
+    });
+  }
+
+  if (btnRefresh) {
+    btnRefresh.addEventListener("click", () => {
+      if (!mediaPath) return;
+      const wasErrorVisible = !errorOverlayEl.classList.contains("hidden");
+      hideError();
+      resetSpeedTracker();
+      showGestureToast("Refreshing...");
+      videoEl.removeAttribute("data-src");
+      if (!probeData) {
+        init();
+        return;
+      }
+      const resumeAt = getEffectiveCurrentTime();
+      const shouldPlay = !videoEl.paused || wasErrorVisible;
+      startPlaybackAt(resumeAt, shouldPlay);
     });
   }
 

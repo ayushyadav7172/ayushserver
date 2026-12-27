@@ -726,6 +726,10 @@ function onZipClick(paths = selectedFiles) {
   clearAllSelections();
 }
 
+function onRefreshClick() {
+  loadPath(currentPath, currentSearchQuery);
+}
+
 function onSearchClick() {
   if (currentSearchQuery && currentSearchQuery.trim() !== "") {
     loadPath(currentPath, null);
