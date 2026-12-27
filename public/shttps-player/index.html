@@ -38,6 +38,17 @@
             <div id="subtitle-overlay" class="subtitle-overlay hidden"></div>
             <div id="gesture-indicator" class="gesture-indicator hidden"></div>
 
+            <aside id="stats-panel" class="stats-panel hidden" aria-label="Stats for Nerds">
+              <div class="stats-panel-header">
+                <span class="stats-panel-title">Stats for Nerds</span>
+                <div class="stats-panel-actions">
+                  <button id="btn-stats-copy" class="stats-mini-btn" type="button" title="Copy stats">Copy</button>
+                  <button id="btn-stats-close" class="stats-mini-btn" type="button" title="Close Stats for Nerds" aria-label="Close">&times;</button>
+                </div>
+              </div>
+              <div id="stats-rows" class="stats-rows"></div>
+            </aside>
+
             <div id="buffering-spinner" class="buffering-spinner hidden">
               <div class="spinner-ring"></div>
               <div id="buffering-label" class="buffering-label">Preparing stream...</div>
@@ -115,6 +126,7 @@
               </div>
 
               <div class="actions-utility">
+                <button id="btn-stats" class="mini-btn" type="button" title="Stats for Nerds (I)" aria-label="Stats for Nerds" aria-pressed="false">Stats</button>
                 <button id="btn-fit" class="mini-btn" type="button" title="Toggle Fit / Fill">Fit</button>
                 <button id="btn-pip" class="mini-btn" type="button" title="Picture-in-Picture">PiP</button>
                 <button id="btn-fs" class="mini-btn icon-only" type="button" title="Landscape Fullscreen" aria-label="Toggle Fullscreen"></button>

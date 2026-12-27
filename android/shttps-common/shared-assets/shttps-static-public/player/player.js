@@ -77,6 +77,11 @@
   const infoSummaryEl = document.getElementById("info-summary");
   const runtimeModeNoteEl = document.getElementById("runtime-mode-note");
   const infoWarningEl = document.getElementById("info-warning");
+  const btnStats = document.getElementById("btn-stats");
+  const statsPanelEl = document.getElementById("stats-panel");
+  const statsRowsEl = document.getElementById("stats-rows");
+  const btnStatsCopy = document.getElementById("btn-stats-copy");
+  const btnStatsClose = document.getElementById("btn-stats-close");
 
   btnPrev.innerHTML = SVG_ICONS.prev;
   btnNext.innerHTML = SVG_ICONS.next;
@@ -242,6 +247,154 @@
     smoothedBps = instBps > 0 ? (smoothedBps > 0 ? smoothedBps * 0.35 + instBps * 0.65 : instBps) : smoothedBps * 0.25;
     if (smoothedBps < 64) smoothedBps = 0;
     renderSpeedHud(smoothedBps);
+    if (statsPanelEl && !statsPanelEl.classList.contains("hidden")) {
+      renderStatsForNerds();
+    }
+  }
+
+  function getBufferAheadSec() {
+    if (!videoEl.buffered || videoEl.buffered.length === 0) return 0;
+    const t = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0;
+    for (let i = 0; i < videoEl.buffered.length; i++) {
+      const start = videoEl.buffered.start(i);
+      const end = videoEl.buffered.end(i);
+      if (t >= start - 0.1 && t <= end) {
+        return Math.max(0, end - t);
+      }
+    }
+    return Math.max(0, videoEl.buffered.end(videoEl.buffered.length - 1) - t);
+  }
+
+  function getStatsRowsData() {
+    const fileName = (probeData && probeData.fileName) || (mediaPath ? mediaPath.split("/").pop() : "Unknown");
+    const vpRect = viewportEl.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const vpStr = Math.round(vpRect.width) + "x" + Math.round(vpRect.height) + " * " + dpr.toFixed(2);
+
+    let dropped = 0;
+    let totalFrames = 0;
+    if (typeof videoEl.getVideoPlaybackQuality === "function") {
+      const q = videoEl.getVideoPlaybackQuality();
+      dropped = q ? (q.droppedVideoFrames || 0) : 0;
+      totalFrames = q ? (q.totalVideoFrames || 0) : 0;
+    } else {
+      dropped = Number(videoEl.webkitDroppedFrameCount) || 0;
+      totalFrames = Number(videoEl.webkitDecodedFrameCount) || 0;
+    }
+    const framesStr = dropped + " dropped of " + totalFrames;
+
+    const curW = videoEl.videoWidth || 0;
+    const curH = videoEl.videoHeight || 0;
+    const srcVideo = probeData && probeData.video ? probeData.video : null;
+    const fpsStr = srcVideo && srcVideo.fps ? "@" + srcVideo.fps : "";
+    const curResStr = (curW > 0 && curH > 0) ? (curW + "x" + curH + fpsStr) : (srcVideo ? "Pending..." : "Audio Only");
+    const optResStr = srcVideo && srcVideo.width > 0 ? (srcVideo.width + "x" + srcVideo.height + fpsStr) : curResStr;
+
+    const volPct = Math.round((videoEl.muted ? 0 : videoEl.volume) * 100);
+    const speedRate = Number(videoEl.playbackRate || 1).toFixed(2).replace(/\.00$/, "") + "x";
+    const volStr = volPct + "% / 100%" + (videoEl.muted ? " (Muted)" : "") + " • " + speedRate;
+
+    let videoCodecStr = "None";
+    if (srcVideo) {
+      const bitStr = srcVideo.is10Bit ? "10-bit" : "8-bit";
+      const fmtPart = [srcVideo.pixFmt, bitStr].filter(Boolean).join(", ");
+      const baseCodec = srcVideo.codec + (fmtPart ? " (" + fmtPart + ")" : "");
+      videoCodecStr = (currentStrategy.modeKey === "transcode") ? (baseCodec + " -> h264") : baseCodec;
+    }
+    const audioTracks = (probeData && probeData.audioTracks) ? probeData.audioTracks : [];
+    const activeAudio = audioTracks.find(t => t.audioIndex === selectedAudioIndex) || audioTracks[0];
+    let audioCodecStr = selectedAudioIndex < 0 ? "Muted / Off" : "Unknown";
+    if (selectedAudioIndex >= 0 && activeAudio) {
+      const chStr = activeAudio.channelLayout || (activeAudio.channels ? activeAudio.channels + "ch" : "");
+      const hzStr = activeAudio.sampleRate ? activeAudio.sampleRate + "Hz" : "";
+      const srcAudio = activeAudio.codec + (chStr || hzStr ? " (" + [chStr, hzStr].filter(Boolean).join(", ") + ")" : "");
+      audioCodecStr = isFfmpegMode ? (srcAudio + " -> aac (stereo)") : srcAudio;
+    }
+
+    const containerStr = (probeData && probeData.format ? probeData.format : "-") +
+      (probeData && probeData.sizeBytes ? " • " + formatBytes(probeData.sizeBytes) : "");
+    const modeStr = currentStrategy.modeLabel + " (" + currentStrategy.processWhere + ")";
+
+    const netConn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const netHint = netConn && netConn.effectiveType ? " (" + netConn.effectiveType + (netConn.downlink ? ", ~" + netConn.downlink + " Mbps" : "") + ")" : "";
+    const connSpeedStr = formatByteRate(smoothedBps) + netHint;
+
+    const totalDecoded = (Number(videoEl.webkitVideoDecodedByteCount) || 0) + (Number(videoEl.webkitAudioDecodedByteCount) || 0);
+    const netStates = ["EMPTY", "IDLE", "LOADING", "NO_SOURCE"];
+    const netActivityStr = (totalDecoded > 0 ? formatBytes(totalDecoded) + " decoded" : formatByteRate(smoothedBps)) +
+      " • " + (netStates[videoEl.networkState] || "UNKNOWN");
+
+    const bufAhead = getBufferAheadSec();
+    const readyStates = ["HAVE_NOTHING", "HAVE_METADATA", "HAVE_CURRENT_DATA", "HAVE_FUTURE_DATA", "HAVE_ENOUGH_DATA"];
+    const readyLabel = readyStates[videoEl.readyState] || String(videoEl.readyState);
+    const posStr = formatTime(getEffectiveCurrentTime()) + " / " + formatTime(getTotalDuration()) +
+      " (Offset " + streamOffsetSec.toFixed(1) + "s)";
+    const subLabel = selectSub && selectSub.selectedIndex >= 0 && selectSub.options[selectSub.selectedIndex]
+      ? selectSub.options[selectSub.selectedIndex].textContent : "Off";
+
+    return [
+      { key: "File / ID", val: fileName + " • " + streamSessionId },
+      { key: "Viewport / Frames", val: vpStr + " / " + framesStr },
+      { key: "Current / Optimal", val: curResStr + " / " + optResStr },
+      { key: "Volume / Speed", val: volStr },
+      { key: "Codecs", val: videoCodecStr + " / " + audioCodecStr },
+      { key: "Container / Size", val: containerStr },
+      { key: "Stream Engine", val: modeStr },
+      { key: "Connection Speed", val: connSpeedStr },
+      { key: "Network Activity", val: netActivityStr },
+      { key: "Buffer Health", val: bufAhead.toFixed(2) + " s", bufferSec: bufAhead },
+      { key: "Position / State", val: posStr + " • " + readyLabel },
+      { key: "Subtitles / Debug", val: subLabel + " • q=" + selectedQuality + " mode=" + currentStrategy.modeKey }
+    ];
+  }
+
+  function renderStatsForNerds() {
+    if (!statsRowsEl) return;
+    const rows = getStatsRowsData();
+    statsRowsEl.innerHTML = "";
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const rowEl = document.createElement("div");
+      rowEl.className = "stats-row";
+
+      const kEl = document.createElement("div");
+      kEl.className = "stats-key";
+      kEl.textContent = r.key;
+      rowEl.appendChild(kEl);
+
+      const vEl = document.createElement("div");
+      vEl.className = "stats-val";
+      if (typeof r.bufferSec === "number") {
+        const wrap = document.createElement("div");
+        wrap.className = "stats-buf-wrap";
+        const bar = document.createElement("div");
+        bar.className = "stats-buf-bar";
+        const fill = document.createElement("div");
+        fill.className = "stats-buf-fill";
+        const pct = Math.min(100, Math.max(0, (r.bufferSec / 30) * 100));
+        fill.style.width = pct.toFixed(1) + "%";
+        bar.appendChild(fill);
+        const txt = document.createElement("span");
+        txt.textContent = r.val;
+        wrap.appendChild(bar);
+        wrap.appendChild(txt);
+        vEl.appendChild(wrap);
+      } else {
+        vEl.textContent = r.val;
+      }
+      rowEl.appendChild(vEl);
+      statsRowsEl.appendChild(rowEl);
+    }
+  }
+
+  function setStatsOpen(open) {
+    if (!statsPanelEl || !btnStats) return;
+    statsPanelEl.classList.toggle("hidden", !open);
+    btnStats.classList.toggle("active", open);
+    btnStats.setAttribute("aria-pressed", open ? "true" : "false");
+    if (open) {
+      renderStatsForNerds();
+    }
   }
 
   function getParentFolder(p) {
@@ -262,6 +415,9 @@
       stageEl.style.setProperty("--overlay-bottom-h", h + "px");
     } else {
       stageEl.style.setProperty("--overlay-bottom-h", "0px");
+    }
+    if (statsPanelEl && !statsPanelEl.classList.contains("hidden")) {
+      renderStatsForNerds();
     }
   }
 
@@ -938,6 +1094,44 @@
     showGestureToast("Aspect: " + btnFit.textContent);
   });
 
+  if (btnStats) {
+    btnStats.addEventListener("click", () => {
+      const willOpen = statsPanelEl.classList.contains("hidden");
+      setStatsOpen(willOpen);
+      showGestureToast(willOpen ? "Stats for Nerds: ON" : "Stats for Nerds: OFF");
+    });
+  }
+
+  if (btnStatsClose) {
+    btnStatsClose.addEventListener("click", () => setStatsOpen(false));
+  }
+
+  if (btnStatsCopy) {
+    btnStatsCopy.addEventListener("click", async () => {
+      const text = getStatsRowsData().map(r => r.key + ": " + r.val).join("\n");
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          ta.style.opacity = "0";
+          const host = document.fullscreenElement || document.body;
+          host.appendChild(ta);
+          ta.focus({ preventScroll: true });
+          ta.select();
+          document.execCommand("copy");
+          host.removeChild(ta);
+        }
+        showGestureToast("Stats copied");
+      } catch (_e) {
+        showGestureToast("Copy failed");
+      }
+    });
+  }
+
   btnPip.addEventListener("click", async () => {
     try {
       if (document.pictureInPictureElement) {
@@ -1022,7 +1216,7 @@
   });
 
   viewportEl.addEventListener("pointerup", (e) => {
-    if (e.target.closest(".center-controls, .fs-topbar, .error-overlay")) {
+    if (e.target.closest(".center-controls, .fs-topbar, .error-overlay, .stats-panel")) {
       return;
     }
     if (e.pointerType !== "mouse") {
@@ -1195,6 +1389,9 @@
     } else if (e.key === "m" || e.key === "M") {
       e.preventDefault();
       btnMute.click();
+    } else if (e.key === "i" || e.key === "I") {
+      e.preventDefault();
+      if (btnStats) btnStats.click();
     }
   });
 
@@ -1218,6 +1415,9 @@
   videoEl.addEventListener("timeupdate", () => {
     updateSeekUi();
     renderSubtitlesAt(getEffectiveCurrentTime());
+    if (statsPanelEl && !statsPanelEl.classList.contains("hidden")) {
+      renderStatsForNerds();
+    }
   });
   videoEl.addEventListener("ended", () => {
     updatePlayButtons();
