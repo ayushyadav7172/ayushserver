@@ -43,6 +43,7 @@
   const gestureIndicatorEl = document.getElementById("gesture-indicator");
   const bufferingSpinnerEl = document.getElementById("buffering-spinner");
   const bufferingLabelEl = document.getElementById("buffering-label");
+  const netSpeedHudEl = document.getElementById("net-speed-hud");
   const errorOverlayEl = document.getElementById("error-overlay");
   const errorMessageEl = document.getElementById("error-message");
 
@@ -100,6 +101,20 @@
   let fitModeIdx = 0;
   const fitModes = ["contain", "cover", "fill"];
 
+  let lastTouchMs = 0;
+  let lastSpeedSampleMs = Date.now();
+  let lastDecodedByteTotal = 0;
+  let lastBufferedTotalSec = 0;
+  let smoothedBps = 0;
+  const seenResourceBytes = new Map();
+
+  let wasBackgrounded = false;
+  let hiddenAtMs = 0;
+  let resumeTimeSec = 0;
+  let resumeWasPlaying = false;
+  let bgRecoveryTimer = null;
+  let stallWatchTimer = null;
+
   function formatTime(sec) {
     if (!isFinite(sec) || sec < 0) sec = 0;
     const total = Math.floor(sec);
@@ -118,6 +133,97 @@
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
     if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + " MB";
     return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  }
+
+  function formatByteRate(bps) {
+    if (!Number.isFinite(bps) || bps <= 0) return "0 B/s";
+    if (bps < 1024) return Math.round(bps) + " B/s";
+    if (bps < 1024 * 1024) return (bps / 1024).toFixed(bps < 100 * 1024 ? 1 : 0) + " KB/s";
+    if (bps < 1024 * 1024 * 1024) return (bps / (1024 * 1024)).toFixed(bps < 10 * 1024 * 1024 ? 2 : 1) + " MB/s";
+    return (bps / (1024 * 1024 * 1024)).toFixed(2) + " GB/s";
+  }
+
+  function getTotalBufferedSec() {
+    if (!videoEl.buffered) return 0;
+    let total = 0;
+    for (let i = 0; i < videoEl.buffered.length; i++) {
+      total += Math.max(0, videoEl.buffered.end(i) - videoEl.buffered.start(i));
+    }
+    return total;
+  }
+
+  function getEstimatedBytesPerSec() {
+    if (!isFfmpegMode || selectedQuality === "remux") {
+      if (probeData && probeData.sizeBytes > 0 && knownDurationSec > 0) {
+        return probeData.sizeBytes / knownDurationSec;
+      }
+    }
+    if (probeData && !probeData.video) return 24 * 1024;
+    switch (selectedQuality) {
+      case "1080p": return 550 * 1024;
+      case "720p": return 300 * 1024;
+      case "480p": return 155 * 1024;
+      case "360p": return 90 * 1024;
+      default:
+        if (probeData && probeData.sizeBytes > 0 && knownDurationSec > 0) {
+          return probeData.sizeBytes / knownDurationSec;
+        }
+        return 320 * 1024;
+    }
+  }
+
+  function resetSpeedTracker() {
+    lastSpeedSampleMs = Date.now();
+    lastDecodedByteTotal =
+      (Number(videoEl.webkitVideoDecodedByteCount) || 0) +
+      (Number(videoEl.webkitAudioDecodedByteCount) || 0);
+    lastBufferedTotalSec = getTotalBufferedSec();
+    smoothedBps = 0;
+    if (netSpeedHudEl) netSpeedHudEl.textContent = "\u2193 0 B/s";
+  }
+
+  function sampleTransferSpeed() {
+    if (!netSpeedHudEl) return;
+    const now = Date.now();
+    const dtSec = Math.max(0.25, (now - lastSpeedSampleMs) / 1000);
+    lastSpeedSampleMs = now;
+
+    let resDeltaBytes = 0;
+    if (typeof performance !== "undefined" && typeof performance.getEntriesByType === "function") {
+      const entries = performance.getEntriesByType("resource");
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const name = entry.name || "";
+        if (!name.includes("/api/shttps-media/stream") && !name.includes("/api/file/download")) continue;
+        const size = Number(entry.transferSize) || Number(entry.encodedBodySize) || 0;
+        if (size <= 0) continue;
+        const key = name + "@" + Math.round(entry.startTime || 0);
+        const prevSize = seenResourceBytes.get(key) || 0;
+        if (size > prevSize) {
+          resDeltaBytes += size - prevSize;
+          seenResourceBytes.set(key, size);
+        }
+      }
+    }
+
+    const curDecoded =
+      (Number(videoEl.webkitVideoDecodedByteCount) || 0) +
+      (Number(videoEl.webkitAudioDecodedByteCount) || 0);
+    const decDeltaBytes = curDecoded >= lastDecodedByteTotal ? (curDecoded - lastDecodedByteTotal) : 0;
+    lastDecodedByteTotal = curDecoded;
+
+    const curBufTotal = getTotalBufferedSec();
+    const bufDeltaSec = curBufTotal >= lastBufferedTotalSec ? (curBufTotal - lastBufferedTotalSec) : 0;
+    lastBufferedTotalSec = curBufTotal;
+
+    const bufDeltaBytes = bufDeltaSec > 0.01 ? bufDeltaSec * getEstimatedBytesPerSec() : 0;
+    const isActivelyReceiving = resDeltaBytes > 0 || bufDeltaBytes > 0 || (!videoEl.paused && !videoEl.ended && decDeltaBytes > 0);
+    const rawDeltaBytes = isActivelyReceiving ? Math.max(resDeltaBytes, bufDeltaBytes, decDeltaBytes) : 0;
+    const instBps = rawDeltaBytes / dtSec;
+
+    smoothedBps = instBps > 0 ? (smoothedBps > 0 ? smoothedBps * 0.35 + instBps * 0.65 : instBps) : smoothedBps * 0.25;
+    if (smoothedBps < 64) smoothedBps = 0;
+    netSpeedHudEl.textContent = "\u2193 " + formatByteRate(smoothedBps);
   }
 
   function getParentFolder(p) {
@@ -160,8 +266,13 @@
     if (!videoEl.paused) {
       controlsTimer = setTimeout(() => {
         stageEl.classList.add("controls-hidden");
-      }, 3200);
+      }, 4500);
     }
+  }
+
+  function hideControlsNow() {
+    clearTimeout(controlsTimer);
+    stageEl.classList.add("controls-hidden");
   }
 
   function showGestureToast(msg) {
@@ -340,6 +451,7 @@
 
   function startPlaybackAt(startSec, autoplay) {
     hideError();
+    resetSpeedTracker();
     const strategy = decideStreamStrategy();
     isFfmpegMode = strategy.ffmpeg;
     modeChipEl.textContent = strategy.modeLabel;
@@ -814,47 +926,164 @@
     seekTooltip.classList.add("hidden");
   });
 
-  // Tap & Double-Tap seek inside video viewport (no tap-and-hold 2x speed)
+  // Tap & Double-Tap handling inside video viewport (no tap-and-hold 2x speed)
+  let singleTapTimer = null;
   let lastTapTime = 0;
   let lastTapX = 0;
+  let controlsVisibleAtFirstTap = false;
 
-  viewportEl.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".center-controls, .fs-topbar, .error-overlay")) {
-      return;
+  stageEl.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse") {
+      lastTouchMs = Date.now();
     }
-    showControlsTemporary();
   });
 
   viewportEl.addEventListener("pointerup", (e) => {
     if (e.target.closest(".center-controls, .fs-topbar, .error-overlay")) {
       return;
     }
+    if (e.pointerType !== "mouse") {
+      lastTouchMs = Date.now();
+    }
+
     const now = Date.now();
     const rect = viewportEl.getBoundingClientRect();
     const relX = e.clientX - rect.left;
-    if (now - lastTapTime < 280 && Math.abs(e.clientX - lastTapX) < 120) {
+    const isDoubleTap = now - lastTapTime < 280 && Math.abs(e.clientX - lastTapX) < 120;
+
+    if (isDoubleTap) {
+      clearTimeout(singleTapTimer);
+      singleTapTimer = null;
       lastTapTime = 0;
-      if (relX < rect.width * 0.4) {
+
+      // Double-tapping while controls are visible, or in the center, hides all player buttons cleanly.
+      // Double-tapping left/right edges while buttons are hidden still performs quiet -10s/+10s seek.
+      if (controlsVisibleAtFirstTap || (relX >= rect.width * 0.28 && relX <= rect.width * 0.72)) {
+        hideControlsNow();
+      } else if (relX < rect.width * 0.28) {
         seekTo(getEffectiveCurrentTime() - 10);
         showGestureToast("-10s");
-      } else if (relX > rect.width * 0.6) {
+      } else {
         seekTo(getEffectiveCurrentTime() + 10);
         showGestureToast("+10s");
-      } else {
-        togglePlay();
       }
-    } else {
-      lastTapTime = now;
-      lastTapX = e.clientX;
-      stageEl.classList.toggle("controls-hidden");
-      if (!stageEl.classList.contains("controls-hidden")) {
+      return;
+    }
+
+    lastTapTime = now;
+    lastTapX = e.clientX;
+    controlsVisibleAtFirstTap = !stageEl.classList.contains("controls-hidden");
+
+    clearTimeout(singleTapTimer);
+    singleTapTimer = setTimeout(() => {
+      singleTapTimer = null;
+      if (stageEl.classList.contains("controls-hidden")) {
         showControlsTemporary();
+      } else {
+        hideControlsNow();
       }
+    }, 230);
+  });
+
+  stageEl.addEventListener("mousemove", () => {
+    if (Date.now() - lastTouchMs < 750) return;
+    showControlsTemporary();
+  });
+  bottomDockEl.addEventListener("pointerdown", showControlsTemporary);
+
+  function forceCompositorRepaint() {
+    videoEl.style.opacity = "0.999";
+    requestAnimationFrame(() => {
+      videoEl.style.opacity = "";
+    });
+  }
+
+  function snapshotPlaybackForBackground() {
+    if (!mediaPath) return;
+    wasBackgrounded = true;
+    hiddenAtMs = Date.now();
+    resumeTimeSec = getEffectiveCurrentTime();
+    resumeWasPlaying = !videoEl.paused && !videoEl.ended;
+  }
+
+  function recoverFromBackground() {
+    if (!wasBackgrounded || !mediaPath) return;
+    const bgElapsed = Date.now() - hiddenAtMs;
+    wasBackgrounded = false;
+
+    clearTimeout(bgRecoveryTimer);
+    clearTimeout(stallWatchTimer);
+
+    handleFullscreenChange();
+    forceCompositorRepaint();
+
+    bgRecoveryTimer = setTimeout(() => {
+      if (!mediaPath || document.visibilityState === "hidden") return;
+
+      const targetSec = resumeTimeSec > 0 ? resumeTimeSec : getEffectiveCurrentTime();
+      const hasVideo = probeData ? Boolean(probeData.video) : true;
+      const surfaceLost =
+        Boolean(videoEl.error) ||
+        videoEl.networkState === 3 ||
+        videoEl.readyState < 2 ||
+        (hasVideo && videoEl.videoWidth === 0);
+
+      if (surfaceLost || (isFfmpegMode && bgElapsed >= 800)) {
+        startPlaybackAt(targetSec, resumeWasPlaying);
+        return;
+      }
+
+      // Micro-seek forces Android/Chromium MediaCodec to paint a fresh frame onto the restored GPU surface
+      try {
+        const cur = videoEl.currentTime || 0;
+        if (cur > 0.05) {
+          videoEl.currentTime = cur - 0.02;
+        } else if (getTotalDuration() > 0.1) {
+          videoEl.currentTime = cur + 0.02;
+        }
+      } catch (_e) {}
+      forceCompositorRepaint();
+
+      if (resumeWasPlaying && videoEl.paused) {
+        videoEl.play().catch(() => {});
+      } else if (!resumeWasPlaying && videoEl.readyState >= 2) {
+        setBuffering(false);
+      }
+
+      if (resumeWasPlaying) {
+        const timeBefore = videoEl.currentTime;
+        stallWatchTimer = setTimeout(() => {
+          if (
+            document.visibilityState === "visible" &&
+            !videoEl.paused &&
+            Math.abs(videoEl.currentTime - timeBefore) < 0.05 &&
+            videoEl.readyState < 3
+          ) {
+            startPlaybackAt(targetSec, true);
+          }
+        }, 1500);
+      }
+    }, 160);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      snapshotPlaybackForBackground();
+    } else if (document.visibilityState === "visible") {
+      recoverFromBackground();
+    }
+  });
+  window.addEventListener("pagehide", snapshotPlaybackForBackground);
+  window.addEventListener("pageshow", () => {
+    if (wasBackgrounded) recoverFromBackground();
+  });
+  window.addEventListener("focus", () => {
+    if (wasBackgrounded && document.visibilityState === "visible") {
+      recoverFromBackground();
     }
   });
 
-  stageEl.addEventListener("mousemove", showControlsTemporary);
-  bottomDockEl.addEventListener("pointerdown", showControlsTemporary);
+  setInterval(sampleTransferSpeed, 1000);
 
   window.addEventListener("resize", () => requestAnimationFrame(syncOverlayMetrics));
   window.addEventListener("orientationchange", () => setTimeout(syncOverlayMetrics, 120));
@@ -894,6 +1123,14 @@
   videoEl.addEventListener("loadedmetadata", () => {
     updateSeekUi();
     syncOverlayMetrics();
+  });
+  videoEl.addEventListener("loadeddata", () => {
+    forceCompositorRepaint();
+    setBuffering(false);
+  });
+  videoEl.addEventListener("seeked", () => {
+    forceCompositorRepaint();
+    setBuffering(false);
   });
   videoEl.addEventListener("timeupdate", () => {
     updateSeekUi();
