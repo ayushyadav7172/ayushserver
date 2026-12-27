@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -285,7 +286,43 @@ class StudioHomeController(
         b.btnSimpleSaveConfig.setOnClickListener { saveConfigurationFromUi(b) }
     }
 
+    private fun parseColorOrDefault(raw: String, fallbackColorRes: Int): Int {
+        if (raw.isNotBlank()) {
+            try {
+                return Color.parseColor(raw.trim())
+            } catch (_: Exception) {
+            }
+        }
+        return ContextCompat.getColor(context, fallbackColorRes)
+    }
+
+    private fun applySwitchThemeColors(b: ViewShttpsHomeBinding, theme: UiThemeSchema) {
+        val onColor = parseColorOrDefault(theme.switchOnColor, R.color.action_start_green)
+        val offColor = parseColorOrDefault(theme.switchOffColor, R.color.action_stop_red)
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(-android.R.attr.state_checked)
+        )
+        val trackColors = ColorStateList(states, intArrayOf(onColor, offColor))
+        val thumbColors = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
+        val switches = listOf(
+            b.switchSimpleAllowEdit,
+            b.switchSimpleRenderFolders,
+            b.switchSimpleRedirectIndex,
+            b.switchSimpleWebDav,
+            b.switchSimpleDatabase,
+            b.switchSimpleAllowLan,
+            b.switchSimpleAutoStart
+        )
+        for (sw in switches) {
+            sw.trackTintList = trackColors
+            sw.trackDecorationTintList = trackColors
+            sw.thumbTintList = thumbColors
+        }
+    }
+
     private fun loadCurrentConfigIntoUi(b: ViewShttpsHomeBinding) {
+        schema?.theme?.let { applySwitchThemeColors(b, it) }
         val cfg = AyushServerApp.getShttpsConfig(context)
         b.edtSimplePort.setText(cfg.port.toString())
         b.txtSimpleRootDir.text = cfg.rootDir?.uri ?: context.filesDir.absolutePath

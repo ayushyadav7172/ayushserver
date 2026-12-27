@@ -8,7 +8,9 @@ import java.io.File
 data class UiThemeSchema(
     val showParticles: Boolean = true,
     val cardCornerRadiusDp: Float = 14f,
-    val accentColor: String = ""
+    val accentColor: String = "",
+    val switchOnColor: String = "#16A34A",
+    val switchOffColor: String = "#DC2626"
 )
 
 data class UiHeaderSchema(
@@ -191,7 +193,9 @@ object StudioUiRepository {
         val themeSchema = UiThemeSchema(
             showParticles = themeObj.optBoolean("showParticles", true),
             cardCornerRadiusDp = themeObj.optDouble("cardCornerRadiusDp", 14.0).toFloat().coerceIn(4f, 28f),
-            accentColor = themeObj.optString("accentColor", "").trim()
+            accentColor = themeObj.optString("accentColor", "").trim(),
+            switchOnColor = themeObj.optString("switchOnColor", "#16A34A").trim().ifBlank { "#16A34A" },
+            switchOffColor = themeObj.optString("switchOffColor", "#DC2626").trim().ifBlank { "#DC2626" }
         )
 
         val headerObj = root.optJSONObject("header") ?: JSONObject()
@@ -556,9 +560,10 @@ object StudioUiRepository {
     private const val FALLBACK_SCHEMA_JSON = """
     {
       "schemaVersion": 2,
-      "uiVersion": "1.9.0-dev2",
+      "uiVersion": "1.9.0-dev3",
       "appTitle": "AyushServer SHTTPS",
       "appSubtitle": "Simple HTTP Server (:5000) • Media Player",
+      "theme": {"showParticles":true,"cardCornerRadiusDp":14,"switchOnColor":"#16A34A","switchOffColor":"#DC2626"},
       "header": {"showSyncButton":false,"syncButtonText":"Sync UI","autoCheckSyncOnLaunch":false},
       "navigation": [
         {"id":"home","title":"Home","enabled":true,"icon":"home"},

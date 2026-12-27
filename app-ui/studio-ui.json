@@ -1,12 +1,14 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.9.0-dev2",
+  "uiVersion": "1.9.0-dev3",
   "appTitle": "AyushServer SHTTPS",
   "appSubtitle": "Simple HTTP Server (:5000) • Media Player",
   "announcement": "",
   "theme": {
     "showParticles": true,
-    "cardCornerRadiusDp": 14
+    "cardCornerRadiusDp": 14,
+    "switchOnColor": "#16A34A",
+    "switchOffColor": "#DC2626"
   },
   "header": {
     "showSyncButton": false,
