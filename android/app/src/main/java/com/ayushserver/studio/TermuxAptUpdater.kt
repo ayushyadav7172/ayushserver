@@ -137,38 +137,6 @@ object TermuxAptUpdater {
             )
         }
 
-        // Include any user-requested packages recorded in metadata that are no longer in tools-manifest.json
-        val pkgKeys = pkgsObj.keys()
-        while (pkgKeys.hasNext()) {
-            val pkgName = pkgKeys.next()
-            if (specMap.containsKey(pkgName)) continue
-            val pkgObj = pkgsObj.optJSONObject(pkgName) ?: continue
-            if (!pkgObj.optBoolean("userRequested", false)) continue
-            val diskBytes = computeRecordedDiskBytes(usrDir, pkgObj, emptyList())
-            val filesArr = pkgObj.optJSONArray("files")
-            val bins = mutableListOf<String>()
-            if (filesArr != null) {
-                for (i in 0 until filesArr.length()) {
-                    val p = filesArr.optString(i, "")
-                    if (p.startsWith("bin/")) bins.add(p.removePrefix("bin/"))
-                }
-            }
-            result.add(
-                InstalledNativeToolInfo(
-                    packageName = pkgName,
-                    displayName = pkgName,
-                    isSystemTool = false,
-                    isInstalled = true,
-                    hasAptOverride = true,
-                    inManifest = false,
-                    installedVersion = pkgObj.optString("version", "installed"),
-                    bundledVersion = "",
-                    sourceLabel = "Termux APT (Removed from manifest)",
-                    binaryNames = bins,
-                    userDiskBytes = diskBytes
-                )
-            )
-        }
         return result
     }
 
@@ -821,6 +789,70 @@ object TermuxAptUpdater {
         deletedCount
     }
 
+    fun pruneUnusedToolsSync(context: Context) {
+        val usrDir = getUsrDir(context)
+        if (!usrDir.exists()) return
+        val keepPkgs = getManagedTools(context).map { it.packageName }.toSet()
+        val metaFile = getMetadataFile(context)
+        val stateFile = getInstalledStateFile(context)
+        val metadataRoot = loadMetadataRoot(metaFile)
+        val pkgsObj = metadataRoot.optJSONObject("packages") ?: JSONObject()
+
+        val hasFfmpegApt = keepPkgs.any { pkgsObj.has(it) } &&
+            getManagedTools(context).any { spec ->
+                spec.binaries.any { bin -> File(usrDir, bin.usrRelPath).let { it.exists() && it.canExecute() } }
+            }
+        if (!hasFfmpegApt) {
+            usrDir.deleteRecursively()
+            return
+        }
+
+        // Remove unused binaries/packages (node, qpdf, gs, poppler, jq, etc.) while preserving FFmpeg APT deps
+        val stateJson = loadPackageState(stateFile)
+        val toRemove = mutableListOf<String>()
+        val keys = pkgsObj.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            if (!keepPkgs.contains(name) && pkgsObj.optJSONObject(name)?.optBoolean("userRequested", false) == true) {
+                toRemove.add(name)
+            }
+        }
+        if (toRemove.isNotEmpty()) {
+            val prunable = computePrunablePackages(metadataRoot, toRemove.toSet()).toMutableSet()
+            prunable.addAll(toRemove)
+            val protected = HashSet<String>()
+            val k2 = pkgsObj.keys()
+            while (k2.hasNext()) {
+                val n = k2.next()
+                if (prunable.contains(n)) continue
+                val arr = pkgsObj.optJSONObject(n)?.optJSONArray("files") ?: continue
+                for (i in 0 until arr.length()) {
+                    arr.optString(i, "").takeIf { it.isNotBlank() }?.let { protected.add(it) }
+                }
+            }
+            val canonicalUsr = usrDir.canonicalPath
+            for (pkg in prunable) {
+                val arr = pkgsObj.optJSONObject(pkg)?.optJSONArray("files")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val rel = arr.optString(i, "")
+                        if (rel.isNotBlank() && !protected.contains(rel)) {
+                            val f = File(usrDir, rel)
+                            if (f.canonicalPath.startsWith(canonicalUsr + File.separator) && (f.exists() || isSymlink(f))) {
+                                f.delete()
+                            }
+                        }
+                    }
+                }
+                pkgsObj.remove(pkg)
+                stateJson.remove(pkg)
+            }
+            metadataRoot.put("packages", pkgsObj)
+            metaFile.writeText(metadataRoot.toString(2))
+            stateFile.writeText(stateJson.toString(2))
+        }
+    }
+
     suspend fun pruneRemovedToolsAfterSync(context: Context): List<String> = withContext(Dispatchers.IO) {
         val usrDir = getUsrDir(context)
         if (!usrDir.exists()) return@withContext emptyList()
@@ -832,7 +864,9 @@ object TermuxAptUpdater {
         while (keys.hasNext()) {
             val pkgName = keys.next()
             val obj = pkgsObj.optJSONObject(pkgName) ?: continue
-            if (obj.optBoolean("userRequested", false) && !manifestPkgs.contains(pkgName) && !isBundledSystemPackage(context, pkgName)) {
+            if (!manifestPkgs.contains(pkgName) && !isBundledSystemPackage(context, pkgName) &&
+                (obj.optBoolean("userRequested", false) || computePrunablePackages(metadataRoot, emptySet()).contains(pkgName))
+            ) {
                 toRemove.add(pkgName)
             }
         }

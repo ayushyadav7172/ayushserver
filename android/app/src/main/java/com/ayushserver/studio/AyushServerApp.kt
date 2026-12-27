@@ -81,10 +81,38 @@ class AyushServerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        migrateStaleFilesOnUpgrade()
         ServerPreferences(this).applySavedTheme()
         createNotificationChannel()
         initEmbeddedSimpleServer()
         pruneStaleCacheInBackground()
+    }
+
+    private fun migrateStaleFilesOnUpgrade() {
+        val prefs = ServerPreferences(this)
+        if (prefs.lastExtractedVersionCode == BuildConfig.VERSION_CODE) return
+        try {
+            // Remove pre-upgrade Port 3000 runtime files & stale cached app-ui schemas so APK's clean UI takes effect immediately
+            val serverDir = File(filesDir, "server")
+            if (serverDir.exists()) {
+                for (name in listOf(
+                    "server.js", "pdf-routes.js", "wake-lock.js", "package.json",
+                    "package-lock.json", "node_modules", "services", "utils",
+                    "database", "docs", "app-ui"
+                )) {
+                    File(serverDir, name).deleteRecursively()
+                }
+                val pubDir = File(serverDir, "public")
+                if (pubDir.exists()) {
+                    pubDir.listFiles()?.forEach { child ->
+                        if (child.name != "shttps-player") child.deleteRecursively()
+                    }
+                }
+            }
+            TermuxAptUpdater.pruneUnusedToolsSync(this)
+            prefs.lastExtractedVersionCode = BuildConfig.VERSION_CODE
+        } catch (_: Exception) {
+        }
     }
 
     private fun initEmbeddedSimpleServer() {

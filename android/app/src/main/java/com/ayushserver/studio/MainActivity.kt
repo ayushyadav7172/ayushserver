@@ -260,7 +260,12 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     private fun ensureTabBound(itemId: Int) {
         if (!::currentSchema.isInitialized) return
         if (itemId == R.id.nav_dashboard && !dashboardBound) {
-            dashboardController.bindSchema(currentSchema.dashboard, currentSchema.theme.cardCornerRadiusDp)
+            dashboardController.bindSchema(
+                currentSchema.dashboard,
+                currentSchema.theme.cardCornerRadiusDp,
+                currentSchema.uiVersion,
+                currentSchema.sourceLabel
+            )
             dashboardBound = true
         }
     }
@@ -373,7 +378,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         isSyncingUi = true
         binding.btnSyncUiHeader.isEnabled = false
         binding.btnSyncUiHeader.text = "Syncing..."
-        homeController.setSyncing(true, "Checking GitHub main branch for UI & player updates...")
+        dashboardController.setSyncing(true, "Checking GitHub main branch for UI & player updates...")
 
         lifecycleScope.launch {
             try {
@@ -388,7 +393,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
                 } else {
                     val result = ProjectCodeUpdater.syncFromMainBranch(this@MainActivity, check) { msg, pct ->
                         runOnUiThread {
-                            homeController.setSyncing(true, "[$pct%] $msg")
+                            dashboardController.setSyncing(true, "[$pct%] $msg")
                         }
                     }
                     val prunedTools = TermuxAptUpdater.pruneRemovedToolsAfterSync(this@MainActivity)
@@ -408,13 +413,13 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
                     ).show()
                 }
             } catch (e: Exception) {
-                homeController.setSyncing(false, "Sync failed: ${e.message}")
+                dashboardController.setSyncing(false, "Sync failed: ${e.message}")
                 Toast.makeText(this@MainActivity, "Sync error: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
                 isSyncingUi = false
                 binding.btnSyncUiHeader.isEnabled = true
                 binding.btnSyncUiHeader.text = currentSchema.header.syncButtonText
-                homeController.setSyncing(false)
+                dashboardController.setSyncing(false)
             }
         }
     }

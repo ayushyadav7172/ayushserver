@@ -5,14 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,14 +31,51 @@ class StudioDashboardController(
     private val host: DynamicHostCallbacks
 ) {
     private var schema: UiDashboardSchema? = null
+    private var uiVersionLabel: String = BuildConfig.VERSION_NAME
+    private var uiSourceLabel: String = "Bundled APK"
     private var cardCornerRadiusDp: Float = 14f
-    private var txtToolsSummary: TextView? = null
 
-    fun bindSchema(dashSchema: UiDashboardSchema, cardRadiusDp: Float = 14f) {
+    private var txtToolsSummary: TextView? = null
+    private var txtDynamicUiInfo: TextView? = null
+    private var btnSyncCard: MaterialButton? = null
+    private var syncCardIdleLabel: String = "Sync Now"
+
+    fun bindSchema(
+        dashSchema: UiDashboardSchema,
+        cardRadiusDp: Float = 14f,
+        uiVersion: String = BuildConfig.VERSION_NAME,
+        sourceLabel: String = "Bundled APK"
+    ) {
         this.schema = dashSchema
         this.cardCornerRadiusDp = cardRadiusDp
+        this.uiVersionLabel = uiVersion
+        this.uiSourceLabel = sourceLabel
         buildUi()
         refreshData()
+        refreshSyncInfo()
+    }
+
+    fun setSyncing(syncing: Boolean, progressText: String? = null) {
+        btnSyncCard?.let { btn ->
+            if (syncing) {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.WORKING_BLUE, "Syncing...")
+            } else {
+                DynamicActionExecutor.setActionPhase(context, btn, ActionButtonPhase.IDLE_GREEN, syncCardIdleLabel)
+            }
+        }
+        if (!progressText.isNullOrBlank()) {
+            txtDynamicUiInfo?.text = progressText
+        } else if (!syncing) {
+            refreshSyncInfo()
+        }
+    }
+
+    fun refreshSyncInfo() {
+        val sha = ProjectCodeUpdater.getLocalCommitSha(context).ifBlank { "bundled" }.take(7)
+        txtDynamicUiInfo?.text =
+            "UI Schema: v$uiVersionLabel ($uiSourceLabel)\n" +
+            "Project Commit: $sha (branch: main)\n" +
+            "Updates SHTTPS Media Player & app UI live from GitHub without rebuilding APK."
     }
 
     fun refreshData(@Suppress("UNUSED_PARAMETER") force: Boolean = false) {
@@ -50,9 +90,9 @@ class StudioDashboardController(
                         val bundledOk = bin.bundledSo.isNotBlank() &&
                             File(nativeDir, bin.bundledSo).let { it.exists() && it.canExecute() }
                         val status = when {
-                            aptOk -> "Ready (Termux APT override)"
-                            bundledOk -> "Ready (Bundled in APK)"
-                            else -> "Not installed (check Update Manager)"
+                            aptOk -> "Ready (Termux APT)"
+                            bundledOk -> "Ready (Bundled APK)"
+                            else -> "Not installed"
                         }
                         "• ${bin.shortName}: $status"
                     }
@@ -67,14 +107,12 @@ class StudioDashboardController(
                 }
                 val cfg = AyushServerApp.getShttpsConfig(context)
                 val st = SimpleServerStateBus.state.value
-                val commitSha = ProjectCodeUpdater.getLocalCommitSha(context).ifBlank { "bundled" }.take(7)
 
                 buildString {
                     append("• SHTTPS Status: ${st.status.name} (Port :${cfg.port})\n")
-                    append("• Player Sync Commit: $commitSha (main)\n")
-                    append("• /sdcard All Files Access: ${if (allFiles) "Granted" else "Not granted (SAF active)"}\n")
+                    append("• /sdcard All Files Access: ${if (allFiles) "Granted" else "Not granted (SAF active)"}")
                     if (toolsLines.isNotBlank()) {
-                        append(toolsLines)
+                        append("\n").append(toolsLines)
                     }
                 }
             }
@@ -88,6 +126,8 @@ class StudioDashboardController(
         val s = schema ?: return
         rootContainer.removeAllViews()
         txtToolsSummary = null
+        txtDynamicUiInfo = null
+        btnSyncCard = null
 
         rootContainer.addView(TextView(context).apply {
             text = s.title
@@ -100,7 +140,7 @@ class StudioDashboardController(
                 text = s.subtitle
                 textSize = 12.5f
                 setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
-                setPadding(0, dp(3), 0, dp(8))
+                setPadding(0, dp(3), 0, dp(6))
             })
         }
 
@@ -115,10 +155,9 @@ class StudioDashboardController(
                     }
                     val btns = block.buttons.filter { it.visible }
                     val totalSlots = maxOf(btns.size, fixedCols.coerceAtLeast(1))
-                    val uniformRow = fixedCols > 0 || btns.size >= 3
                     btns.forEachIndexed { idx, spec ->
                         val b = DynamicActionExecutor.createStyledButton(context, spec).apply {
-                            textSize = if (uniformRow) 11.5f else 13f
+                            textSize = 12.5f
                             maxLines = 2
                             ellipsize = android.text.TextUtils.TruncateAt.END
                             gravity = Gravity.CENTER
@@ -128,20 +167,19 @@ class StudioDashboardController(
                             minimumWidth = 0
                             minHeight = 0
                             minimumHeight = 0
-                            setPadding(dp(6), dp(2), dp(6), dp(2))
+                            setPadding(dp(8), dp(4), dp(8), dp(4))
                             setOnClickListener {
                                 DynamicActionExecutor.execute(context, scope, spec.action, host)
                             }
                         }
                         val slotWeight = if (fixedCols > 0) 1f else spec.weight
-                        val slotHeight = if (uniformRow) dp(48) else ViewGroup.LayoutParams.WRAP_CONTENT
-                        row.addView(b, LinearLayout.LayoutParams(0, slotHeight, slotWeight).apply {
+                        row.addView(b, LinearLayout.LayoutParams(0, dp(48), slotWeight).apply {
                             if (fixedCols > 0) {
                                 marginStart = dp(4)
                                 marginEnd = dp(4)
                             } else {
-                                if (idx > 0) marginStart = dp(5)
-                                if (idx < btns.size - 1) marginEnd = dp(5)
+                                if (idx > 0) marginStart = dp(4)
+                                if (idx < btns.size - 1) marginEnd = dp(4)
                             }
                         })
                     }
@@ -157,6 +195,40 @@ class StudioDashboardController(
                     rootContainer.addView(row, cardLp())
                 }
 
+                "sync_card" -> {
+                    val card = makeCard()
+                    val inner = makeInner()
+                    val titleRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    val heading = makeHeading(block.title.ifBlank { "GitHub Live Sync (Player & UI)" }).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = dp(8)
+                        }
+                    }
+                    val syncSpec = block.buttons.firstOrNull() ?: UiButtonSpec(
+                        label = "Sync Now",
+                        style = "action_green",
+                        action = "sync_github"
+                    )
+                    syncCardIdleLabel = syncSpec.label
+                    btnSyncCard = DynamicActionExecutor.createCompactActionButton(
+                        context,
+                        syncSpec.label,
+                        idleGreen = true
+                    ).apply {
+                        setOnClickListener { DynamicActionExecutor.execute(context, scope, syncSpec.action, host) }
+                    }
+                    titleRow.addView(heading)
+                    titleRow.addView(btnSyncCard)
+                    inner.addView(titleRow)
+                    txtDynamicUiInfo = makeBody("Checking local player sync state...")
+                    inner.addView(txtDynamicUiInfo)
+                    card.addView(inner)
+                    rootContainer.addView(card, cardLp())
+                }
+
                 "info_banner" -> {
                     val card = makeCard()
                     val inner = makeInner()
@@ -168,20 +240,32 @@ class StudioDashboardController(
             }
         }
 
-        // Always display live SHTTPS + FFmpeg media engine readiness card cleanly
+        // Single Storage Permission & FFmpeg Readiness Card
         val card = makeCard()
         val inner = makeInner()
-        inner.addView(makeHeading("SHTTPS Media Engine & Storage Status"))
-        txtToolsSummary = makeBody("Checking FFmpeg & FFprobe engines...")
+        inner.addView(makeHeading("FFmpeg Engine & Storage Permission"))
+        txtToolsSummary = makeBody("Checking FFmpeg & storage permissions...")
         inner.addView(txtToolsSummary)
-        val btnNetwork = DynamicActionExecutor.createStyledButton(
+
+        val btnAllFiles = DynamicActionExecutor.createStyledButton(
             context,
-            UiButtonSpec(label = "Storage & Network Setup", style = "outlined")
+            UiButtonSpec(label = "Manage All Files Access (/sdcard)", style = "outlined")
         ).apply {
-            setOnClickListener { context.startActivity(Intent(context, SettingsActivity::class.java)) }
+            setOnClickListener {
+                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                } else {
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                }
+                context.startActivity(intent)
+            }
         }
         inner.addView(
-            btnNetwork,
+            btnAllFiles,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(10)
             }

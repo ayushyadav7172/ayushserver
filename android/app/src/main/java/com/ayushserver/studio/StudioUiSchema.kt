@@ -556,9 +556,10 @@ object StudioUiRepository {
     private const val FALLBACK_SCHEMA_JSON = """
     {
       "schemaVersion": 2,
-      "uiVersion": "1.9.0-dev1",
+      "uiVersion": "1.9.0-dev2",
       "appTitle": "AyushServer SHTTPS",
-      "appSubtitle": "Simple HTTP Server (:5000) • Media Player • GitHub Sync",
+      "appSubtitle": "Simple HTTP Server (:5000) • Media Player",
+      "header": {"showSyncButton":false,"syncButtonText":"Sync UI","autoCheckSyncOnLaunch":false},
       "navigation": [
         {"id":"home","title":"Home","enabled":true,"icon":"home"},
         {"id":"logs","title":"Logs","enabled":true,"icon":"logs"},
@@ -568,7 +569,7 @@ object StudioUiRepository {
       "mediaStudio": {"title":"Media","subtitle":"","quickPresets":[],"operations":[],"customCommands":[]},
       "pdfStudio": {"title":"PDF","subtitle":"","tools":[]},
       "imageStudio": {"title":"Image","subtitle":"","tools":[]},
-      "dashboard": {"title":"Settings & Tools","subtitle":"Configure FFmpeg tools, updates, theme & about.","blocks":[]}
+      "dashboard": {"title":"Settings & Tools","subtitle":"FFmpeg engine, app updates, theme, live player sync & storage.","blocks":[]}
     }
     """
 }

@@ -74,7 +74,7 @@ class NativeToolsActivity : AppCompatActivity() {
             setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_primary))
         })
         txtSummary = TextView(this).apply {
-            text = "Inspecting installed System & User tools..."
+            text = "Inspecting SHTTPS FFmpeg & FFprobe media engines..."
             textSize = 12.5f
             setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_secondary))
             setPadding(0, dp(3), 0, 0)
@@ -119,7 +119,7 @@ class NativeToolsActivity : AppCompatActivity() {
         actionInner.addView(actionHdr)
 
         txtRepoNote = TextView(this).apply {
-            text = "System Tools come built inside the APK. User Tools are added after install via GitHub + Termux APT and can be completely deleted."
+            text = "FFmpeg + FFprobe power SHTTPS Media Player streaming, Remux & subtitle extraction."
             textSize = 12f
             setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_secondary))
             setPadding(0, dp(6), 0, 0)
@@ -179,31 +179,21 @@ class NativeToolsActivity : AppCompatActivity() {
         val systemTools = tools.filter { it.isSystemTool }
         val userTools = tools.filter { !it.isSystemTool }
 
-        val installedUserCount = userTools.count { it.isInstalled }
-        txtSummary?.text = "${systemTools.size} System Tool(s) • $installedUserCount/${userTools.size} User Tool(s) installed"
+        txtSummary?.text = if (userTools.isEmpty()) {
+            "${systemTools.size} Active Engine(s) (FFmpeg + FFprobe)"
+        } else {
+            "${systemTools.size} System Tool(s) • ${userTools.count { it.isInstalled }}/${userTools.size} User Tool(s)"
+        }
 
         if (systemTools.isNotEmpty()) {
-            container.addView(makeSectionTitle("System Tools (Bundled with APK)"))
+            container.addView(makeSectionTitle("SHTTPS Media Engine (Bundled with APK)"))
             for (tool in systemTools) {
                 container.addView(buildToolCard(tool), cardLp())
             }
         }
 
-        container.addView(makeSectionTitle("User Tools (Added After Install)"))
-        if (userTools.isEmpty()) {
-            val emptyCard = makeCard()
-            val inner = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-            }
-            inner.addView(TextView(this).apply {
-                text = "No extra User Tools configured yet. Add any Termux package to app-ui/tools-manifest.json on GitHub and tap Sync."
-                textSize = 12.5f
-                setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_secondary))
-            })
-            emptyCard.addView(inner)
-            container.addView(emptyCard, cardLp())
-        } else {
+        if (userTools.isNotEmpty()) {
+            container.addView(makeSectionTitle("Additional Tools"))
             for (tool in userTools) {
                 container.addView(buildToolCard(tool), cardLp())
             }

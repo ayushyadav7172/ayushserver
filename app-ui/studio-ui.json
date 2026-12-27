@@ -1,17 +1,17 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.9.0-dev1",
+  "uiVersion": "1.9.0-dev2",
   "appTitle": "AyushServer SHTTPS",
-  "appSubtitle": "Simple HTTP Server (:5000) • Media Player • GitHub Sync",
+  "appSubtitle": "Simple HTTP Server (:5000) • Media Player",
   "announcement": "",
   "theme": {
     "showParticles": true,
     "cardCornerRadiusDp": 14
   },
   "header": {
-    "showSyncButton": true,
+    "showSyncButton": false,
     "syncButtonText": "Sync UI",
-    "autoCheckSyncOnLaunch": true
+    "autoCheckSyncOnLaunch": false
   },
   "navigation": [
     { "id": "home", "title": "Home", "enabled": true, "icon": "home" },
@@ -34,21 +34,12 @@
         "id": "simpleserver_config",
         "type": "simpleserver_config",
         "visible": true
-      },
-      {
-        "id": "sync_card",
-        "type": "sync_card",
-        "title": "Dynamic UI & SHTTPS Player Live Sync",
-        "visible": true,
-        "buttons": [
-          { "id": "sync_now", "label": "Sync Now", "style": "action_green", "action": "sync_github" }
-        ]
       }
     ]
   },
   "dashboard": {
     "title": "Settings & Tools",
-    "subtitle": "Configure FFmpeg tools, updates, storage access, theme & about.",
+    "subtitle": "FFmpeg engine, app updates, theme, live player sync & storage.",
     "showRefreshButton": false,
     "showSyncButton": false,
     "showSimpleServerCard": false,
@@ -58,24 +49,32 @@
     "showToolsCard": false,
     "blocks": [
       {
-        "id": "dash_app_shortcuts",
+        "id": "dash_row_1",
         "type": "button_row",
         "visible": true,
-        "config": { "columns": 3 },
+        "config": { "columns": 2 },
         "buttons": [
-          { "id": "native_tools", "label": "Native Tools", "style": "tonal", "action": "open_screen:native_tools", "weight": 1 },
-          { "id": "updates", "label": "Updates", "style": "tonal", "action": "open_screen:update_manager", "weight": 1 },
-          { "id": "settings", "label": "App Settings", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 }
+          { "id": "native_tools", "label": "FFmpeg Tools", "style": "tonal", "action": "open_screen:native_tools", "weight": 1 },
+          { "id": "updates", "label": "App Updates", "style": "tonal", "action": "open_screen:update_manager", "weight": 1 }
         ]
       },
       {
-        "id": "dash_extra_actions",
+        "id": "dash_row_2",
         "type": "button_row",
         "visible": true,
-        "config": { "columns": 3 },
+        "config": { "columns": 2 },
         "buttons": [
-          { "id": "more_apps", "label": "More Apps", "style": "tonal", "action": "open_screen:more_apps", "weight": 1 },
+          { "id": "settings", "label": "App Theme", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 },
           { "id": "about", "label": "About", "style": "outlined", "action": "open_about", "weight": 1 }
+        ]
+      },
+      {
+        "id": "sync_card",
+        "type": "sync_card",
+        "title": "GitHub Live Sync (Player & UI)",
+        "visible": true,
+        "buttons": [
+          { "id": "sync_now", "label": "Sync Now", "style": "action_green", "action": "sync_github" }
         ]
       }
     ]

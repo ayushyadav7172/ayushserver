@@ -103,10 +103,6 @@ class AppSettingsActivity : AppCompatActivity() {
                 prefs.applySavedTheme()
             }
         }
-
-        binding.btnOpenNetworkSetup.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
     }
 
     private fun updateThemeRowHighlights(selectedId: Int) {

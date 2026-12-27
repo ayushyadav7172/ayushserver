@@ -173,11 +173,9 @@ object DynamicActionExecutor {
                 val target = raw.removePrefix("open_screen:").trim().lowercase()
                 val cls = when (target) {
                     "logs" -> LogsActivity::class.java
-                    "settings" -> SettingsActivity::class.java
                     "app_settings" -> AppSettingsActivity::class.java
                     "update_manager" -> UpdateManagerActivity::class.java
                     "native_tools" -> NativeToolsActivity::class.java
-                    "more_apps" -> MoreAppsActivity::class.java
                     "about" -> {
                         AppSettingsActivity.showAboutDialog(context)
                         return
