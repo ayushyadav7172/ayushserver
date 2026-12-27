@@ -1,14 +1,16 @@
 :root {
   --bg: #000000;
-  --surface: #0f0f0f;
-  --surface-2: #1a1a1a;
-  --stroke: #2c2c2c;
+  --surface: #0d0d0d;
+  --surface-2: #191919;
+  --surface-glass: rgba(14, 14, 14, 0.88);
+  --stroke: #2a2a2a;
   --text: #ffffff;
-  --muted: #aaaaaa;
+  --muted: #a8a8a8;
   --accent: #ffffff;
-  --accent-fg: #0f0f0f;
+  --accent-fg: #0a0a0a;
   --warn-bg: #241c0d;
   --warn-text: #ffd54f;
+  --overlay-bottom-h: 92px;
 }
 
 * {
@@ -19,10 +21,13 @@
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .hidden {
@@ -32,16 +37,21 @@ html, body {
 .app-shell {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
 }
 
+/* Top Header */
 .topbar {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 8px 14px;
   background: var(--surface);
   border-bottom: 1px solid var(--stroke);
+  min-height: 52px;
+  flex-shrink: 0;
 }
 
 .icon-btn, .pill-btn {
@@ -60,12 +70,22 @@ html, body {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.icon-btn:hover, .pill-btn:hover {
+  background: #252525;
 }
 
 .pill-btn.primary {
   background: var(--accent);
   color: var(--accent-fg);
   border-color: var(--accent);
+}
+
+.pill-btn.primary:hover {
+  background: #e8e8e8;
 }
 
 .title-wrap {
@@ -84,8 +104,8 @@ html, body {
 .media-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 5px;
+  margin-top: 3px;
   font-size: 11px;
   color: var(--muted);
 }
@@ -95,22 +115,26 @@ html, body {
   border: 1px solid var(--stroke);
   padding: 1px 7px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .topbar-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
+/* Main Stage Layout */
 .player-layout {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 1320px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: 10px 12px 16px;
+  padding: 12px 16px 18px;
   flex: 1;
+  min-height: 0;
 }
 
 .stage-column {
@@ -122,12 +146,12 @@ html, body {
   flex: 1;
 }
 
+/* Player Container (Desktop & Landscape Overlay Architecture) */
 .player-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  min-height: 280px;
-  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
   background: #000000;
   border: 1px solid var(--stroke);
   border-radius: 14px;
@@ -136,27 +160,19 @@ html, body {
   outline: none;
 }
 
-.player-stage:fullscreen {
-  max-height: none;
-  min-height: 0;
-  height: 100vh;
-  width: 100vw;
-  aspect-ratio: auto;
-  border-radius: 0;
-  border: none;
+.video-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: clamp(240px, calc(100dvh - 155px), 780px);
+  background: #000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
-.player-stage:-webkit-full-screen {
-  max-height: none;
-  min-height: 0;
-  height: 100vh;
-  width: 100vw;
-  aspect-ratio: auto;
-  border-radius: 0;
-  border: none;
-}
-
-.player-stage video {
+.video-viewport video {
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -164,6 +180,33 @@ html, body {
   background: #000000;
 }
 
+/* True Responsive Fullscreen (Native + Fallback) */
+.player-stage:fullscreen,
+.player-stage:-webkit-full-screen,
+.player-stage.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: none !important;
+  z-index: 9999;
+  background: #000000;
+}
+
+.player-stage:fullscreen .video-viewport,
+.player-stage:-webkit-full-screen .video-viewport,
+.player-stage.is-fullscreen .video-viewport {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  max-height: none;
+}
+
+/* Audio Artwork */
 .audio-artwork {
   position: absolute;
   inset: 0;
@@ -171,27 +214,28 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, #1d1d1d 0%, #050505 70%);
+  background: radial-gradient(circle at center, #1d1d1d 0%, #050505 72%);
   padding: 20px;
   text-align: center;
   pointer-events: none;
+  z-index: 2;
 }
 
 .audio-disc {
-  width: 86px;
-  height: 86px;
+  width: clamp(60px, 12vw, 88px);
+  height: clamp(60px, 12vw, 88px);
   border-radius: 50%;
-  background: #242424;
-  border: 2px solid #444;
+  background: #222222;
+  border: 2px solid #444444;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 36px;
-  margin-bottom: 12px;
+  font-size: clamp(26px, 5vw, 36px);
+  margin-bottom: 10px;
 }
 
 .audio-artwork-title {
-  font-size: 16px;
+  font-size: clamp(14px, 2vw, 17px);
   font-weight: 700;
   max-width: 90%;
   overflow: hidden;
@@ -205,46 +249,50 @@ html, body {
   margin-top: 4px;
 }
 
+/* Subtitles */
 .subtitle-overlay {
   position: absolute;
   left: 5%;
   right: 5%;
-  bottom: 84px;
+  bottom: calc(var(--overlay-bottom-h, 92px) + 12px);
   text-align: center;
   pointer-events: none;
   z-index: 4;
+  transition: bottom 0.18s ease;
 }
 
 .player-stage.controls-hidden .subtitle-overlay {
-  bottom: 24px;
+  bottom: 20px;
 }
 
 .subtitle-cue {
   display: inline-block;
-  background: rgba(0, 0, 0, 0.78);
+  background: rgba(0, 0, 0, 0.8);
   color: #ffffff;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 6px;
-  font-size: clamp(14px, 2.2vw, 20px);
-  line-height: 1.35;
+  font-size: clamp(13px, 2vw, 20px);
+  line-height: 1.38;
   white-space: pre-line;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
 }
 
+/* Gesture Toast & Spinner */
 .gesture-indicator {
   position: absolute;
-  top: 50%;
+  top: 22%;
   left: 50%;
-  transform: translate(-50%, -50%);
-  background: rgba(15, 15, 15, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  transform: translateX(-50%);
+  background: rgba(15, 15, 15, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   color: #ffffff;
-  padding: 8px 16px;
+  padding: 7px 15px;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  z-index: 7;
+  z-index: 8;
   pointer-events: none;
+  white-space: nowrap;
 }
 
 .buffering-spinner {
@@ -255,14 +303,14 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: rgba(0, 0, 0, 0.45);
-  z-index: 6;
+  background: rgba(0, 0, 0, 0.42);
+  z-index: 7;
   pointer-events: none;
 }
 
 .spinner-ring {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border: 3px solid rgba(255, 255, 255, 0.25);
   border-top-color: #ffffff;
   border-radius: 50%;
@@ -272,7 +320,7 @@ html, body {
 .buffering-label {
   font-size: 12.5px;
   color: #ffffff;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.72);
   padding: 3px 10px;
   border-radius: 999px;
 }
@@ -281,14 +329,15 @@ html, body {
   to { transform: rotate(360deg); }
 }
 
+/* Error Overlay */
 .error-overlay {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.84);
-  z-index: 10;
+  background: rgba(0, 0, 0, 0.86);
+  z-index: 12;
   padding: 16px;
 }
 
@@ -322,15 +371,73 @@ html, body {
   gap: 8px;
 }
 
+/* Fullscreen Top Bar */
+.fs-topbar {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: max(10px, env(safe-area-inset-top)) 14px 18px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.82) 0%, transparent 100%);
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 7;
+  transition: opacity 0.18s ease;
+}
+
+.player-stage:fullscreen .fs-topbar,
+.player-stage:-webkit-full-screen .fs-topbar,
+.player-stage.is-fullscreen .fs-topbar {
+  display: flex;
+}
+
+.player-stage.controls-hidden .fs-topbar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fs-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+/* Center Overlay Controls */
 .controls-layer {
   position: absolute;
   inset: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.25) 42%, transparent 72%);
-  transition: opacity 0.18s ease;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: var(--overlay-bottom-h, 92px);
   z-index: 5;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+
+.stage-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.08) 60%, transparent 100%);
+  pointer-events: none;
+}
+
+.center-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 2.2vw, 16px);
+  z-index: 2;
+  pointer-events: auto;
 }
 
 .player-stage.controls-hidden .controls-layer {
@@ -338,48 +445,82 @@ html, body {
   pointer-events: none;
 }
 
-.center-controls {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  gap: 14px;
+.player-stage.controls-hidden .center-controls {
+  pointer-events: none;
 }
 
 .ctrl-circle {
-  height: 44px;
-  min-width: 44px;
-  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: clamp(36px, 5vw, 44px);
+  min-width: clamp(36px, 5vw, 44px);
+  padding: 0 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
   color: #ffffff;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.ctrl-circle:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.ctrl-circle:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .ctrl-circle:disabled {
-  opacity: 0.35;
+  opacity: 0.32;
   cursor: default;
 }
 
 .ctrl-circle.big {
-  height: 58px;
-  min-width: 58px;
-  font-size: 20px;
-  background: rgba(255, 255, 255, 0.92);
-  color: #0f0f0f;
+  height: clamp(46px, 6.8vw, 58px);
+  min-width: clamp(46px, 6.8vw, 58px);
+  padding: 0;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0a0a0a;
   border-color: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }
 
-.bottom-controls {
-  padding: 10px 12px 10px;
+.ctrl-circle svg,
+.mini-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.ctrl-circle.big svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* Bottom Controls Overlay (Desktop / Landscape / Fullscreen) */
+.bottom-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 20px 14px max(10px, env(safe-area-inset-bottom));
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.68) 62%, rgba(0, 0, 0, 0) 100%);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  z-index: 6;
+  transition: opacity 0.18s ease;
+}
+
+.player-stage.controls-hidden .bottom-dock {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .seek-row {
@@ -391,8 +532,10 @@ html, body {
 .time-text {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: #f0f0f0;
-  min-width: 44px;
+  color: #f2f2f2;
+  min-width: 40px;
+  flex-shrink: 0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
 .time-text:last-child {
@@ -402,7 +545,7 @@ html, body {
 .seek-track {
   position: relative;
   flex: 1;
-  height: 24px;
+  height: 26px;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -416,7 +559,7 @@ html, body {
   right: 0;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.28);
 }
 
 .seek-buffer {
@@ -441,74 +584,125 @@ html, body {
 
 .seek-thumb {
   position: absolute;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: #ffffff;
   transform: translateX(-50%);
   left: 0%;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
   pointer-events: none;
+  transition: transform 0.1s ease;
+}
+
+.seek-track:hover .seek-thumb,
+.seek-track:active .seek-thumb {
+  transform: translateX(-50%) scale(1.18);
 }
 
 .seek-tooltip {
   position: absolute;
-  bottom: 26px;
+  bottom: 28px;
   transform: translateX(-50%);
-  background: rgba(15, 15, 15, 0.95);
+  background: rgba(15, 15, 15, 0.96);
   border: 1px solid var(--stroke);
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 6px;
   pointer-events: none;
+  white-space: nowrap;
 }
 
+/* Action Controls Row */
 .actions-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
-.actions-left, .actions-right {
+.actions-left {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.actions-selects {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.actions-utility {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 32px;
   min-width: 34px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(20, 20, 20, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(20, 20, 20, 0.84);
   color: #ffffff;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mini-btn.icon-only {
+  width: 34px;
+  padding: 0;
+}
+
+.mini-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .vol-slider {
-  width: 68px;
+  width: clamp(46px, 7vw, 78px);
+  min-width: 44px;
+  height: 20px;
+  margin: 0;
   accent-color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 1;
 }
 
 .mode-chip {
   font-size: 11px;
-  color: #d4d4d4;
-  background: rgba(255, 255, 255, 0.12);
-  padding: 3px 8px;
+  font-weight: 600;
+  color: #e0e0e0;
+  background: rgba(255, 255, 255, 0.14);
+  padding: 4px 9px;
   border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 190px;
 }
 
 .ctrl-select {
   height: 32px;
-  max-width: 175px;
+  min-width: 0;
+  max-width: 145px;
   padding: 0 8px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -516,60 +710,253 @@ html, body {
   color: #ffffff;
   font-size: 11.5px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
 
+#select-speed {
+  max-width: 68px;
+}
+
+/* Metadata Strip */
 .info-strip {
   background: var(--surface);
   border: 1px solid var(--stroke);
   border-radius: 12px;
-  padding: 10px 12px;
+  padding: 10px 14px;
 }
 
 .info-summary {
   font-size: 12.5px;
   color: var(--muted);
-  line-height: 1.45;
+  line-height: 1.48;
+  word-break: break-word;
 }
 
 .info-warning {
   margin-top: 6px;
-  padding: 6px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   background: var(--warn-bg);
   color: var(--warn-text);
   font-size: 12px;
 }
 
-@media (max-width: 768px) {
-  .player-layout {
-    padding: 4px 0 12px;
+/* ============================================================
+   Tablet & Narrow Landscape / Narrow Fullscreen (<= 960px)
+   ============================================================ */
+@media (max-width: 960px) {
+  .actions-row {
+    flex-wrap: wrap;
   }
 
-  .player-stage {
-    border-radius: 0;
-    border-left: none;
-    border-right: none;
-    min-height: 54vw;
-    max-height: 84vh;
+  .actions-left {
+    order: 1;
+    flex: 1 1 0;
   }
 
-  .info-strip {
-    margin: 0 8px;
+  .actions-utility {
+    order: 2;
   }
 
-  .vol-slider {
+  .actions-selects {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .ctrl-select,
+  #select-speed {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+/* ============================================================
+   Mobile Landscape Optimization (short landscape screens)
+   ============================================================ */
+@media (max-height: 540px) and (orientation: landscape) {
+  .topbar {
+    padding: 5px 10px;
+    min-height: 40px;
+  }
+
+  .media-badges {
     display: none;
   }
 
+  .icon-btn, .pill-btn {
+    height: 30px;
+    font-size: 12px;
+    padding: 0 9px;
+  }
+
+  .player-layout {
+    padding: 4px 8px 10px;
+  }
+
+  .stage-column {
+    gap: 6px;
+  }
+
+  .video-viewport {
+    aspect-ratio: auto;
+    height: calc(100dvh - 52px);
+    max-height: none;
+  }
+
+  .bottom-dock {
+    padding: 14px 12px max(8px, env(safe-area-inset-bottom));
+    gap: 5px;
+  }
+
+  .seek-track {
+    height: 22px;
+  }
+
+  .ctrl-circle {
+    height: 36px;
+    min-width: 36px;
+    font-size: 11.5px;
+  }
+
   .ctrl-circle.big {
-    height: 50px;
-    min-width: 50px;
-    font-size: 18px;
+    height: 46px;
+    min-width: 46px;
+  }
+
+  .mini-btn, .ctrl-select {
+    height: 30px;
+    font-size: 11px;
+  }
+}
+
+/* Very narrow mobile landscape (width < 700px landscape, non-fullscreen or fullscreen) */
+@media (max-width: 700px) and (orientation: landscape) {
+  .actions-selects {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ============================================================
+   Mobile Portrait Mode (Non-Fullscreen Docked Control Panel)
+   ============================================================ */
+@media (max-width: 767px) and (orientation: portrait) {
+  .topbar {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 6px 8px;
+  }
+
+  .icon-btn {
+    order: 1;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .topbar-actions {
+    order: 2;
+    margin-left: auto;
+    gap: 6px;
+  }
+
+  .pill-btn {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .title-wrap {
+    order: 3;
+    flex: 1 0 100%;
+  }
+
+  .player-layout {
+    padding: 0 0 14px;
+  }
+
+  .stage-column {
+    gap: 10px;
+  }
+
+  .player-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-fullscreen) {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    --overlay-bottom-h: 0px;
+  }
+
+  .player-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-fullscreen) .video-viewport {
+    aspect-ratio: 16 / 9;
+    max-height: 56dvh;
+  }
+
+  /* In portrait non-fullscreen, center-controls use the full video area unobstructed */
+  .player-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-fullscreen) .controls-layer {
+    padding-bottom: 0;
+  }
+
+  .player-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-fullscreen) .subtitle-overlay {
+    bottom: 12px;
+  }
+
+  /* Dock controls cleanly below video so video picture is never covered by wrapped dropdowns */
+  .player-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-fullscreen) .bottom-dock {
+    position: static;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    background: var(--surface);
+    border-top: 1px solid var(--stroke);
+    padding: 10px 10px 12px;
+    gap: 9px;
+  }
+
+  .actions-selects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .mini-btn, .ctrl-select {
+    height: 36px;
+    font-size: 12px;
+  }
+
+  .mini-btn.icon-only {
+    width: 36px;
+    min-width: 36px;
+  }
+
+  .vol-slider {
+    width: 56px;
+    min-width: 44px;
   }
 
   .ctrl-circle {
     height: 38px;
     min-width: 38px;
     font-size: 12px;
+  }
+
+  .ctrl-circle.big {
+    height: 50px;
+    min-width: 50px;
+  }
+
+  .info-strip {
+    margin: 0 10px;
+    padding: 10px 12px;
+  }
+}
+
+/* Portrait in Fullscreen still uses clean 2x2 bottom overlay */
+@media (max-width: 600px) and (orientation: portrait) {
+  .player-stage:fullscreen .actions-selects,
+  .player-stage:-webkit-full-screen .actions-selects,
+  .player-stage.is-fullscreen .actions-selects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
