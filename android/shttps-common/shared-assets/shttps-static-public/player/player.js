@@ -60,8 +60,6 @@
 
   const infoSummaryEl = document.getElementById("info-summary");
   const infoWarningEl = document.getElementById("info-warning");
-  const playlistItemsEl = document.getElementById("playlist-items");
-  const playlistCountEl = document.getElementById("playlist-count");
 
   const streamSessionId = "sp_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now();
   let probeData = null;
@@ -270,7 +268,7 @@
       parsedSubCues = parseVttText(text);
       renderSubtitlesAt(getEffectiveCurrentTime());
       showGestureToast("Subtitles ready (" + parsedSubCues.length + " lines)");
-    } catch (e) {
+    } catch (_e) {
       showGestureToast("Subtitle unavailable");
     }
   }
@@ -502,7 +500,7 @@
     }
   }
 
-  async function loadFolderPlaylist() {
+  async function loadSiblingNavList() {
     const folder = getParentFolder(mediaPath);
     try {
       const query = new URLSearchParams({ path: folder, sort: "default", "sort-reversed": "false", search: "" });
@@ -519,30 +517,54 @@
       });
 
       currentFolderIndex = folderItems.findIndex(x => x.path === mediaPath);
-      playlistCountEl.textContent = String(folderItems.length);
       btnPrev.disabled = currentFolderIndex <= 0;
       btnNext.disabled = currentFolderIndex < 0 || currentFolderIndex >= folderItems.length - 1;
+    } catch (_e) {
+      btnPrev.disabled = true;
+      btnNext.disabled = true;
+    }
+  }
 
-      playlistItemsEl.innerHTML = "";
-      if (!folderItems.length) {
-        playlistItemsEl.innerHTML = '<div class="playlist-empty">No other media files in this folder.</div>';
+  async function enterLandscapeFullscreen() {
+    try {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (document.webkitExitFullscreen) {
+          document.webkitExitFullscreen();
+        }
+        try {
+          if (screen.orientation && screen.orientation.unlock) {
+            screen.orientation.unlock();
+          }
+        } catch (_e) {}
         return;
       }
-      folderItems.forEach((item, idx) => {
-        const a = document.createElement("a");
-        a.className = "playlist-item" + (idx === currentFolderIndex ? " active" : "");
-        a.href = "/shttps-static-public/player/index.html?path=" + encodeURIComponent(item.path);
-        const icon = document.createElement("span");
-        icon.textContent = idx === currentFolderIndex ? "▶" : "•";
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "playlist-item-name";
-        nameSpan.textContent = item.name;
-        a.appendChild(icon);
-        a.appendChild(nameSpan);
-        playlistItemsEl.appendChild(a);
-      });
-    } catch (_e) {
-      playlistItemsEl.innerHTML = '<div class="playlist-empty">Could not load folder playlist.</div>';
+
+      if (stageEl.requestFullscreen) {
+        await stageEl.requestFullscreen();
+      } else if (stageEl.webkitRequestFullscreen) {
+        stageEl.webkitRequestFullscreen();
+      } else if (videoEl.webkitEnterFullscreen) {
+        videoEl.webkitEnterFullscreen();
+      }
+
+      try {
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock("landscape");
+        }
+      } catch (_e) {}
+    } catch (_e) {}
+  }
+
+  function handleFullscreenChange() {
+    const fsActive = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!fsActive) {
+      try {
+        if (screen.orientation && screen.orientation.unlock) {
+          screen.orientation.unlock();
+        }
+      } catch (_e) {}
     }
   }
 
@@ -574,10 +596,9 @@
       startPlaybackAt(0, true);
     }
 
-    loadFolderPlaylist();
+    loadSiblingNavList();
   }
 
-  // Event bindings
   function togglePlay() {
     if (videoEl.paused) {
       videoEl.play().catch(() => {});
@@ -664,18 +685,9 @@
     }
   });
 
-  btnFs.addEventListener("click", async () => {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (stageEl.requestFullscreen) {
-        await stageEl.requestFullscreen();
-      } else if (videoEl.webkitEnterFullscreen) {
-        videoEl.webkitEnterFullscreen();
-      }
-    } catch (_e) {
-    }
-  });
+  btnFs.addEventListener("click", enterLandscapeFullscreen);
+  document.addEventListener("fullscreenchange", handleFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
 
   btnRetryTranscode.addEventListener("click", () => {
     selectedQuality = "720p";
@@ -689,7 +701,6 @@
     startPlaybackAt(getEffectiveCurrentTime(), true);
   });
 
-  // Seek bar interaction (mouse + touch)
   function computeSeekTimeFromPointer(clientX) {
     const rect = seekTrack.getBoundingClientRect();
     const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
@@ -732,33 +743,18 @@
     seekTooltip.classList.add("hidden");
   });
 
-  // Stage double-tap seek & hold-for-2x
+  // Tap & Double-Tap seek (no tap-and-hold 2x speed)
   let lastTapTime = 0;
   let lastTapX = 0;
-  let holdTimer = null;
-  let holdSpeedActive = false;
 
   stageEl.addEventListener("pointerdown", (e) => {
     if (e.target.closest(".bottom-controls") || e.target.closest(".center-controls") || e.target.closest(".error-overlay")) {
       return;
     }
     showControlsTemporary();
-    holdSpeedActive = false;
-    clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => {
-      holdSpeedActive = true;
-      videoEl.playbackRate = 2.0;
-      showGestureToast("2x Speed >>");
-    }, 450);
   });
 
   stageEl.addEventListener("pointerup", (e) => {
-    clearTimeout(holdTimer);
-    if (holdSpeedActive) {
-      holdSpeedActive = false;
-      videoEl.playbackRate = parseFloat(selectSpeed.value) || 1;
-      return;
-    }
     if (e.target.closest(".bottom-controls") || e.target.closest(".center-controls") || e.target.closest(".error-overlay")) {
       return;
     }
@@ -841,8 +837,7 @@
       videoEl.pause();
       videoEl.removeAttribute("src");
       videoEl.load();
-    } catch (_e) {
-    }
+    } catch (_e) {}
   });
 
   init();
