@@ -99,12 +99,12 @@
   let streamOffsetSec = 0;
   let knownDurationSec = 0;
   let selectedAudioIndex = 0;
-  let selectedQuality = selectQuality ? (selectQuality.value = "remux") : "remux";
+  let selectedQuality = selectQuality ? (selectQuality.value = "direct") : "direct";
   let autoForcedTier = null;
   let currentStrategy = {
-    ffmpeg: true,
-    modeKey: "init",
-    shortTag: "Original",
+    ffmpeg: false,
+    modeKey: "direct",
+    shortTag: "Direct",
     modeLabel: "Detecting...",
     processWhere: "Inspecting stream..."
   };
