@@ -40,6 +40,8 @@ class WebViewActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWebviewBinding
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var customFullscreenView: View? = null
+    private var customFullscreenCallback: WebChromeClient.CustomViewCallback? = null
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -103,6 +105,30 @@ class WebViewActivity : AppCompatActivity() {
                 binding.webProgressBar.progress = newProgress
             }
 
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) return
+                if (customFullscreenView != null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                customFullscreenView = view
+                customFullscreenCallback = callback
+                binding.fullscreenContainer.removeAllViews()
+                binding.fullscreenContainer.addView(view)
+                binding.fullscreenContainer.visibility = View.VISIBLE
+                binding.webNormalContainer.visibility = View.GONE
+            }
+
+            override fun onHideCustomView() {
+                val fsView = customFullscreenView ?: return
+                binding.fullscreenContainer.removeView(fsView)
+                binding.fullscreenContainer.visibility = View.GONE
+                binding.webNormalContainer.visibility = View.VISIBLE
+                customFullscreenView = null
+                customFullscreenCallback?.onCustomViewHidden()
+                customFullscreenCallback = null
+            }
+
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
@@ -129,6 +155,10 @@ class WebViewActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (customFullscreenView != null) {
+                    customFullscreenCallback?.onCustomViewHidden()
+                    return
+                }
                 if (binding.webView.canGoBack()) {
                     binding.webView.goBack()
                 } else {

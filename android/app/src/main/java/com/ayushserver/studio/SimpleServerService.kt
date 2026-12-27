@@ -9,6 +9,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.phlox.server.handlers.router.Router
+import com.phlox.server.handlers.router.middleware.Middleware
 import com.phlox.simpleserver.SHTTPSApp
 import com.phlox.simpleserver.utils.ServerLogsCollector
 import java.util.concurrent.Executors
@@ -124,7 +126,15 @@ class SimpleServerService : Service() {
                 ioInitialized = true
             }
             app.callback = object : SHTTPSApp.Callback {
+                override fun onRouterPrepared(
+                    router: Router,
+                    filesRequestHandlerMiddlewares: MutableList<Middleware>
+                ) {
+                    ShttpsMediaRouter.mount(applicationContext, router, filesRequestHandlerMiddlewares)
+                }
+
                 override fun onServerStopped() {
+                    ShttpsMediaRouter.stopAllStreams()
                     if (isRestarting) return
                     SimpleServerStateBus.updateState {
                         it.copy(
@@ -183,6 +193,7 @@ class SimpleServerService : Service() {
     }
 
     private fun stopInternal() {
+        ShttpsMediaRouter.stopAllStreams()
         try {
             val app = SHTTPSApp.getInstance()
             app.logsCollector.listener = null

@@ -16,6 +16,22 @@ const TABLE_COLUMNS = [
 
 const THUMBNAIL_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "bmp", "tga", "avi", "mp4", "3gp"];
 
+const MEDIA_PLAYER_EXTENSIONS = new Set([
+  "mp4", "m4v", "mkv", "avi", "mov", "webm", "flv", "wmv", "ts", "m2ts",
+  "mts", "3gp", "mpg", "mpeg", "vob", "ogv", "divx", "rmvb",
+  "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "ac3", "dts", "alac", "mka"
+]);
+
+function isMediaPlayerFile(path) {
+  if (!path) return false;
+  let ext = path.split(".").pop().toLowerCase();
+  return MEDIA_PLAYER_EXTENSIONS.has(ext);
+}
+
+function getMediaPlayerUrl(href) {
+  return "/shttps-static-public/player/index.html?path=" + encodeURIComponent(decodePath(href));
+}
+
 const EXTENSIONS_TO_STORE_UNCOMPRESSED = "mp3,aacmp3,aac,ogg,m4a,mp4,mkv,avi,mov,webm,flac,opus,jpg,jpeg,png,gif,webp,heic,heif,tiff,pdf,docx,xlsx,pptx,odt,ods,odp,epub,cbz,cbr,zip,rar,7z,gz,xz,bz2,tar.gz,tgz,apk,jar,war,ear,iso,dmg";
 
 /** Percent-encodes every path segment, leaving the separators alone. */
@@ -375,6 +391,8 @@ function onFileItemOpen(href, isDirectory) {
       }
     }
     loadPath(path);
+  } else if (isMediaPlayerFile(href)) {
+    window.location.href = getMediaPlayerUrl(href);
   } else {
     window.location.href = href;
   }
@@ -773,7 +791,14 @@ function dragOverHandler(ev) {
 function showContextMenu(x, y, href, isFolder) {
   let contextMenu = document.getElementById("context-menu");
   let extension = href.split('.').pop().toLowerCase();
-  //configure each menu item
+  let isMedia = !isFolder && isMediaPlayerFile(href);
+  let moPlayMedia = document.getElementById("mo-play-media");
+  if (moPlayMedia) {
+    moPlayMedia.style.display = isMedia ? "block" : "none";
+    moPlayMedia.onclick = function () {
+      window.location.href = getMediaPlayerUrl(href);
+    };
+  }
   //open in new tab
   let moOpenInNewTab = document.getElementById("mo-open-in-new-tab");
   moOpenInNewTab.onclick = function () {
@@ -781,7 +806,7 @@ function showContextMenu(x, y, href, isFolder) {
   }
   //edit as text
   let moEditAsText = document.getElementById("mo-edit-as-text");
-  let nonEditableAsTextForSure = ["jpg", "jpeg", "png", "raw", "webp", "gif", "bmp", "tga", "avi", "mp4", "3gp", "zip", "apk", "exe", "pdf", "doc", "xls", "ppt", "rtf"].includes(extension);
+  let nonEditableAsTextForSure = ["jpg", "jpeg", "png", "raw", "webp", "gif", "bmp", "tga", "avi", "mp4", "3gp", "mkv", "mov", "webm", "flv", "wmv", "ts", "m2ts", "mpg", "mpeg", "vob", "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "ac3", "dts", "zip", "apk", "exe", "pdf", "doc", "xls", "ppt", "rtf"].includes(extension);
   moEditAsText.style.display = (isFolder || nonEditableAsTextForSure) ? "none" : "block";
   moEditAsText.onclick = function () {
     window.open(pageUrl("/shttps-static-public/text-editor/index.html?path=" + href), "_blank");

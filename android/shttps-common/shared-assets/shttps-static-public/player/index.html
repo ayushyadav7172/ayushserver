@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>AyushServer SHTTPS Media Player</title>
+  <link rel="icon" type="image/png" href="/shttps-static-public/icon.png">
+  <link rel="stylesheet" href="/shttps-static-public/player/player.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button id="btn-back" class="icon-btn" title="Back to folder">&#8592; Folder</button>
+      <div class="title-wrap">
+        <div id="media-title" class="media-title">Loading media...</div>
+        <div id="media-badges" class="media-badges"></div>
+      </div>
+      <div class="topbar-actions">
+        <a id="btn-raw" class="pill-btn" href="#" target="_blank" title="Open raw file URL">Raw</a>
+        <a id="btn-download" class="pill-btn primary" href="#" download title="Download file">Download</a>
+      </div>
+    </header>
+
+    <main class="player-layout">
+      <section class="stage-column">
+        <div id="player-stage" class="player-stage" tabindex="0">
+          <video id="video-el" playsinline preload="metadata"></video>
+
+          <div id="audio-artwork" class="audio-artwork hidden">
+            <div class="audio-disc">&#9835;</div>
+            <div id="audio-artwork-title" class="audio-artwork-title">Audio Track</div>
+            <div id="audio-artwork-meta" class="audio-artwork-meta">Streaming via SHTTPS Media</div>
+          </div>
+
+          <div id="subtitle-overlay" class="subtitle-overlay hidden"></div>
+
+          <div id="gesture-indicator" class="gesture-indicator hidden"></div>
+          <div id="buffering-spinner" class="buffering-spinner hidden">
+            <div class="spinner-ring"></div>
+            <div id="buffering-label" class="buffering-label">Preparing stream...</div>
+          </div>
+
+          <div id="error-overlay" class="error-overlay hidden">
+            <div class="error-card">
+              <div class="error-title">Playback Issue</div>
+              <div id="error-message" class="error-message">Unable to decode media stream.</div>
+              <div class="error-actions">
+                <button id="btn-retry-transcode" class="pill-btn primary">Force Transcode (H.264)</button>
+                <button id="btn-try-direct" class="pill-btn">Play Direct Raw</button>
+                <a id="btn-error-download" class="pill-btn" href="#" download>Download</a>
+              </div>
+            </div>
+          </div>
+
+          <div id="controls-layer" class="controls-layer">
+            <div class="center-controls">
+              <button id="btn-prev" class="ctrl-circle" title="Previous media">&#9198;</button>
+              <button id="btn-rew" class="ctrl-circle" title="Rewind 10s">-10s</button>
+              <button id="btn-play-big" class="ctrl-circle big" title="Play / Pause">&#9654;</button>
+              <button id="btn-fwd" class="ctrl-circle" title="Forward 10s">+10s</button>
+              <button id="btn-next" class="ctrl-circle" title="Next media">&#9197;</button>
+            </div>
+
+            <div class="bottom-controls">
+              <div class="seek-row">
+                <span id="time-current" class="time-text">0:00</span>
+                <div id="seek-track" class="seek-track">
+                  <div id="seek-buffer" class="seek-buffer"></div>
+                  <div id="seek-fill" class="seek-fill"></div>
+                  <div id="seek-thumb" class="seek-thumb"></div>
+                  <div id="seek-tooltip" class="seek-tooltip hidden">0:00</div>
+                </div>
+                <span id="time-duration" class="time-text">0:00</span>
+              </div>
+
+              <div class="actions-row">
+                <div class="actions-left">
+                  <button id="btn-play" class="mini-btn" title="Play / Pause">&#9654;</button>
+                  <button id="btn-mute" class="mini-btn" title="Mute / Unmute">&#128266;</button>
+                  <input id="vol-slider" class="vol-slider" type="range" min="0" max="1" step="0.05" value="1" title="Volume">
+                  <span id="stream-mode-chip" class="mode-chip">Detecting...</span>
+                </div>
+
+                <div class="actions-right">
+                  <select id="select-audio" class="ctrl-select" title="Audio Language / Track"></select>
+                  <select id="select-sub" class="ctrl-select" title="Subtitles"></select>
+                  <select id="select-quality" class="ctrl-select" title="Video Mode / Quality">
+                    <option value="auto">Auto (Smart)</option>
+                    <option value="remux">Original Copy</option>
+                    <option value="direct">Direct Raw</option>
+                    <option value="1080p">1080p H.264</option>
+                    <option value="720p">720p H.264</option>
+                    <option value="480p">480p H.264</option>
+                    <option value="360p">360p H.264</option>
+                  </select>
+                  <select id="select-speed" class="ctrl-select" title="Playback Speed">
+                    <option value="0.5">0.5x</option>
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2x</option>
+                  </select>
+                  <button id="btn-fit" class="mini-btn" title="Toggle Fit / Fill">Fit</button>
+                  <button id="btn-pip" class="mini-btn" title="Picture-in-Picture">PiP</button>
+                  <button id="btn-fs" class="mini-btn" title="Fullscreen">&#x26F6;</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <section class="info-strip">
+          <div id="info-summary" class="info-summary">Inspecting media tracks with FFprobe...</div>
+          <div id="info-warning" class="info-warning hidden"></div>
+        </section>
+      </section>
+
+      <aside class="playlist-column">
+        <div class="playlist-header">
+          <span>Folder Media Queue</span>
+          <span id="playlist-count" class="playlist-count">0</span>
+        </div>
+        <div id="playlist-items" class="playlist-items">
+          <div class="playlist-empty">Loading folder media...</div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/shttps-static-public/player/player.js"></script>
+</body>
+</html>
