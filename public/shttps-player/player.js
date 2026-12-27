@@ -94,12 +94,12 @@
   let streamOffsetSec = 0;
   let knownDurationSec = 0;
   let selectedAudioIndex = 0;
-  let selectedQuality = "auto";
+  let selectedQuality = selectQuality ? (selectQuality.value = "remux") : "remux";
   let autoForcedTier = null;
   let currentStrategy = {
     ffmpeg: true,
     modeKey: "init",
-    shortTag: "Auto",
+    shortTag: "Original",
     modeLabel: "Detecting...",
     processWhere: "Inspecting stream..."
   };
@@ -495,7 +495,7 @@
       };
     }
 
-    const qTag = effQ === "auto" ? "H.264" : effQ.toUpperCase();
+    const qTag = (effQ === "auto" || effQ === "remux") ? "H.264" : effQ.toUpperCase();
     return {
       ffmpeg: true,
       modeKey: "transcode",
