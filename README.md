@@ -1,7 +1,7 @@
 # AyushServer SHTTPS — Android HTTP Server & FFmpeg Media Player
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.9.0--dev4-blue?logo=android&logoColor=white" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.9.0-blue?logo=android&logoColor=white" alt="Version">
   <img src="https://img.shields.io/badge/Engine-SHTTPS%20%3A5000-brightgreen" alt="SHTTPS">
   <img src="https://img.shields.io/badge/Media-FFmpeg%20%2B%20FFprobe-red?logo=ffmpeg&logoColor=white" alt="FFmpeg">
   <img src="https://img.shields.io/badge/Sync-GitHub%20Live%20UI-black?logo=github&logoColor=white" alt="GitHub Sync">
@@ -68,7 +68,7 @@ ayushserver/
 │       └── player.js
 └── android/
     ├── app/
-    │   ├── build.gradle.kts            # App config (versionName 1.9.0-dev4, arm64-v8a)
+    │   ├── build.gradle.kts            # App config (versionName 1.9.0, arm64-v8a)
     │   └── src/
     │       ├── main/java/com/ayushserver/studio/
     │       │   ├── AyushServerApp.kt   # SHTTPS init & upgrade migration cleanup
