@@ -98,7 +98,7 @@ class AyushServerApp : Application() {
                 for (name in listOf(
                     "server.js", "pdf-routes.js", "wake-lock.js", "package.json",
                     "package-lock.json", "node_modules", "services", "utils",
-                    "database", "docs", "app-ui"
+                    "database", "docs", "app-ui", ".project_commit_sha", ".project_sync_active"
                 )) {
                     File(serverDir, name).deleteRecursively()
                 }
@@ -109,6 +109,7 @@ class AyushServerApp : Application() {
                     }
                 }
             }
+            prefs.projectCommitSha = ""
             TermuxAptUpdater.pruneUnusedToolsSync(this)
             prefs.lastExtractedVersionCode = BuildConfig.VERSION_CODE
         } catch (_: Exception) {

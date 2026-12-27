@@ -149,8 +149,9 @@ object ProjectCodeUpdater {
 
         val cleanChanged = changedRuntime.distinct()
         val cleanRemoved = removedRuntime.distinct().filterNot { it in cleanChanged }
-        val canUseDiff = compareWorked && totalCompareFiles < 250 && (cleanChanged.size + cleanRemoved.size) <= MAX_DIFF_FILES
-        val hasUpdate = if (compareWorked) (cleanChanged.isNotEmpty() || cleanRemoved.isNotEmpty()) else true
+        val truncatedByGitHub = totalCompareFiles >= 250
+        val canUseDiff = compareWorked && !truncatedByGitHub && (cleanChanged.size + cleanRemoved.size) <= MAX_DIFF_FILES
+        val hasUpdate = if (compareWorked && !truncatedByGitHub) (cleanChanged.isNotEmpty() || cleanRemoved.isNotEmpty()) else true
 
         ProjectCheckResult(
             branch = BRANCH,

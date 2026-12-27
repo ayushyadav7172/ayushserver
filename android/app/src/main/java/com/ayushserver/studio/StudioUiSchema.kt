@@ -560,7 +560,7 @@ object StudioUiRepository {
     private const val FALLBACK_SCHEMA_JSON = """
     {
       "schemaVersion": 2,
-      "uiVersion": "1.9.0-dev3",
+      "uiVersion": "1.9.0-dev4",
       "appTitle": "AyushServer SHTTPS",
       "appSubtitle": "Simple HTTP Server (:5000) • Media Player",
       "theme": {"showParticles":true,"cardCornerRadiusDp":14,"switchOnColor":"#16A34A","switchOffColor":"#DC2626"},
