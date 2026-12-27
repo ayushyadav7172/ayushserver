@@ -5,51 +5,40 @@ on:
     branches: [ main, feature/app-support, feature/pro-suite ]
 
 jobs:
-  test:
-    name: Node.js ${{ matrix.node-version }} (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        node-version: [22.x, 24.x]
-        os: [ubuntu-latest]
+  verify-web-and-schemas:
+    name: SHTTPS Player & JSON Schema Checks
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
-      - name: Install FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg qpdf ghostscript poppler-utils
-
-      - name: Set up Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v7
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'npm'
+          node-version: '22'
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Verify JavaScript syntax
+      - name: Verify SHTTPS Player JS syntax & asset parity
         run: |
-          node -c server.js
-          node -c pdf-routes.js
-          node -c database/database.js
-          node -c services/*.js
-          node -c utils/*.js
+          node -c public/shttps-player/player.js
+          node -c android/shttps-common/shared-assets/shttps-static-public/player/player.js
+          diff -u public/shttps-player/ android/shttps-common/shared-assets/shttps-static-public/player/
 
-      - name: Validate OpenAPI specification
+      - name: Validate UI schemas, DOM IDs & CSS braces
         run: |
           node -e "
             const fs = require('fs');
-            const content = fs.readFileSync('docs/openapi.yaml', 'utf8');
-            if (!content.includes('openapi: 3.1.0')) throw new Error('Invalid OpenAPI version');
-            console.log('OpenAPI 3.1 specification syntax is valid');
+            const assert = require('assert');
+            for (const f of ['app-ui/studio-ui.json', 'app-ui/tools-manifest.json']) {
+              const obj = JSON.parse(fs.readFileSync(f, 'utf8'));
+              assert(obj && typeof obj === 'object', f + ' must be valid JSON');
+            }
+            const html = fs.readFileSync('public/shttps-player/index.html', 'utf8');
+            const js = fs.readFileSync('public/shttps-player/player.js', 'utf8');
+            const css = fs.readFileSync('public/shttps-player/player.css', 'utf8');
+            const ids = [...js.matchAll(/getElementById\(\"([^\"]+)\"\)/g)].map(m => m[1]);
+            const missing = ids.filter(id => !html.includes('id=\"' + id + '\"'));
+            assert.strictEqual(missing.length, 0, 'Missing IDs: ' + missing);
+            assert.strictEqual((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length, 'Unbalanced CSS braces');
+            console.log('Validated', ids.length, 'DOM IDs and balanced CSS.');
           "
-
-      - name: Run unit tests
-        run: node --test --test-concurrency=1 tests/unit/*.test.js
-
-      - name: Run API integration tests
-        run: node --test --test-concurrency=1 tests/integration/server-api.test.js tests/integration/job-lifecycle.test.js

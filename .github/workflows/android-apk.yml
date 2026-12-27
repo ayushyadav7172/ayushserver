@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build ARM64 Debug & Release APK
+    name: Build ARM64 Debug & Release APK (Full)
     runs-on: ubuntu-latest
 
     steps:
@@ -30,39 +30,30 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Set up Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-
-      - name: Install npm production dependencies
-        run: npm ci --omit=dev
-
-      - name: Bundle production backend
+      - name: Prepare app-ui schemas & bundle manifest
         run: |
-          python3 android/scripts/bundle_backend.py \
-            --repo-root . \
-            --output-dir android/app/src/main/assets
           mkdir -p android/app/src/main/assets/app-ui android/app/src/ultralite/assets/app-ui
           cp app-ui/studio-ui.json android/app/src/main/assets/app-ui/studio-ui.json
+          cp app-ui/tools-manifest.json android/app/src/main/assets/app-ui/tools-manifest.json
           cp app-ui/studio-ui.json android/app/src/ultralite/assets/app-ui/studio-ui.json
+          cp app-ui/tools-manifest.json android/app/src/ultralite/assets/app-ui/tools-manifest.json
+          GIT_SHA="$(git rev-parse HEAD)"
+          printf '{\n  "gitCommit": "%s",\n  "flavor": "full",\n  "engine": "shttps-ffmpeg"\n}\n' "$GIT_SHA" > android/app/src/main/assets/bundle_manifest.json
           cp android/app/src/main/assets/bundle_manifest.json android/app/src/ultralite/assets/bundle_manifest.json
 
-      - name: Build Debug and Release APKs (Ultra-Lite)
+      - name: Run Kotlin unit tests & build Debug + Release APKs (Full)
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --max-workers=2 testUltraliteDebugUnitTest assembleUltraliteDebug assembleUltraliteRelease
+          ./gradlew --no-daemon --max-workers=2 testFullDebugUnitTest assembleFullDebug assembleFullRelease
 
       - name: Generate SHA-256 Checksums
         run: |
           mkdir -p dist-artifacts
-          cp android/app/build/outputs/apk/ultralite/debug/app-ultralite-debug.apk dist-artifacts/AyushServer-debug.apk
-          cp android/app/build/outputs/apk/ultralite/release/app-ultralite-release.apk dist-artifacts/AyushServer-release.apk
-          cp android/app/src/main/assets/ayushserver_bundle.tgz dist-artifacts/ayushserver_bundle.tgz
+          cp android/app/build/outputs/apk/full/debug/app-full-debug.apk dist-artifacts/AyushServer-debug.apk
+          cp android/app/build/outputs/apk/full/release/app-full-release.apk dist-artifacts/AyushServer-release.apk
           cd dist-artifacts
-          sha256sum AyushServer-debug.apk AyushServer-release.apk ayushserver_bundle.tgz > SHA256SUMS.txt
+          sha256sum AyushServer-debug.apk AyushServer-release.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload APK Artifacts

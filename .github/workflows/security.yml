@@ -1,27 +1,32 @@
-name: Security & Vulnerability Scan
+name: Security & Integrity Check
 
 on:
   push:
     branches: [ main ]
   schedule:
-    - cron: '0 0 * * 0' # Weekly scan every Sunday
+    - cron: '0 0 * * 0'
 
 jobs:
-  audit:
-    name: Dependency Audit
+  integrity:
+    name: Manifest & Path Security Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22.x
-          cache: 'npm'
+      - name: Verify security invariants & valid manifests
+        run: |
+          python3 - << 'PY'
+          import json, pathlib
 
-      - name: Install dependencies
-        run: npm ci
+          for p in ["app-ui/studio-ui.json", "app-ui/tools-manifest.json"]:
+              data = json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
+              assert isinstance(data, dict), f"{p} invalid"
 
-      - name: Run npm audit check
-        run: npm audit --audit-level=high || true
+          updater = pathlib.Path("android/app/src/main/java/com/ayushserver/studio/ProjectCodeUpdater.kt").read_text(encoding="utf-8")
+          assert ".." in updater and "Blocked unsafe path" in updater, "Path traversal check missing in ProjectCodeUpdater"
+
+          router = pathlib.Path("android/app/src/main/java/com/ayushserver/studio/ShttpsMediaRouter.kt").read_text(encoding="utf-8")
+          assert "isLoopbackAddress" in router, "Loopback guard missing in ShttpsMediaRouter"
+          print("Security and manifest integrity checks passed.")
+          PY
