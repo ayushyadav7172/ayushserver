@@ -237,7 +237,7 @@ class SimpleServerService : Service() {
     }
 
     private fun buildNotification(text: String): Notification {
-        val openIntent = Intent(this, SimpleServerActivity::class.java)
+        val openIntent = Intent(this, MainActivity::class.java)
         val pendingOpen = PendingIntent.getActivity(
             this,
             2,

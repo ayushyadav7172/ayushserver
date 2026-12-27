@@ -35,7 +35,7 @@
                     android:id="@+id/txtAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="AyushServer Studio"
+                    android:text="AyushServer SHTTPS"
                     android:textColor="@color/text_primary"
                     android:textSize="21sp"
                     android:textStyle="bold" />
@@ -45,7 +45,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Native Media • PDF • Image • Dynamic GitHub Sync"
+                    android:text="Simple HTTP Server (:5000) • Media Player • GitHub Sync"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -82,7 +82,7 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <!-- Tab 1: Dynamic Home / Server Control -->
+            <!-- Tab 1: Port 5000 SHTTPS Control Center -->
             <ScrollView
                 android:id="@+id/tabHome"
                 android:layout_width="match_parent"
@@ -96,72 +96,85 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingHorizontal="20dp"
+                    android:paddingHorizontal="16dp"
                     android:paddingTop="6dp"
-                    android:paddingBottom="20dp" />
-            </ScrollView>
-
-            <!-- Tab 2: Dynamic Media Studio -->
-            <ScrollView
-                android:id="@+id/tabMedia"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:fillViewport="true"
-                android:overScrollMode="ifContentScrolls"
-                android:scrollbars="none"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:id="@+id/mediaTabContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="20dp"
-                    android:paddingTop="8dp"
                     android:paddingBottom="24dp" />
             </ScrollView>
 
-            <!-- Tab 3: Dynamic PDF Studio -->
-            <ScrollView
-                android:id="@+id/tabPdf"
+            <!-- Tab 2: Live SHTTPS & FFmpeg Logs -->
+            <LinearLayout
+                android:id="@+id/tabLogs"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:fillViewport="true"
-                android:overScrollMode="ifContentScrolls"
-                android:scrollbars="none"
+                android:orientation="vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="16dp"
                 android:visibility="gone">
 
                 <LinearLayout
-                    android:id="@+id/pdfTabContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="20dp"
-                    android:paddingTop="8dp"
-                    android:paddingBottom="24dp" />
-            </ScrollView>
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingBottom="8dp">
 
-            <!-- Tab 4: Dynamic Image Studio -->
-            <ScrollView
-                android:id="@+id/tabImage"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:fillViewport="true"
-                android:overScrollMode="ifContentScrolls"
-                android:scrollbars="none"
-                android:visibility="gone">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="SHTTPS &amp; Player Logs"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
 
-                <LinearLayout
-                    android:id="@+id/imageTabContainer"
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMainCopyLogs"
+                        style="@style/Widget.AyushServer.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="8dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:text="Copy"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMainClearLogs"
+                        style="@style/Widget.AyushServer.Button.Outlined"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:text="Clear"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:id="@+id/mainLogsScrollView"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="20dp"
-                    android:paddingTop="8dp"
-                    android:paddingBottom="24dp" />
-            </ScrollView>
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_surface_rounded"
+                    android:padding="12dp">
 
-            <!-- Tab 5: Dynamic Dashboard -->
+                    <TextView
+                        android:id="@+id/txtMainLogsOutput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="Start SHTTPS Server to view live HTTP, file browser, and FFmpeg logs."
+                        android:textColor="@color/text_primary"
+                        android:textIsSelectable="true"
+                        android:textSize="11.5sp" />
+                </ScrollView>
+            </LinearLayout>
+
+            <!-- Tab 3: Settings, Native Tools & Updates -->
             <ScrollView
                 android:id="@+id/tabDashboard"
                 android:layout_width="match_parent"
@@ -176,7 +189,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingHorizontal="20dp"
+                    android:paddingHorizontal="16dp"
                     android:paddingTop="8dp"
                     android:paddingBottom="24dp" />
             </ScrollView>

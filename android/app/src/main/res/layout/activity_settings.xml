@@ -55,7 +55,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:hint="Server Port (default 3000)">
+                        android:hint="SHTTPS Port (default 5000)">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/edtPort"

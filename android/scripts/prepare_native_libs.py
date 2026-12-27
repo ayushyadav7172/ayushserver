@@ -33,13 +33,8 @@ SYSTEM_NDK_LIBS = {
 }
 
 DEFAULT_EXECUTABLES = {
-    "node": "libayush_node.so",
     "ffmpeg": "libayush_ffmpeg.so",
     "ffprobe": "libayush_ffprobe.so",
-    "qpdf": "libayush_qpdf.so",
-    "gs": "libayush_gs.so",
-    "pdftoppm": "libayush_pdftoppm.so",
-    "pdfinfo": "libayush_pdfinfo.so",
 }
 
 
@@ -100,13 +95,7 @@ def copy_native_share(assets_share_dir: Path):
         shutil.rmtree(assets_share_dir)
     assets_share_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Ghostscript runtime resources
-    gs_src = TERMUX_PREFIX / "share" / "ghostscript"
-    if gs_src.exists():
-        gs_dst = assets_share_dir / "ghostscript"
-        shutil.copytree(gs_src, gs_dst, symlinks=False)
-
-    # 2. CA certificates for Node.js / curl / poppler
+    # 1. CA certificates for curl / HTTPS
     cert_candidates = [
         TERMUX_PREFIX / "etc" / "tls" / "cert.pem",
         Path("/etc/ssl/certs/ca-certificates.crt"),
@@ -121,7 +110,7 @@ def copy_native_share(assets_share_dir: Path):
     if openssl_cnf.exists():
         shutil.copy2(openssl_cnf, ssl_dir / "openssl.cnf")
 
-    # 3. Android Fontconfig configuration pointing to system fonts
+    # 2. Android Fontconfig configuration for ASS/SRT subtitle rendering
     fc_dir = assets_share_dir / "fontconfig"
     fc_dir.mkdir(parents=True, exist_ok=True)
     (fc_dir / "fonts.conf").write_text(

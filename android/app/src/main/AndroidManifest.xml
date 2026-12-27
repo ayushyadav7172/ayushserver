@@ -66,26 +66,8 @@
             android:exported="false" />
 
         <activity
-            android:name=".LiveAnalyticsActivity"
-            android:exported="false" />
-
-        <activity
             android:name=".MoreAppsActivity"
             android:exported="false" />
-
-        <activity
-            android:name=".SimpleServerActivity"
-            android:exported="false" />
-
-        <service
-            android:name=".NodeForegroundService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Local Node.js media, PDF, and image processing server" />
-        </service>
 
         <service
             android:name=".SimpleServerService"

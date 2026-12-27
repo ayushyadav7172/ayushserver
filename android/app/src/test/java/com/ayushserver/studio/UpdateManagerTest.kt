@@ -45,15 +45,15 @@ class UpdateManagerTest {
 
     @Test
     fun projectCodeUpdaterFiltersRuntimeFilesSafely() {
-        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("server.js"))
-        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/media.html"))
-        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("docs/openapi.yaml"))
-        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("database/migrations/001_initial_schema.js"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-player/index.html"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-player/player.js"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/studio-ui.json"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/tools-manifest.json"))
+        assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("server.js"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("docs/ANDROID_BUILD_AND_TEST_REPORT.md"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("database/ayushserver.db"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("node_modules/express/index.js"))
         assertTrue(!ProjectCodeUpdater.isRuntimeProjectPath("android/app/build.gradle.kts"))
-        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/tools-manifest.json"))
     }
 
     @Test
@@ -66,9 +66,8 @@ class UpdateManagerTest {
         val file = candidates.firstOrNull { it.exists() }
             ?: throw IllegalStateException("Could not locate app-ui/tools-manifest.json")
         val tools = DynamicToolsCatalog.parseTools(file.readText())
-        assertTrue(tools.size >= 5)
-        assertTrue(tools.any { it.packageName == "nodejs-lts" && it.required })
-        assertTrue(tools.any { it.packageName == "ffmpeg" && it.binaries.size == 2 })
+        assertEquals(1, tools.size)
+        assertTrue(tools.any { it.packageName == "ffmpeg" && it.required && it.binaries.size == 2 })
 
         val customJson = """
             {

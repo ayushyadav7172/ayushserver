@@ -9,15 +9,21 @@ DIST_DIR="$ANDROID_DIR/dist"
 mkdir -p "$DIST_DIR"
 
 FLAVOR="${1:-full}"
-echo "[1/4] Bundling AyushServer production backend..."
-python3 "$SCRIPT_DIR/bundle_backend.py" \
-  --repo-root "$REPO_ROOT" \
-  --output-dir "$ANDROID_DIR/app/src/main/assets"
+echo "[1/4] Syncing app-ui schemas & player assets into APK bundle..."
 mkdir -p "$ANDROID_DIR/app/src/main/assets/app-ui" "$ANDROID_DIR/app/src/ultralite/assets/app-ui"
 cp "$REPO_ROOT/app-ui/studio-ui.json" "$ANDROID_DIR/app/src/main/assets/app-ui/studio-ui.json"
 cp "$REPO_ROOT/app-ui/tools-manifest.json" "$ANDROID_DIR/app/src/main/assets/app-ui/tools-manifest.json"
 cp "$REPO_ROOT/app-ui/studio-ui.json" "$ANDROID_DIR/app/src/ultralite/assets/app-ui/studio-ui.json"
 cp "$REPO_ROOT/app-ui/tools-manifest.json" "$ANDROID_DIR/app/src/ultralite/assets/app-ui/tools-manifest.json"
+
+GIT_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo "")"
+cat > "$ANDROID_DIR/app/src/main/assets/bundle_manifest.json" << EOF
+{
+  "gitCommit": "${GIT_SHA}",
+  "flavor": "${FLAVOR}",
+  "engine": "shttps-ffmpeg"
+}
+EOF
 cp "$ANDROID_DIR/app/src/main/assets/bundle_manifest.json" "$ANDROID_DIR/app/src/ultralite/assets/bundle_manifest.json"
 
 NEED_NATIVE_PACK=0
@@ -36,20 +42,19 @@ for tool in manifest.get("tools", []):
             raise SystemExit(0)
 PY
 )"
-  if [ "${FORCE_NATIVE_REBUILD:-0}" = "1" ] || [ -n "$MISSING_FULL_SO" ] || [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ] || [ "$REPO_ROOT/app-ui/tools-manifest.json" -nt "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_node.so" ]; then
+  if [ "${FORCE_NATIVE_REBUILD:-0}" = "1" ] || [ -n "$MISSING_FULL_SO" ] || [ ! -f "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_ffmpeg.so" ] || [ "$REPO_ROOT/app-ui/tools-manifest.json" -nt "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libayush_ffmpeg.so" ]; then
     NEED_NATIVE_PACK=1
   fi
 fi
 
 if [ "$NEED_NATIVE_PACK" = "1" ]; then
-  echo "[1b/4] Packaging Termux ARM64 native tools from app-ui/tools-manifest.json..."
+  echo "[1b/4] Packaging Termux ARM64 FFmpeg/FFprobe libs from app-ui/tools-manifest.json..."
   python3 "$SCRIPT_DIR/prepare_native_libs.py" \
     --manifest "$REPO_ROOT/app-ui/tools-manifest.json" \
     --jnilibs-dir "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a" \
     --assets-share-dir "$ANDROID_DIR/app/src/main/assets/native_share"
 fi
 
-# Generate local release signing keystore if missing (not committed to git)
 if [ ! -f "$ANDROID_DIR/keystore.properties" ] && [ ! -f "$ANDROID_DIR/release-keystore.jks" ]; then
   echo "[2/4] Generating local release signing keystore..."
   KEYTOOL_BIN="${JAVA_HOME:-/data/data/com.termux/files/usr/lib/jvm/java-17-openjdk}/bin/keytool"
@@ -93,13 +98,12 @@ echo "[3/4] Running Kotlin unit tests & building ${FLAVOR} Debug + Release APKs.
 
 cp "$ANDROID_DIR/app/build/outputs/apk/${FLAVOR}/debug/app-${FLAVOR}-debug.apk" "$DIST_DIR/AyushServer-debug.apk"
 cp "$ANDROID_DIR/app/build/outputs/apk/${FLAVOR}/release/app-${FLAVOR}-release.apk" "$DIST_DIR/AyushServer-release.apk"
-cp "$ANDROID_DIR/app/src/main/assets/ayushserver_bundle.tgz" "$DIST_DIR/ayushserver_bundle.tgz"
 
 echo "[4/4] Generating SHA-256 checksums..."
 (
   cd "$DIST_DIR"
-  rm -f ayushserver_bundle.tar.gz
-  sha256sum AyushServer-debug.apk AyushServer-release.apk ayushserver_bundle.tgz > SHA256SUMS.txt
+  rm -f ayushserver_bundle.tgz ayushserver_bundle.tar.gz
+  sha256sum AyushServer-debug.apk AyushServer-release.apk > SHA256SUMS.txt
   cat SHA256SUMS.txt
 )
 

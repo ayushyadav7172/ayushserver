@@ -294,7 +294,7 @@ class NativeToolsActivity : AppCompatActivity() {
                 append("\nLatest Repo Version: ${remote.latestVersion}")
             }
             if (tool.userDiskBytes > 0L) {
-                append("\nUser Storage Used: ${LocalStudioApiClient.formatBytes(tool.userDiskBytes)}")
+                append("\nUser Storage Used: ${formatSizeBytes(tool.userDiskBytes)}")
             } else if (tool.isSystemTool) {
                 append("\nStorage: Pre-installed inside APK (cannot be removed)")
             }
@@ -317,10 +317,10 @@ class NativeToolsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             DynamicActionExecutor.setActionPhase(this@NativeToolsActivity, btn, ActionButtonPhase.WORKING_GREEN, workingLabel)
             try {
-                val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                val wasRunning = SimpleServerStateBus.state.value.status == ServerStatus.RUNNING
                 if (wasRunning) {
-                    runOnUiThread { txtRepoNote?.text = "Stopping server before updating tools..." }
-                    NodeForegroundService.stopAndWait(this@NativeToolsActivity)
+                    runOnUiThread { txtRepoNote?.text = "Stopping SHTTPS before updating tools..." }
+                    SimpleServerService.stopServer(this@NativeToolsActivity)
                 }
                 TermuxAptUpdater.updateToolsFromTermuxRepo(
                     this@NativeToolsActivity,
@@ -330,7 +330,7 @@ class NativeToolsActivity : AppCompatActivity() {
                 }
                 Toast.makeText(this@NativeToolsActivity, "${tool.displayName} installed!", Toast.LENGTH_SHORT).show()
                 if (wasRunning) {
-                    NodeForegroundService.startServer(this@NativeToolsActivity)
+                    SimpleServerService.startServer(this@NativeToolsActivity)
                 }
                 renderToolsList()
             } catch (e: Exception) {
@@ -346,7 +346,7 @@ class NativeToolsActivity : AppCompatActivity() {
     }
 
     private fun confirmAndDeleteUserTool(tool: InstalledNativeToolInfo, btn: MaterialButton) {
-        val sizeText = if (tool.userDiskBytes > 0L) " (~${LocalStudioApiClient.formatBytes(tool.userDiskBytes)})" else ""
+        val sizeText = if (tool.userDiskBytes > 0L) " (~${formatSizeBytes(tool.userDiskBytes)})" else ""
         AlertDialog.Builder(this)
             .setTitle("Delete ${tool.displayName}?")
             .setMessage(
@@ -357,9 +357,9 @@ class NativeToolsActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     DynamicActionExecutor.setActionPhase(this@NativeToolsActivity, btn, ActionButtonPhase.WORKING_BLUE, "Deleting...")
                     try {
-                        val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                        val wasRunning = SimpleServerStateBus.state.value.status == ServerStatus.RUNNING
                         if (wasRunning) {
-                            NodeForegroundService.stopAndWait(this@NativeToolsActivity)
+                            SimpleServerService.stopServer(this@NativeToolsActivity)
                         }
                         val count = TermuxAptUpdater.uninstallTool(this@NativeToolsActivity, tool.packageName)
                         Toast.makeText(
@@ -368,7 +368,7 @@ class NativeToolsActivity : AppCompatActivity() {
                             Toast.LENGTH_LONG
                         ).show()
                         if (wasRunning) {
-                            NodeForegroundService.startServer(this@NativeToolsActivity)
+                            SimpleServerService.startServer(this@NativeToolsActivity)
                         }
                         renderToolsList()
                     } catch (e: Exception) {
@@ -391,14 +391,14 @@ class NativeToolsActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     DynamicActionExecutor.setActionPhase(this@NativeToolsActivity, btn, ActionButtonPhase.WORKING_BLUE, "Reverting...")
                     try {
-                        val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                        val wasRunning = SimpleServerStateBus.state.value.status == ServerStatus.RUNNING
                         if (wasRunning) {
-                            NodeForegroundService.stopAndWait(this@NativeToolsActivity)
+                            SimpleServerService.stopServer(this@NativeToolsActivity)
                         }
                         TermuxAptUpdater.uninstallTool(this@NativeToolsActivity, tool.packageName)
                         Toast.makeText(this@NativeToolsActivity, "Reverted ${tool.displayName} to Bundled APK", Toast.LENGTH_SHORT).show()
                         if (wasRunning) {
-                            NodeForegroundService.startServer(this@NativeToolsActivity)
+                            SimpleServerService.startServer(this@NativeToolsActivity)
                         }
                         renderToolsList()
                     } catch (e: Exception) {
@@ -433,6 +433,14 @@ class NativeToolsActivity : AppCompatActivity() {
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.accent_text))
         setPadding(dp(2), dp(14), dp(2), dp(2))
+    }
+
+    private fun formatSizeBytes(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) return String.format("%.1f KB", kb)
+        val mb = kb / 1024.0
+        return if (mb < 1024.0) String.format("%.2f MB", mb) else String.format("%.2f GB", mb / 1024.0)
     }
 
     private fun makeCard(): MaterialCardView = MaterialCardView(this).apply {

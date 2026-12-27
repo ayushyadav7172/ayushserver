@@ -36,22 +36,11 @@ object ProjectCodeUpdater {
     private const val BRANCH = "main"
     private const val MAX_DIFF_FILES = 80
 
-    private val RUNTIME_FILES = setOf(
-        "server.js",
-        "pdf-routes.js",
-        "wake-lock.js",
-        "package.json",
-        "package-lock.json",
-        "database/database.js",
-        "docs/openapi.yaml"
-    )
+    private val RUNTIME_FILES: Set<String> = emptySet()
 
     private val RUNTIME_DIRS = listOf(
         "app-ui/",
-        "public/",
-        "services/",
-        "utils/",
-        "database/migrations/"
+        "public/shttps-player/"
     )
 
     fun isRuntimeProjectPath(relPath: String): Boolean {
@@ -184,11 +173,8 @@ object ProjectCodeUpdater {
         val repo = ServerPreferences(context).githubRepo
         val targetSha = checkResult.remoteCommitSha
 
-        // Ensure APK's own bundle extraction has already run cleanly BEFORE layering synced code
-        // so future Start Server calls never overwrite synced runtime files.
-        onProgress("Preparing local runtime baseline...", 5)
-        val prepared = BackendExtractor.prepare(context)
-        val serverDir = prepared.serverDir
+        onProgress("Preparing local sync directory...", 5)
+        val serverDir = File(context.filesDir, "server").apply { mkdirs() }
 
         val useDiff = checkResult.diffMode &&
             (checkResult.changedRuntimeFiles.isNotEmpty() || checkResult.removedRuntimeFiles.isNotEmpty())
@@ -340,7 +326,6 @@ object ProjectCodeUpdater {
     }
 
     private fun verifyJsSyntax(context: Context, serverDir: File, stagingDir: File) {
-        // Validate any staged JSON schemas (e.g. app-ui/studio-ui.json) before applying
         val jsonFiles = stagingDir.walkTopDown()
             .filter { it.isFile && it.extension.equals("json", ignoreCase = true) }
             .toList()
@@ -356,58 +341,8 @@ object ProjectCodeUpdater {
                 throw IllegalStateException("Invalid JSON in ${jf.name}: ${e.message}")
             }
         }
-
-        val usrNode = File(TermuxAptUpdater.getUsrDir(context), "bin/node")
-        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-        val nodeBin = if (usrNode.exists() && usrNode.canExecute()) usrNode else File(nativeDir, "libayush_node.so")
-        if (!nodeBin.exists()) return
-
-        val usrLib = File(TermuxAptUpdater.getUsrDir(context), "lib")
-        val ldPath = if (usrLib.exists()) "${usrLib.absolutePath}:${nativeDir.absolutePath}" else nativeDir.absolutePath
-
-        val jsFiles = stagingDir.walkTopDown()
-            .filter { it.isFile && it.extension.equals("js", ignoreCase = true) }
-            .toList()
-
-        val openSslConf = listOf(
-            File(TermuxAptUpdater.getUsrDir(context), "etc/tls/openssl.cnf"),
-            File(context.filesDir, "native_share/ssl/openssl.cnf")
-        ).firstOrNull { it.exists() }
-        val emptyOsslDir = File(context.cacheDir, "ossl_empty").apply { mkdirs() }
-
-        for (target in jsFiles) {
-            val pb = ProcessBuilder(nodeBin.absolutePath, "-c", target.absolutePath)
-            pb.directory(serverDir)
-            pb.redirectErrorStream(true)
-            val env = pb.environment()
-            env["LD_LIBRARY_PATH"] = ldPath
-            env["HOME"] = context.filesDir.absolutePath
-            env["TMPDIR"] = context.cacheDir.absolutePath
-            if (openSslConf != null) env["OPENSSL_CONF"] = openSslConf.absolutePath
-            env["OPENSSL_MODULES"] = emptyOsslDir.absolutePath
-            env["OPENSSL_ENGINES"] = emptyOsslDir.absolutePath
-            val proc = pb.start()
-            val out = StringBuilder()
-            val readerThread = Thread {
-                try {
-                    proc.inputStream.bufferedReader().use { r ->
-                        val text = r.readText()
-                        if (text.isNotEmpty()) out.append(text.take(600))
-                    }
-                } catch (_: Exception) {
-                }
-            }.apply { start() }
-            val finished = proc.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
-            if (!finished) {
-                proc.destroyForcibly()
-                readerThread.join(500)
-                throw IllegalStateException("Syntax check timed out for ${target.name}")
-            }
-            readerThread.join(1000)
-            if (proc.exitValue() != 0) {
-                throw IllegalStateException("Syntax check failed for ${target.name}: ${out.toString().take(300)}")
-            }
-        }
+        val _ignoredServerDir = serverDir
+        if (_ignoredServerDir.path.isEmpty()) return
     }
 
     private fun applyStagedFiles(

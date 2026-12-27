@@ -119,14 +119,14 @@ object UpdateManager {
             backendUpdateAvailable = backendUpdateAvailable,
             apkAsset = apkAsset,
             backendAsset = backendAsset,
-            nativeToolsNote = "Native tools (Node.js, FFmpeg, qpdf, Ghostscript, Poppler) can be updated independently below from the official Termux APT repository."
+            nativeToolsNote = "FFmpeg + FFprobe can be updated independently below from the official Termux APT repository."
         )
     }
 
     fun backupDatabaseBeforeUpdate(context: Context): File? {
         val dbFile = File(context.filesDir, "data/ayushserver.db")
         if (!dbFile.exists()) return null
-        val backupsDir = File(BackendExtractor.getRuntimeDataDir(context), "backups").apply { mkdirs() }
+        val backupsDir = File(context.filesDir, "backups").apply { mkdirs() }
         val snap = File(backupsDir, "pre-update-backup-${System.currentTimeMillis()}.db")
         dbFile.copyTo(snap, overwrite = true)
         return snap

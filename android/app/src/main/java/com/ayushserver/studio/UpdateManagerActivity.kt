@@ -123,45 +123,23 @@ class UpdateManagerActivity : AppCompatActivity() {
     }
 
     private fun refreshSetupCard() {
-        val hasNode = BackendExtractor.isNodeInstalled(this)
-        val hasServer = BackendExtractor.isServerInstalled(this)
-        val hasBundled = BackendExtractor.hasBundledArchive(this)
-        val optionalTools = DynamicToolsCatalog.loadTools(this)
-            .filter { !it.required }
-            .map { it.packageName }
-        val missingOptional = optionalTools
-            .filter { !TermuxAptUpdater.isToolInstalled(this, it) }
-
-        val showCard = BuildConfig.IS_ULTRA_LITE || !hasNode || (!hasServer && !hasBundled) || missingOptional.isNotEmpty()
+        val ffmpegInstalled = TermuxAptUpdater.isToolInstalled(this, "ffmpeg")
+        val showCard = BuildConfig.IS_ULTRA_LITE && !ffmpegInstalled
         binding.cardRuntimeSetup.visibility = if (showCard) View.VISIBLE else View.GONE
         if (!showCard) return
 
-        val backendStatus = when {
-            hasServer -> "✓ Installed (preserved on update)"
-            hasBundled -> "✓ Bundled in APK (extracts locally, 0 MB download)"
-            else -> "✗ Missing (~10 MB)"
-        }
         binding.txtRuntimeSetupStatus.text = buildString {
-            append("• Backend + node_modules: $backendStatus\n")
-            append("• Node.js Engine: ${if (hasNode) "✓ Installed" else "✗ Missing (~15 MB)"}\n")
-            append("• Media/PDF Tools: ${if (missingOptional.isEmpty()) "✓ All installed" else "Missing (${missingOptional.joinToString(", ")})"}\n")
-            append("\nDownloaded tools & synced code stay preserved across future APK updates.")
+            append("• FFmpeg + FFprobe (Media Streaming): ✗ Not installed\n")
+            append("\nDownloaded tools stay preserved across future APK updates.")
         }
 
-        val coreMissing = !hasNode || (!hasServer && !hasBundled)
-        binding.btnInstallCoreRuntime.visibility = if (coreMissing) View.VISIBLE else View.GONE
-        binding.btnInstallCoreRuntime.isEnabled = coreMissing
-        val anyMissing = coreMissing || missingOptional.isNotEmpty()
-        binding.btnInstallFullRuntime.visibility = if (anyMissing) View.VISIBLE else View.GONE
-        binding.btnInstallFullRuntime.isEnabled = anyMissing
-        binding.btnInstallFullRuntime.text = if (coreMissing) {
-            "Install Everything (Core + FFmpeg + PDF Tools)"
-        } else {
-            "Install Remaining Media/PDF Tools (${missingOptional.size})"
-        }
+        binding.btnInstallCoreRuntime.visibility = View.VISIBLE
+        binding.btnInstallCoreRuntime.isEnabled = true
+        binding.btnInstallCoreRuntime.text = "Install FFmpeg + FFprobe (~18 MB)"
+        binding.btnInstallFullRuntime.visibility = View.GONE
     }
 
-    private fun installUltraLiteRuntime(includeOptionalTools: Boolean) {
+    private fun installUltraLiteRuntime(@Suppress("UNUSED_PARAMETER") includeOptionalTools: Boolean) {
         binding.updateProgressBar.visibility = View.VISIBLE
         binding.updateProgressBar.progress = 0
         binding.btnInstallCoreRuntime.isEnabled = false
@@ -169,43 +147,9 @@ class UpdateManagerActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                if (!BackendExtractor.isServerInstalled(this@UpdateManagerActivity)) {
-                    if (BackendExtractor.hasBundledArchive(this@UpdateManagerActivity)) {
-                        binding.txtRuntimeSetupStatus.text = "Extracting bundled Backend + node_modules from APK..."
-                        binding.updateProgressBar.progress = 20
-                        BackendExtractor.prepare(this@UpdateManagerActivity)
-                        binding.updateProgressBar.progress = 45
-                    } else {
-                        binding.txtRuntimeSetupStatus.text = "Fetching latest Backend Bundle release from GitHub..."
-                        val res = UpdateManager.checkGitHubReleases(this@UpdateManagerActivity)
-                        val asset = res.backendAsset
-                            ?: throw IllegalStateException("No ayushserver_bundle.tgz found in latest GitHub Release (${res.latestTag}).")
-                        val (file, sha) = UpdateManager.downloadAndVerify(this@UpdateManagerActivity, asset) { pct ->
-                            runOnUiThread { binding.updateProgressBar.progress = (pct * 0.45).toInt() }
-                        }
-                        val ver = res.latestTag.removePrefix("v").removePrefix("V")
-                        binding.txtRuntimeSetupStatus.text = "Extracting Backend Bundle (${sha.take(10)}...)..."
-                        val ok = BackendExtractor.installDownloadedBundle(this@UpdateManagerActivity, file, ver)
-                        if (!ok) {
-                            throw IllegalStateException("Backend bundle verification failed.")
-                        }
-                    }
-                }
-
-                val pkgsToInstall = mutableListOf<String>()
-                if (!BackendExtractor.isNodeInstalled(this@UpdateManagerActivity)) {
-                    pkgsToInstall.add("nodejs-lts")
-                }
-                if (includeOptionalTools) {
-                    DynamicToolsCatalog.loadTools(this@UpdateManagerActivity)
-                        .filter { !it.required }
-                        .map { it.packageName }
-                        .forEach { pkg ->
-                            if (!TermuxAptUpdater.isToolInstalled(this@UpdateManagerActivity, pkg)) {
-                                pkgsToInstall.add(pkg)
-                            }
-                        }
-                }
+                val pkgsToInstall = DynamicToolsCatalog.loadTools(this@UpdateManagerActivity)
+                    .map { it.packageName }
+                    .filter { !TermuxAptUpdater.isToolInstalled(this@UpdateManagerActivity, it) }
 
                 if (pkgsToInstall.isNotEmpty()) {
                     TermuxAptUpdater.updateToolsFromTermuxRepo(
@@ -213,19 +157,18 @@ class UpdateManagerActivity : AppCompatActivity() {
                         pkgsToInstall
                     ) { msg, pct ->
                         runOnUiThread {
-                            binding.updateProgressBar.progress = 45 + ((pct * 55) / 100)
+                            binding.updateProgressBar.progress = pct
                             binding.txtRuntimeSetupStatus.text = msg
                         }
                     }
                 }
 
-                BackendExtractor.prepare(this@UpdateManagerActivity)
                 refreshCurrentVersionLabel()
                 refreshSetupCard()
                 refreshInstalledTermuxToolsLabel()
                 Toast.makeText(
                     this@UpdateManagerActivity,
-                    "Runtime installed! You can now start the server.",
+                    "FFmpeg tools installed!",
                     Toast.LENGTH_LONG
                 ).show()
             } catch (e: Exception) {
@@ -239,10 +182,9 @@ class UpdateManagerActivity : AppCompatActivity() {
 
     private fun refreshCurrentVersionLabel() {
         val prefs = ServerPreferences(this)
-        val backendVer = prefs.backendVersionOverride.ifBlank { BuildConfig.VERSION_NAME }
         binding.txtCurrentVersions.text =
             "Installed APK: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
-            "Backend Bundle: v$backendVer\n" +
+            "Engine: SHTTPS (Embedded Java HTTP + FFmpeg Player)\n" +
             "App Source: https://github.com/${prefs.githubRepo}/releases"
     }
 
@@ -251,7 +193,7 @@ class UpdateManagerActivity : AppCompatActivity() {
         val shortSha = if (sha.isNotBlank()) sha.take(7) else "bundled"
         binding.txtProjectSyncStatus.text =
             "Current Project Commit: $shortSha (branch: main)\n" +
-            "Sync webpages, server.js, pdf-routes.js, and studios directly without reinstalling the APK."
+            "Sync SHTTPS Media Player & app UI directly from GitHub without reinstalling the APK."
     }
 
     private fun renderProjectCheckResult(res: ProjectCheckResult) {
@@ -287,13 +229,6 @@ class UpdateManagerActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                UpdateManager.backupDatabaseBeforeUpdate(this@UpdateManagerActivity)
-                val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
-                if (wasRunning) {
-                    binding.txtProjectSyncStatus.text = "Stopping running server safely..."
-                    NodeForegroundService.stopAndWait(this@UpdateManagerActivity)
-                }
-
                 val syncRes = ProjectCodeUpdater.syncFromMainBranch(
                     this@UpdateManagerActivity,
                     checkResult
@@ -307,8 +242,8 @@ class UpdateManagerActivity : AppCompatActivity() {
                 refreshInstalledTermuxToolsLabel()
                 refreshSetupCard()
 
-                if (wasRunning) {
-                    NodeForegroundService.startServer(this@UpdateManagerActivity)
+                if (prunedTools.isNotEmpty() && SimpleServerStateBus.state.value.status == ServerStatus.RUNNING) {
+                    SimpleServerService.restartServer(this@UpdateManagerActivity)
                 }
 
                 latestProjectResult = checkResult.copy(
@@ -331,14 +266,11 @@ class UpdateManagerActivity : AppCompatActivity() {
                     if (prunedTools.isNotEmpty()) {
                         append("Removed deleted User Tools from storage: ${prunedTools.joinToString(", ")}\n")
                     }
-                    append("Database, node_modules, and user files preserved.")
-                    if (syncRes.dependenciesChanged) {
-                        append("\n\nNote: package.json dependencies changed. If new npm modules are required, apply a Backend Bundle (.tgz) update.")
-                    }
+                    append("SHTTPS settings & user files preserved.")
                 }
                 Toast.makeText(
                     this@UpdateManagerActivity,
-                    "Project code updated to ${syncRes.updatedCommitSha.take(7)}!",
+                    "Player & UI synced to ${syncRes.updatedCommitSha.take(7)}!",
                     Toast.LENGTH_LONG
                 ).show()
             } catch (e: Exception) {
@@ -394,11 +326,10 @@ class UpdateManagerActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                UpdateManager.backupDatabaseBeforeUpdate(this@UpdateManagerActivity)
-                val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
+                val wasRunning = SimpleServerStateBus.state.value.status == ServerStatus.RUNNING
                 if (wasRunning) {
-                    binding.txtTermuxToolsStatus.text = "Stopping server before updating native binaries..."
-                    NodeForegroundService.stopAndWait(this@UpdateManagerActivity)
+                    binding.txtTermuxToolsStatus.text = "Stopping SHTTPS before updating FFmpeg..."
+                    SimpleServerService.stopServer(this@UpdateManagerActivity)
                 }
 
                 val updated = TermuxAptUpdater.updateToolsFromTermuxRepo(
@@ -412,7 +343,7 @@ class UpdateManagerActivity : AppCompatActivity() {
                 }
 
                 if (wasRunning) {
-                    NodeForegroundService.startServer(this@UpdateManagerActivity)
+                    SimpleServerService.startServer(this@UpdateManagerActivity)
                 }
 
                 val summary = updated.entries.joinToString(", ") { "${it.key}=${it.value}" }
@@ -493,47 +424,7 @@ class UpdateManagerActivity : AppCompatActivity() {
         }
     }
 
-    private fun downloadAndApplyBackend(asset: ReleaseAssetInfo, newVersion: String) {
-        binding.updateProgressBar.visibility = View.VISIBLE
-        binding.updateProgressBar.progress = 0
-        binding.btnInstallBackendUpdate.isEnabled = false
-
-        lifecycleScope.launch {
-            try {
-                UpdateManager.backupDatabaseBeforeUpdate(this@UpdateManagerActivity)
-                val (file, sha) = UpdateManager.downloadAndVerify(this@UpdateManagerActivity, asset) { pct ->
-                    runOnUiThread { binding.updateProgressBar.progress = pct }
-                }
-                val wasRunning = ServerStateBus.state.value.status == ServerStatus.RUNNING
-                if (wasRunning) {
-                    binding.txtUpdateStatus.text = "Stopping server before applying backend bundle..."
-                    NodeForegroundService.stopAndWait(this@UpdateManagerActivity)
-                }
-                val ok = BackendExtractor.installDownloadedBundle(this@UpdateManagerActivity, file, newVersion)
-                if (ok) {
-                    refreshCurrentVersionLabel()
-                    refreshSetupCard()
-                    latestResult = latestResult?.copy(
-                        currentBackendVersion = newVersion,
-                        backendUpdateAvailable = false
-                    )
-                    latestResult?.let { renderCheckResult(it) }
-                    binding.txtUpdateStatus.text = "Backend updated to v$newVersion (SHA-256 ${sha.take(12)}...). Database & user data preserved."
-                    if (wasRunning) {
-                        NodeForegroundService.startServer(this@UpdateManagerActivity)
-                    }
-                } else {
-                    binding.txtUpdateStatus.text = "Backend update failed verification and was rolled back safely."
-                }
-            } catch (e: Exception) {
-                binding.txtUpdateStatus.text = "Backend update error: ${e.message}"
-            } finally {
-                binding.updateProgressBar.visibility = View.GONE
-                val res = latestResult
-                val stillAvailable = res != null && res.backendUpdateAvailable && res.backendAsset != null
-                binding.btnInstallBackendUpdate.isEnabled = stillAvailable
-                binding.btnInstallBackendUpdate.visibility = if (stillAvailable) View.VISIBLE else View.GONE
-            }
-        }
+    private fun downloadAndApplyBackend(@Suppress("UNUSED_PARAMETER") asset: ReleaseAssetInfo, @Suppress("UNUSED_PARAMETER") newVersion: String) {
+        Toast.makeText(this, "Node backend bundle is removed; only SHTTPS APK updates apply.", Toast.LENGTH_SHORT).show()
     }
 }

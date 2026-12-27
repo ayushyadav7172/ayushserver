@@ -19,25 +19,21 @@ class StudioUiSchemaTest {
             ?: throw IllegalStateException("Could not locate app-ui/studio-ui.json from ${File(".").absolutePath}")
 
         val schema = StudioUiRepository.parseSchema(file.readText(), "Test")
-        assertTrue(schema.uiVersion.startsWith("1.8.2"))
+        assertTrue(schema.uiVersion.startsWith("1.9.0"))
         assertEquals(2, schema.schemaVersion)
-        assertEquals(5, schema.navigation.size)
-        assertEquals(6, schema.home.blocks.size)
-        assertEquals(6, schema.dashboard.blocks.size)
-        assertTrue(schema.mediaStudio.quickPresets.isNotEmpty())
-        assertTrue(schema.mediaStudio.operations.size >= 5)
-        val audioOp = schema.mediaStudio.operations.firstOrNull { it.id == "audio" }
-        assertTrue(audioOp != null && audioOp.enabledByDefault)
-        val audioKeys = audioOp?.fields?.map { it.key }.orEmpty()
-        assertTrue(audioKeys.containsAll(listOf("codec", "qualityPreset", "bitrate", "sampleRate", "channels", "volume")))
-        assertEquals(8, schema.pdfStudio.tools.size)
-        assertEquals(5, schema.imageStudio.tools.size)
+        assertEquals(3, schema.navigation.size)
+        assertEquals(listOf("home", "logs", "dashboard"), schema.navigation.map { it.id })
+        assertTrue(schema.home.blocks.isNotEmpty())
+        assertTrue(schema.dashboard.blocks.isNotEmpty())
     }
 
     @Test
-    fun `project code updater recognizes app-ui dynamic schema path`() {
+    fun `project code updater recognizes app-ui and shttps-player paths only`() {
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/studio-ui.json"))
-        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("server.js"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/tools-manifest.json"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-player/index.html"))
+        assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("public/shttps-player/player.js"))
+        assertFalse(ProjectCodeUpdater.isRuntimeProjectPath("server.js"))
         assertFalse(ProjectCodeUpdater.isRuntimeProjectPath("android/app/build.gradle.kts"))
     }
 }

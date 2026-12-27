@@ -20,7 +20,12 @@ class MoreAppsActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.btnOpenSimpleServerApp.setOnClickListener {
-            startActivity(Intent(this, SimpleServerActivity::class.java))
+            startActivity(
+                Intent(this, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            )
+            finish()
         }
 
         lifecycleScope.launch {

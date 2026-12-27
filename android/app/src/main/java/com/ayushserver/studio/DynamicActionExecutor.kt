@@ -155,47 +155,16 @@ object DynamicActionExecutor {
                 host.onSyncRequested()
             }
             raw == "dashboard:refresh" -> {
-                scope.launch {
-                    try {
-                        LocalStudioApiClient.ensureServerRunning(context)
-                        host.onRefreshDashboardRequested()
-                    } catch (e: Exception) {
-                        Toast.makeText(context, e.message ?: "Failed to refresh", Toast.LENGTH_LONG).show()
-                    }
-                }
+                host.onRefreshDashboardRequested()
             }
-            raw == "server:start" -> {
+            raw == "server:start" || raw == "simpleserver:start" -> {
                 host.onStartServerRequested()
             }
-            raw == "server:stop" -> {
+            raw == "server:stop" || raw == "simpleserver:stop" -> {
                 host.onStopServerRequested()
             }
             raw == "server:restart" -> {
                 host.onRestartServerRequested()
-            }
-            raw == "simpleserver:start" -> {
-                scope.launch {
-                    try {
-                        LocalStudioApiClient.ensureServerRunning(context)
-                        LocalStudioApiClient.requestJson("POST", "/api/simpleserver/start", JSONObject())
-                        host.onRefreshDashboardRequested()
-                        Toast.makeText(context, "Simple HTTP Server started", Toast.LENGTH_SHORT).show()
-                    } catch (e: Exception) {
-                        Toast.makeText(context, e.message ?: "Failed to start", Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-            raw == "simpleserver:stop" -> {
-                scope.launch {
-                    try {
-                        LocalStudioApiClient.ensureServerRunning(context)
-                        LocalStudioApiClient.requestJson("POST", "/api/simpleserver/stop", JSONObject())
-                        host.onRefreshDashboardRequested()
-                        Toast.makeText(context, "Simple HTTP Server stopped", Toast.LENGTH_SHORT).show()
-                    } catch (e: Exception) {
-                        Toast.makeText(context, e.message ?: "Failed to stop", Toast.LENGTH_LONG).show()
-                    }
-                }
             }
             raw.startsWith("open_about") -> {
                 AppSettingsActivity.showAboutDialog(context)
@@ -208,9 +177,7 @@ object DynamicActionExecutor {
                     "app_settings" -> AppSettingsActivity::class.java
                     "update_manager" -> UpdateManagerActivity::class.java
                     "native_tools" -> NativeToolsActivity::class.java
-                    "live_analytics", "analytics" -> LiveAnalyticsActivity::class.java
                     "more_apps" -> MoreAppsActivity::class.java
-                    "simple_server" -> SimpleServerActivity::class.java
                     "about" -> {
                         AppSettingsActivity.showAboutDialog(context)
                         return
@@ -224,37 +191,22 @@ object DynamicActionExecutor {
                 }
             }
             raw.startsWith("open_webview:") -> {
-                val st = ServerStateBus.state.value
+                val st = SimpleServerStateBus.state.value
                 if (st.status != ServerStatus.RUNNING) {
-                    Toast.makeText(context, "Start the server first before opening the browser.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Start SHTTPS Server first before opening WebView.", Toast.LENGTH_SHORT).show()
                     return
                 }
                 val suffix = raw.removePrefix("open_webview:").trim()
-                val prefs = ServerPreferences(context)
-                val base = prefs.getLocalServerUrl()
+                val base = "http://127.0.0.1:${st.port}"
                 val fullUrl = when {
                     suffix.startsWith("http://") || suffix.startsWith("https://") -> suffix
-                    suffix.isBlank() || suffix == "/" -> base
+                    suffix.isBlank() || suffix == "/" -> "$base/"
                     suffix.startsWith("/") -> "$base$suffix"
                     else -> "$base/$suffix"
                 }
                 context.startActivity(
                     Intent(context, WebViewActivity::class.java).putExtra(WebViewActivity.EXTRA_URL, fullUrl)
                 )
-            }
-            raw.startsWith("api_post:") -> {
-                val ep = raw.removePrefix("api_post:").trim()
-                scope.launch {
-                    try {
-                        LocalStudioApiClient.ensureServerRunning(context)
-                        val res = LocalStudioApiClient.requestJson("POST", ep, JSONObject())
-                        val msg = res.optString("message").ifBlank { "Done: $ep" }
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                        host.onRefreshDashboardRequested()
-                    } catch (e: Exception) {
-                        Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-                    }
-                }
             }
             raw.startsWith("copy_text:") -> {
                 val text = raw.removePrefix("copy_text:")

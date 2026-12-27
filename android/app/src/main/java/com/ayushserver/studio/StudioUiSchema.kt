@@ -221,10 +221,8 @@ object StudioUiRepository {
             navList.addAll(
                 listOf(
                     UiNavTab("home", "Home", true, "home"),
-                    UiNavTab("media", "Media", true, "media"),
-                    UiNavTab("pdf", "PDF", true, "pdf"),
-                    UiNavTab("image", "Image", true, "image"),
-                    UiNavTab("dashboard", "Dashboard", true, "dashboard")
+                    UiNavTab("logs", "Logs", true, "logs"),
+                    UiNavTab("dashboard", "Settings", true, "settings")
                 )
             )
         }
@@ -558,21 +556,19 @@ object StudioUiRepository {
     private const val FALLBACK_SCHEMA_JSON = """
     {
       "schemaVersion": 2,
-      "uiVersion": "1.8.2-dev16",
-      "appTitle": "AyushServer Studio",
-      "appSubtitle": "Native Media • PDF • Image • Dynamic GitHub Sync",
+      "uiVersion": "1.9.0-dev1",
+      "appTitle": "AyushServer SHTTPS",
+      "appSubtitle": "Simple HTTP Server (:5000) • Media Player • GitHub Sync",
       "navigation": [
         {"id":"home","title":"Home","enabled":true,"icon":"home"},
-        {"id":"media","title":"Media","enabled":true,"icon":"media"},
-        {"id":"pdf","title":"PDF","enabled":true,"icon":"pdf"},
-        {"id":"image","title":"Image","enabled":true,"icon":"image"},
-        {"id":"dashboard","title":"Dashboard","enabled":true,"icon":"dashboard"}
+        {"id":"logs","title":"Logs","enabled":true,"icon":"logs"},
+        {"id":"dashboard","title":"Settings","enabled":true,"icon":"settings"}
       ],
       "home": {"blocks": []},
-      "mediaStudio": {"title":"Media Studio (FFmpeg)","subtitle":"Sync from GitHub to load all dynamic presets.","quickPresets":[],"operations":[],"customCommands":[]},
-      "pdfStudio": {"title":"PDF & Docs Studio","subtitle":"Sync from GitHub to load all PDF tools.","tools":[]},
-      "imageStudio": {"title":"Image Studio (Sharp)","subtitle":"Sync from GitHub to load all Image tools.","tools":[]},
-      "dashboard": {"title":"Dashboard","subtitle":"Control center","blocks":[]}
+      "mediaStudio": {"title":"Media","subtitle":"","quickPresets":[],"operations":[],"customCommands":[]},
+      "pdfStudio": {"title":"PDF","subtitle":"","tools":[]},
+      "imageStudio": {"title":"Image","subtitle":"","tools":[]},
+      "dashboard": {"title":"Settings & Tools","subtitle":"Configure FFmpeg tools, updates, theme & about.","blocks":[]}
     }
     """
 }

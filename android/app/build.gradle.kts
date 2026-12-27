@@ -20,8 +20,8 @@ android {
         minSdk = 26
         // targetSdk 28 allows executing Termux APT-updated binaries from filesDir/usr/bin (Termux W^X model)
         targetSdk = 28
-        versionCode = 40
-        versionName = "1.8.2-dev16"
+        versionCode = 41
+        versionName = "1.9.0-dev1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -134,13 +134,4 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
-}
-
-val syncUltraliteBundle = tasks.register<Copy>("syncUltraliteBundle") {
-    from(layout.projectDirectory.file("src/main/assets/ayushserver_bundle.tgz"))
-    into(layout.projectDirectory.dir("src/ultralite/assets"))
-}
-
-tasks.matching { it.name.contains("Ultralite") && it.name != "syncUltraliteBundle" }.configureEach {
-    dependsOn(syncUltraliteBundle)
 }

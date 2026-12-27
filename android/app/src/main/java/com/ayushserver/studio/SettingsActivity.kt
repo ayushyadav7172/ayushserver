@@ -45,10 +45,11 @@ class SettingsActivity : AppCompatActivity() {
 
         prefs = ServerPreferences(this)
 
-        binding.edtPort.setText(prefs.port.toString())
-        binding.switchNetworkAccess.isChecked = prefs.allowNetworkAccess
-        binding.switchAutoStart.isChecked = prefs.autoStartOnLaunch
-        binding.switchStartOnBoot.isChecked = prefs.startOnBoot
+        val cfg = AyushServerApp.getShttpsConfig(this)
+        binding.edtPort.setText(cfg.port.toString())
+        binding.switchNetworkAccess.isChecked = prefs.simpleServerAllowLan
+        binding.switchAutoStart.isChecked = prefs.simpleServerAutoStart
+        binding.switchStartOnBoot.isChecked = prefs.simpleServerAutoStart
 
         binding.btnSaveSettings.setOnClickListener {
             val portVal = binding.edtPort.text?.toString()?.trim()?.toIntOrNull()
@@ -56,11 +57,18 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, "Enter a valid port between 1024 and 65535.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            prefs.port = portVal
-            prefs.allowNetworkAccess = binding.switchNetworkAccess.isChecked
-            prefs.autoStartOnLaunch = binding.switchAutoStart.isChecked
-            prefs.startOnBoot = binding.switchStartOnBoot.isChecked
-            Toast.makeText(this, "Settings saved. Restart the server if it is currently running.", Toast.LENGTH_SHORT).show()
+            val allowLan = binding.switchNetworkAccess.isChecked
+            val autoStart = binding.switchAutoStart.isChecked || binding.switchStartOnBoot.isChecked
+            prefs.simpleServerAllowLan = allowLan
+            prefs.simpleServerAutoStart = autoStart
+            cfg.port = portVal
+            cfg.setAllowedNetworkInterfaces(if (allowLan) null else arrayOf("lo"))
+            if (com.phlox.simpleserver.SHTTPSApp.getInstance().isServerRunning) {
+                SimpleServerService.restartServer(this)
+                Toast.makeText(this, "SHTTPS settings saved. Restarting server...", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "SHTTPS settings saved.", Toast.LENGTH_SHORT).show()
+            }
         }
 
         binding.btnAddSafFolder.setOnClickListener {

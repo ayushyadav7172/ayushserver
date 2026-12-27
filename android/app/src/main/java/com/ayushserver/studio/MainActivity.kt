@@ -1,6 +1,9 @@
 package com.ayushserver.studio
 
 import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -13,10 +16,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.ayushserver.studio.databinding.ActivityMainBinding
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
@@ -25,67 +28,39 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
     private lateinit var currentSchema: StudioUiSchema
     private lateinit var homeController: StudioHomeController
-    private lateinit var mediaController: StudioMediaController
-    private lateinit var pdfController: StudioToolController
-    private lateinit var imageController: StudioToolController
     private lateinit var dashboardController: StudioDashboardController
-    private var activePickerTarget: String = "media"
     private var isSyncingUi: Boolean = false
     private var lastLoadedSchemaSignature: String = ""
     private var lastBackPressedAtMs: Long = 0L
     private var activeTabId: Int = R.id.nav_home
+    private var dashboardBound: Boolean = false
+    private var skipNextOnResumeRefresh: Boolean = false
 
     companion object {
         private const val KEY_ACTIVE_TAB = "ayush_active_tab_id"
     }
-    private var mediaBound: Boolean = false
-    private var pdfBound: Boolean = false
-    private var imageBound: Boolean = false
-    private var dashboardBound: Boolean = false
-    private var prewarmJob: Job? = null
-    private var skipNextOnResumeRefresh: Boolean = false
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
-        NodeForegroundService.startServer(this)
+        SimpleServerService.startServer(this)
     }
 
-    private val singleFilePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            when (activePickerTarget) {
-                "media" -> {
-                    ensureTabBound(R.id.nav_media)
-                    mediaController.onPickedUris(listOf(uri))
-                }
-                "pdf" -> {
-                    ensureTabBound(R.id.nav_pdf)
-                    pdfController.onPickedUris(listOf(uri))
-                }
-                "image" -> {
-                    ensureTabBound(R.id.nav_image)
-                    imageController.onPickedUris(listOf(uri))
-                }
+    private val safFolderPicker = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val treeUri = result.data?.data ?: return@registerForActivityResult
+            val flags = (result.data?.flags ?: 0) and
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            try {
+                contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    if (flags != 0) flags else (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                )
+            } catch (_: Exception) {
             }
-        }
-    }
-
-    private val multiFilePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (!uris.isNullOrEmpty()) {
-            when (activePickerTarget) {
-                "pdf" -> {
-                    ensureTabBound(R.id.nav_pdf)
-                    pdfController.onPickedUris(uris)
-                }
-                "image" -> {
-                    ensureTabBound(R.id.nav_image)
-                    imageController.onPickedUris(uris)
-                }
-            }
+            homeController.onSafTreePicked(treeUri)
         }
     }
 
@@ -104,35 +79,14 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
             layoutInflater = layoutInflater,
             scope = lifecycleScope,
             rootContainer = binding.homeTabContainer,
-            host = this
-        )
-        mediaController = StudioMediaController(
-            context = this,
-            scope = lifecycleScope,
-            rootContainer = binding.mediaTabContainer,
-            onRequestPickMedia = {
-                activePickerTarget = "media"
-                singleFilePickerLauncher.launch(arrayOf("video/*", "audio/*", "*/*"))
-            }
-        )
-        pdfController = StudioToolController(
-            context = this,
-            scope = lifecycleScope,
-            rootContainer = binding.pdfTabContainer,
-            studioKind = "pdf",
-            onRequestPickFiles = { mimes, multi ->
-                activePickerTarget = "pdf"
-                if (multi) multiFilePickerLauncher.launch(mimes) else singleFilePickerLauncher.launch(mimes)
-            }
-        )
-        imageController = StudioToolController(
-            context = this,
-            scope = lifecycleScope,
-            rootContainer = binding.imageTabContainer,
-            studioKind = "image",
-            onRequestPickFiles = { mimes, multi ->
-                activePickerTarget = "image"
-                if (multi) multiFilePickerLauncher.launch(mimes) else singleFilePickerLauncher.launch(mimes)
+            host = this,
+            onRequestSafFolder = {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                safFolderPicker.launch(intent)
             }
         )
         dashboardController = StudioDashboardController(
@@ -142,6 +96,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
             host = this
         )
 
+        setupLogsTab()
         loadAndApplyDynamicSchema()
         skipNextOnResumeRefresh = true
         setupBottomNavigation()
@@ -155,14 +110,13 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         binding.btnSyncUiHeader.setOnClickListener { syncDynamicUiFromGitHub() }
 
         lifecycleScope.launch {
-            ServerStateBus.state.collect { state ->
-                homeController.renderServerState(state)
+            SimpleServerStateBus.state.collect { state ->
+                homeController.renderSimpleServerState(state)
             }
         }
 
-        if (prefs.autoStartOnLaunch &&
-            ServerStateBus.state.value.status == ServerStatus.STOPPED &&
-            BackendExtractor.isRuntimeReady(this)
+        if (prefs.simpleServerAutoStart &&
+            SimpleServerStateBus.state.value.status == ServerStatus.STOPPED
         ) {
             onStartServerRequested()
         }
@@ -187,8 +141,38 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         if (sig != lastLoadedSchemaSignature) {
             loadAndApplyDynamicSchema()
         } else {
-            homeController.refreshRuntimeSummary()
             homeController.refreshIpv4Addresses(showToast = false)
+            if (dashboardBound) {
+                dashboardController.refreshData(force = false)
+            }
+        }
+    }
+
+    private fun setupLogsTab() {
+        binding.btnMainCopyLogs.setOnClickListener {
+            val text = binding.txtMainLogsOutput.text.toString()
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText("SHTTPS Logs", text))
+            Toast.makeText(this, "Logs copied to clipboard", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnMainClearLogs.setOnClickListener {
+            SimpleServerStateBus.clearLogs()
+        }
+
+        lifecycleScope.launch {
+            SimpleServerStateBus.logs.collect { lines ->
+                val text = if (lines.isEmpty()) {
+                    "Start SHTTPS Server to view live HTTP, file browser, and FFmpeg logs."
+                } else {
+                    withContext(Dispatchers.Default) { lines.joinToString("\n") }
+                }
+                binding.txtMainLogsOutput.text = text
+                binding.mainLogsScrollView.post {
+                    binding.mainLogsScrollView.fullScroll(View.FOCUS_DOWN)
+                }
+                delay(120L)
+            }
         }
     }
 
@@ -202,10 +186,8 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     override fun onSwitchTab(tabId: String) {
         val menuId = when (tabId.lowercase()) {
             "home" -> R.id.nav_home
-            "media" -> R.id.nav_media
-            "pdf" -> R.id.nav_pdf
-            "image" -> R.id.nav_image
-            "dashboard" -> R.id.nav_dashboard
+            "logs" -> R.id.nav_logs
+            "dashboard", "settings" -> R.id.nav_dashboard
             else -> return
         }
         binding.bottomNav.selectedItemId = menuId
@@ -216,30 +198,21 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     }
 
     override fun onStartServerRequested() {
-        if (!BackendExtractor.isRuntimeReady(this)) {
-            Toast.makeText(
-                this,
-                "Download Node.js & Backend Bundle in Update Manager first.",
-                Toast.LENGTH_LONG
-            ).show()
-            startActivity(Intent(this, UpdateManagerActivity::class.java))
-            return
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            NodeForegroundService.startServer(this)
+            SimpleServerService.startServer(this)
         }
     }
 
     override fun onStopServerRequested() {
-        NodeForegroundService.stopServer(this)
+        SimpleServerService.stopServer(this)
     }
 
     override fun onRestartServerRequested() {
-        NodeForegroundService.restartServer(this)
+        SimpleServerService.restartServer(this)
     }
 
     override fun onRefreshDashboardRequested() {
@@ -267,16 +240,14 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
     private fun tabViewFor(itemId: Int): View? = when (itemId) {
         R.id.nav_home -> binding.tabHome
-        R.id.nav_media -> binding.tabMedia
-        R.id.nav_pdf -> binding.tabPdf
-        R.id.nav_image -> binding.tabImage
+        R.id.nav_logs -> binding.tabLogs
         R.id.nav_dashboard -> binding.tabDashboard
         else -> null
     }
 
     private fun applyTabVisibilityImmediate(targetId: Int) {
         ensureTabBound(targetId)
-        val tabs = listOf(binding.tabHome, binding.tabMedia, binding.tabPdf, binding.tabImage, binding.tabDashboard)
+        val tabs = listOf(binding.tabHome, binding.tabLogs, binding.tabDashboard)
         val targetView = tabViewFor(targetId) ?: binding.tabHome
         for (v in tabs) {
             v.animate().cancel()
@@ -288,76 +259,52 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
     private fun ensureTabBound(itemId: Int) {
         if (!::currentSchema.isInitialized) return
-        when (itemId) {
-            R.id.nav_media -> if (!mediaBound) {
-                mediaController.bindSchema(currentSchema.mediaStudio)
-                mediaBound = true
-            }
-            R.id.nav_pdf -> if (!pdfBound) {
-                pdfController.bindSchema(currentSchema.pdfStudio)
-                pdfBound = true
-            }
-            R.id.nav_image -> if (!imageBound) {
-                imageController.bindSchema(currentSchema.imageStudio)
-                imageBound = true
-            }
-            R.id.nav_dashboard -> if (!dashboardBound) {
-                dashboardController.bindSchema(currentSchema.dashboard, currentSchema.theme.cardCornerRadiusDp)
-                dashboardBound = true
-            }
+        if (itemId == R.id.nav_dashboard && !dashboardBound) {
+            dashboardController.bindSchema(currentSchema.dashboard, currentSchema.theme.cardCornerRadiusDp)
+            dashboardBound = true
         }
     }
 
     private fun setupBottomNavigation() {
+        val density = resources.displayMetrics.density
         binding.bottomNav.setOnItemSelectedListener { item ->
-            val targetId = item.itemId
-            ensureTabBound(targetId)
-
-            if (targetId == activeTabId) {
-                if (targetId == R.id.nav_dashboard) {
-                    dashboardController.refreshData(force = false)
-                }
+            val nextView = tabViewFor(item.itemId) ?: return@setOnItemSelectedListener false
+            if (item.itemId == activeTabId && nextView.visibility == View.VISIBLE) {
                 return@setOnItemSelectedListener true
             }
+            activeTabId = item.itemId
+            ensureTabBound(item.itemId)
 
-            val prevView = tabViewFor(activeTabId)
-            val nextView = tabViewFor(targetId)
-            activeTabId = targetId
-
-            prevView?.let {
-                it.animate().cancel()
-                it.visibility = View.GONE
-                it.alpha = 1f
-                it.translationY = 0f
-            }
-
-            nextView?.let { v ->
-                val shiftPx = 6f * resources.displayMetrics.density
+            val allTabs = listOf(binding.tabHome, binding.tabLogs, binding.tabDashboard)
+            for (v in allTabs) {
                 v.animate().cancel()
-                v.alpha = 0f
-                v.translationY = shiftPx
-                v.visibility = View.VISIBLE
-                v.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(115L)
-                    .withLayer()
-                    .start()
+                if (v !== nextView && v.visibility == View.VISIBLE) {
+                    v.visibility = View.GONE
+                    v.alpha = 1f
+                    v.translationY = 0f
+                }
             }
 
-            if (targetId == R.id.nav_dashboard) {
+            nextView.visibility = View.VISIBLE
+            nextView.alpha = 0f
+            nextView.translationY = 8f * density
+            nextView.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(150L)
+                .start()
+
+            if (item.itemId == R.id.nav_dashboard) {
                 dashboardController.refreshData(force = false)
             }
             true
         }
     }
 
-    private fun resolveNavIconRes(iconKey: String, defaultRes: Int): Int = when (iconKey.lowercase()) {
+    private fun resolveNavIconRes(iconKey: String, defaultRes: Int): Int = when (iconKey.trim().lowercase()) {
         "home" -> R.drawable.ic_nav_home
-        "media", "video" -> R.drawable.ic_nav_media
-        "pdf", "docs" -> R.drawable.ic_nav_pdf
-        "image", "photo" -> R.drawable.ic_nav_image
-        "dashboard", "stats" -> R.drawable.ic_nav_dashboard
+        "logs", "media" -> R.drawable.ic_nav_media
+        "dashboard", "stats", "settings" -> R.drawable.ic_nav_dashboard
         else -> defaultRes
     }
 
@@ -389,28 +336,14 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
                 setIcon(resolveNavIconRes(it.icon, R.drawable.ic_nav_home))
             }
         }
-        navMap["media"]?.let {
-            menu.findItem(R.id.nav_media)?.apply {
+        navMap["logs"]?.let {
+            menu.findItem(R.id.nav_logs)?.apply {
                 title = it.title
                 isVisible = it.enabled
                 setIcon(resolveNavIconRes(it.icon, R.drawable.ic_nav_media))
             }
         }
-        navMap["pdf"]?.let {
-            menu.findItem(R.id.nav_pdf)?.apply {
-                title = it.title
-                isVisible = it.enabled
-                setIcon(resolveNavIconRes(it.icon, R.drawable.ic_nav_pdf))
-            }
-        }
-        navMap["image"]?.let {
-            menu.findItem(R.id.nav_image)?.apply {
-                title = it.title
-                isVisible = it.enabled
-                setIcon(resolveNavIconRes(it.icon, R.drawable.ic_nav_image))
-            }
-        }
-        navMap["dashboard"]?.let {
+        (navMap["dashboard"] ?: navMap["settings"])?.let {
             menu.findItem(R.id.nav_dashboard)?.apply {
                 title = it.title
                 isVisible = it.enabled
@@ -419,21 +352,8 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         }
 
         homeController.bindSchema(currentSchema)
-        mediaBound = false
-        pdfBound = false
-        imageBound = false
         dashboardBound = false
         ensureTabBound(activeTabId)
-
-        prewarmJob?.cancel()
-        prewarmJob = lifecycleScope.launch {
-            val order = listOf(R.id.nav_media, R.id.nav_pdf, R.id.nav_image, R.id.nav_dashboard)
-            for (tabId in order) {
-                if (!isActive) break
-                delay(120L)
-                ensureTabBound(tabId)
-            }
-        }
     }
 
     private fun checkGitHubUiUpdateBadge() {
@@ -453,7 +373,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         isSyncingUi = true
         binding.btnSyncUiHeader.isEnabled = false
         binding.btnSyncUiHeader.text = "Syncing..."
-        homeController.setSyncing(true, "Checking GitHub main branch for UI & backend updates...")
+        homeController.setSyncing(true, "Checking GitHub main branch for UI & player updates...")
 
         lifecycleScope.launch {
             try {
@@ -473,11 +393,8 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
                     }
                     val prunedTools = TermuxAptUpdater.pruneRemovedToolsAfterSync(this@MainActivity)
                     loadAndApplyDynamicSchema()
-                    val backendChanged = check.changedRuntimeFiles.any {
-                        it.endsWith(".js") || it == "package.json"
-                    }
-                    if ((backendChanged || prunedTools.isNotEmpty()) && ServerStateBus.state.value.status == ServerStatus.RUNNING) {
-                        NodeForegroundService.restartServer(this@MainActivity)
+                    if (prunedTools.isNotEmpty() && SimpleServerStateBus.state.value.status == ServerStatus.RUNNING) {
+                        SimpleServerService.restartServer(this@MainActivity)
                     }
                     val extraNote = if (prunedTools.isNotEmpty()) {
                         " Removed ${prunedTools.size} old tool(s)."
