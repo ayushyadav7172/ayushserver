@@ -1,14 +1,24 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta charset="UTF-8">
+    <meta name="theme-color" content="#161616">
+    <title>SHTTPS Sign In</title>
     <link rel="stylesheet" href="login.css?v={{v}}">
     <link rel="icon" type="image/png" href="/shttps-static-public/icon.png?v={{v}}">
 </head>
 <body>
     <div class="login-container">
         <div class="login-form">
+            <div class="login-brand">
+                <img src="/shttps-static-public/icon.png?v={{v}}" alt="" class="login-brand-icon">
+                <div>
+                    <h2>SHTTPS Server</h2>
+                    <p class="login-subtitle">Authenticate to continue</p>
+                </div>
+            </div>
+
             <div class="form-tabs">
                 <button class="tab-button active" onclick="switchTab('login')">Login</button>
                 <button class="tab-button" onclick="switchTab('register')">Register</button>
@@ -19,14 +29,14 @@
                 <form id="loginForm" onsubmit="handleLogin(event)">
                     <div class="form-group">
                         <label for="username">Username</label>
-                        <input type="text" id="username" name="username" required>
+                        <input type="text" id="username" name="username" autocomplete="username" required>
                     </div>
                     <div class="form-group">
                         <label for="password">Password</label>
-                        <div class="password-wrapper" style="position: relative;">
-                            <input type="password" id="password" name="password" required style="padding-right: 38px;">
-                            <button type="button" id="togglePassword" aria-label="Show password" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; padding: 0; height: 24px; width: 24px; display: flex; align-items: center; justify-content: center;">
-                                <svg id="eyeIcon" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#bbb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/></svg>
+                        <div class="password-wrapper">
+                            <input type="password" id="password" name="password" autocomplete="current-password" required>
+                            <button type="button" id="togglePassword" class="password-toggle-btn" aria-label="Show password">
+                                <svg id="eyeIcon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#bbb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/></svg>
                             </button>
                         </div>
                     </div>
@@ -40,14 +50,14 @@
                 <form id="registerForm" onsubmit="handleRegister(event)">
                     <div class="form-group">
                         <label for="regUsername">Username</label>
-                        <input type="text" id="regUsername" name="identity" required>
+                        <input type="text" id="regUsername" name="identity" autocomplete="username" required>
                     </div>
                     <div class="form-group">
                         <label for="regPassword">Password</label>
-                        <div class="password-wrapper" style="position: relative;">
-                            <input type="password" id="regPassword" name="password" required style="padding-right: 38px;">
-                            <button type="button" id="toggleRegPassword" aria-label="Show password" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; padding: 0; height: 24px; width: 24px; display: flex; align-items: center; justify-content: center;">
-                                <svg id="regEyeIcon" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#bbb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/></svg>
+                        <div class="password-wrapper">
+                            <input type="password" id="regPassword" name="password" autocomplete="new-password" required>
+                            <button type="button" id="toggleRegPassword" class="password-toggle-btn" aria-label="Show password">
+                                <svg id="regEyeIcon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#bbb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/></svg>
                             </button>
                         </div>
                     </div>
@@ -61,7 +71,7 @@
                     </div>
                     <button type="submit" class="login-button">Register</button>
                     <div id="registerErrorMessage" class="error-message"></div>
-                    <div id="registerSuccessMessage" style="color: #4CAF50; margin-top: 10px; text-align: center; display: none;">
+                    <div id="registerSuccessMessage" class="success-message">
                         Registration successful! Logging you in...
                     </div>
                 </form>

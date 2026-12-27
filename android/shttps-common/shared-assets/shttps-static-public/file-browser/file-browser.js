@@ -64,14 +64,107 @@ function getDefaultViewMode() {
   return document.getElementById("radioGrid") != null ? "grid" : "list";
 }
 
+const FILE_ICON_PATHS = {
+  parent: "M440-200h80v-406l184 184 56-58-280-280-280 280 56 58 184-184v406Z",
+  folder: "M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h240l80 80h320q33 0 56.5 23.5T880-640v400q0 33-23.5 56.5T800-160H160Z",
+  video: "m160-800 80 160h120l-80-160h80l80 160h120l-80-160h80l80 160h120l-80-160h120q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800Zm0 240v320h640v-320H160Z",
+  audio: "M400-120q-66 0-113-47t-47-113q0-66 47-113t113-47q23 0 42.5 5.5T480-418v-422h240v160H560v400q0 66-47 113t-113 47Z",
+  image: "M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm40-80h480L570-480 450-320l-90-120-120 160Zm-40 80v-560 560Z",
+  archive: "m480-400 160-160-56-56-64 64v-168h-80v168l-64-64-56 56 160 160ZM200-120q-33 0-56.5-23.5T120-200v-499q0-14 4.5-27t13.5-24l50-61q11-14 27.5-21.5T250-840h460q18 0 34.5 7.5T782-811l50 61q9 11 13.5 24t4.5 27v499q0 33-23.5 56.5T760-120H200Zm16-600h528l-34-40H250l-34 40Zm-16 80v440h560v-440H200Z",
+  code: "m320-240 56-56-184-184 184-184-56-56-240 240 240 240Zm320 0 240-240-240-240-56 56 184 184-184 184 56 56Z",
+  file: "M240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm280-520v-200H240v640h480v-440H520Z"
+};
+
+const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "heic", "heif", "tga", "raw", "tiff", "ico"]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "mkv", "avi", "mov", "webm", "flv", "wmv", "ts", "m2ts", "mts", "3gp", "mpg", "mpeg", "vob", "ogv", "divx", "rmvb"]);
+const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "ac3", "dts", "alac", "mka"]);
+const ARCHIVE_EXTENSIONS = new Set(["zip", "rar", "7z", "gz", "xz", "bz2", "tar", "tgz", "apk", "jar", "war", "ear", "iso"]);
+const CODE_EXTENSIONS = new Set(["js", "ts", "jsx", "tsx", "py", "java", "kt", "kts", "html", "css", "scss", "json", "xml", "md", "txt", "sh", "yml", "yaml", "sql", "c", "cpp", "h", "hpp", "rs", "go", "php", "log", "ini", "conf", "gradle", "properties"]);
+
+function createSvgIcon(pathD, size = 18, className = "file-type-icon") {
+  let svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("viewBox", "0 -960 960 960");
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("aria-hidden", "true");
+  if (className) svg.classList.add(className);
+  let path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", pathD);
+  svg.appendChild(path);
+  return svg;
+}
+
+function createFileTypeIcon(file, size = 18) {
+  if (file.name === "..") {
+    return createSvgIcon(FILE_ICON_PATHS.parent, size);
+  }
+  if (file.directory) {
+    return createSvgIcon(FILE_ICON_PATHS.folder, size);
+  }
+  let ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
+  if (VIDEO_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.video, size);
+  if (AUDIO_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.audio, size);
+  if (IMAGE_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.image, size);
+  if (ARCHIVE_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.archive, size);
+  if (CODE_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.code, size);
+  return createSvgIcon(FILE_ICON_PATHS.file, size);
+}
+
+function renderPathBreadcrumbs(directoryPath) {
+  let pathEl = document.getElementById("path");
+  if (!pathEl) return;
+  pathEl.innerHTML = "";
+
+  let normalized = directoryPath || "/";
+  if (!normalized.startsWith("/")) normalized = "/" + normalized;
+  let segments = normalized.split("/").filter(Boolean);
+
+  let homeBtn = document.createElement("button");
+  homeBtn.type = "button";
+  homeBtn.className = "path-crumb" + (segments.length === 0 ? " current" : "");
+  homeBtn.title = "/";
+  homeBtn.appendChild(createSvgIcon("M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H520v-240h-80v240H160Zm320-350Z", 16, ""));
+  let homeLabel = document.createElement("span");
+  homeLabel.textContent = "Home";
+  homeBtn.appendChild(homeLabel);
+  homeBtn.onclick = function () {
+    loadPath("/");
+  };
+  pathEl.appendChild(homeBtn);
+
+  let builtPath = "/";
+  segments.forEach((seg, idx) => {
+    let sep = document.createElement("span");
+    sep.className = "path-sep";
+    sep.textContent = "/";
+    pathEl.appendChild(sep);
+
+    builtPath += seg + "/";
+    let target = builtPath;
+    let btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "path-crumb" + (idx === segments.length - 1 ? " current" : "");
+    btn.textContent = seg;
+    btn.title = target;
+    btn.onclick = function () {
+      loadPath(target);
+    };
+    pathEl.appendChild(btn);
+  });
+
+  pathEl.scrollLeft = pathEl.scrollWidth;
+  document.title = (segments.length === 0 ? "Home" : segments[segments.length - 1]) + " — SHTTPS";
+}
+
 function renderFileList() {
   let container = document.getElementById("files-container");
   container.innerHTML = "";
   let viewMode = smallScreen ? "list" : getViewMode();
-  let availableWidth = window.innerWidth - 20;//- page padding
-  let itemsMarging = 5;
+  let availableWidth = container.clientWidth || (window.innerWidth - 28);//- page padding
+  let itemsMarging = viewMode == "grid" ? 10 : 8;
   //table is one item per row, the other modes fit as many as their minimal size allows
-  let minItemSize = viewMode == "grid" ? 140 : 300;
+  let minItemSize = viewMode == "grid" ? 148 : 300;
   let itemsPerRow = viewMode == "table" ? 1 : Math.floor(availableWidth / minItemSize);
   if (itemsPerRow < 1) itemsPerRow = 1;//a viewport narrower than one item still gets one column
   let itemWidth = (availableWidth - (itemsMarging * (itemsPerRow - 1))) / itemsPerRow;
@@ -142,7 +235,11 @@ function renderFileList() {
       default://list
         let div = document.createElement("div");
         if (file.directory) div.classList.add("folder");
-        div.innerText = file.name;
+        div.appendChild(createFileTypeIcon(file));
+        let nameSpan = document.createElement("span");
+        nameSpan.classList.add("file-item-name");
+        nameSpan.textContent = file.name;
+        div.appendChild(nameSpan);
         a.appendChild(div);
         break;
     }
@@ -154,7 +251,7 @@ function renderFileList() {
   let dropHint = document.getElementById("drop-hint");
   if (dropHint) {
     let showDropHint = allowEditing && deviceHasPointer && files.length < 2;
-    dropHint.style.display = showDropHint ? "inline-block" : "none";
+    dropHint.style.display = showDropHint ? "block" : "none";
   }
 }
 
@@ -185,7 +282,7 @@ function appendGridCardContent(a, file, path) {
   if (file.directory) {
     let folderPlaceholder = document.createElement("div");
     folderPlaceholder.classList.add("grid-folder-placeholder");
-    folderPlaceholder.innerText = "📁";
+    folderPlaceholder.appendChild(createSvgIcon(file.name === ".." ? FILE_ICON_PATHS.parent : FILE_ICON_PATHS.folder, 44, ""));
     mediaWrapper.appendChild(folderPlaceholder);
   } else {
     let fileExt = file.name.includes(".") ? file.name.split('.').pop().toLowerCase() : "";
@@ -218,8 +315,12 @@ function appendTableRowContent(a, file) {
   if (file.directory) div.classList.add("folder");
   div.style.display = "flex";
   let fileNameDiv = document.createElement("div");
-  fileNameDiv.innerText = file.name;
   fileNameDiv.classList.add("table-file-name");
+  fileNameDiv.appendChild(createFileTypeIcon(file, 17));
+  let fileNameText = document.createElement("span");
+  fileNameText.classList.add("table-file-name-text");
+  fileNameText.textContent = file.name;
+  fileNameDiv.appendChild(fileNameText);
   div.appendChild(fileNameDiv);
   let modifiedDiv = document.createElement("div");
   modifiedDiv.innerText = new Date(file.modified).toLocaleString().replace(",", "");
@@ -650,7 +751,7 @@ async function loadPath(directoryPath, searchQuery = null) {
     sort = localStorage.sort ? localStorage.sort : "default";
     sortReversed = localStorage.sortReversed == "true";
   }
-  document.getElementById("path").innerText = directoryPath;
+  renderPathBreadcrumbs(directoryPath);
   document.getElementById("loader").style.visibility = "visible";
   if (window.history.state == null || window.history.state.path != directoryPath) {
     window.history.pushState({ path: directoryPath }, directoryPath, encodePath(directoryPath));
@@ -697,8 +798,26 @@ function onPageResize() {
   resizeTimer = setTimeout(updateScreenSizeAvareUI, 100);
 }
 
+let dragDepth = 0;
+
+function dragEnterHandler(ev) {
+  if (uploadInProgress || !allowEditing) return;
+  if (!ev.dataTransfer || !Array.from(ev.dataTransfer.types || []).includes("Files")) return;
+  dragDepth++;
+  document.body.classList.add("drag-active");
+}
+
+function dragLeaveHandler(ev) {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) {
+    document.body.classList.remove("drag-active");
+  }
+}
+
 function dropHandler(ev) {
   console.log("File(s) dropped");
+  dragDepth = 0;
+  document.body.classList.remove("drag-active");
   ev.stopPropagation();
   ev.preventDefault();
   if (uploadInProgress || !allowEditing) return;

@@ -1,8 +1,10 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta charset="UTF-8">
+  <meta name="theme-color" content="#1a1a1a">
+  <title>SHTTPS Database Browser</title>
   <link rel="stylesheet" href="/shttps-static-public/common.css?v={{v}}">
   <link rel="stylesheet" href="/shttps-static-public/db-browser/db-browser.css?v={{v}}">
   <link rel="icon" type="image/png" href="/shttps-static-public/icon.png?v={{v}}">
@@ -11,13 +13,15 @@
   <script src="/shttps-static-public/db-browser/db-browser.js?v={{v}}" defer></script>
 </head>
 <body id="root" onload="onPageLoad();">
-  <div class="header">
-    <button id="menu-button" class="menu-button">☰</button>
+  <header class="header">
+    <button id="menu-button" class="menu-button" aria-label="Menu" title="Menu">☰</button>
     <div id="loader" class="loader"></div>
-    <button class="action-button" onclick="window.location.href='table-creator.html'">NEW TABLE</button>
-    <button class="action-button" onclick="onExecuteSQLClick();">EXECUTE SQL</button>
-    <button id="shttps-tables-toggle" class="action-button" onclick="toggleSHTTPSTables();">SHTTPS TABLES <span id="shttps-toggle-icon"></span></button>
-  </div>
+    <div class="header-actions">
+      <button class="action-button" onclick="window.location.href='table-creator.html'">NEW TABLE</button>
+      <button class="action-button" onclick="onExecuteSQLClick();">EXECUTE SQL</button>
+      <button id="shttps-tables-toggle" class="action-button" onclick="toggleSHTTPSTables();">SHTTPS TABLES <span id="shttps-toggle-icon"></span></button>
+    </div>
+  </header>
   <div id="tables-container"></div>
   <div class="context-menu" id="main-menu">
     <div class="menu-close-btn" onclick="hideContextMenu()">&times;</div>
