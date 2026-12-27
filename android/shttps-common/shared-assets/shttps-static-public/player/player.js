@@ -75,6 +75,7 @@
   const timeDurationEl = document.getElementById("time-duration");
 
   const infoSummaryEl = document.getElementById("info-summary");
+  const runtimeModeNoteEl = document.getElementById("runtime-mode-note");
   const infoWarningEl = document.getElementById("info-warning");
 
   btnPrev.innerHTML = SVG_ICONS.prev;
@@ -94,6 +95,17 @@
   let knownDurationSec = 0;
   let selectedAudioIndex = 0;
   let selectedQuality = "auto";
+  let autoForcedTier = null;
+  let currentStrategy = {
+    ffmpeg: true,
+    modeKey: "init",
+    shortTag: "Auto",
+    modeLabel: "Detecting...",
+    processWhere: "Inspecting stream..."
+  };
+  let lastAnnouncedMode = "";
+  let lastSwitchNote = "";
+  let modeFlashTimer = null;
   let parsedSubCues = [];
   let controlsTimer = null;
   let gestureTimer = null;
@@ -172,6 +184,12 @@
     }
   }
 
+  function renderSpeedHud(bps) {
+    if (!netSpeedHudEl) return;
+    const tag = currentStrategy && currentStrategy.shortTag ? currentStrategy.shortTag : "Auto";
+    netSpeedHudEl.textContent = tag + " \u2022 \u2193 " + formatByteRate(bps);
+  }
+
   function resetSpeedTracker() {
     lastSpeedSampleMs = Date.now();
     lastDecodedByteTotal =
@@ -179,7 +197,7 @@
       (Number(videoEl.webkitAudioDecodedByteCount) || 0);
     lastBufferedTotalSec = getTotalBufferedSec();
     smoothedBps = 0;
-    if (netSpeedHudEl) netSpeedHudEl.textContent = "\u2193 0 B/s";
+    renderSpeedHud(0);
   }
 
   function sampleTransferSpeed() {
@@ -223,7 +241,7 @@
 
     smoothedBps = instBps > 0 ? (smoothedBps > 0 ? smoothedBps * 0.35 + instBps * 0.65 : instBps) : smoothedBps * 0.25;
     if (smoothedBps < 64) smoothedBps = 0;
-    netSpeedHudEl.textContent = "\u2193 " + formatByteRate(smoothedBps);
+    renderSpeedHud(smoothedBps);
   }
 
   function getParentFolder(p) {
@@ -422,40 +440,103 @@
   }
 
   function decideStreamStrategy() {
-    if (!probeData) {
-      return { ffmpeg: true, modeLabel: "FFmpeg Stream" };
-    }
     const q = selectedQuality;
+    if (!probeData) {
+      return {
+        ffmpeg: true,
+        modeKey: "ffmpeg",
+        shortTag: "FFmpeg",
+        modeLabel: "FFmpeg Stream",
+        processWhere: "RAM Pipe Stream (0 Temp Disk Files)"
+      };
+    }
+
     const audioTracks = probeData.audioTracks || [];
     const defaultIdx = Math.max(0, audioTracks.findIndex(t => t.isDefault));
     const wantsAltAudio = audioTracks.length > 1 && selectedAudioIndex !== defaultIdx && selectedAudioIndex >= 0;
     const wantsMute = selectedAudioIndex < 0 && audioTracks.length > 0;
+    const isAuto = q === "auto";
+    const effQ = isAuto && autoForcedTier ? autoForcedTier : q;
 
-    if (q === "direct") {
-      return { ffmpeg: false, modeLabel: "Direct Play" };
+    if (effQ === "direct") {
+      return {
+        ffmpeg: false,
+        modeKey: "direct",
+        shortTag: "Direct",
+        modeLabel: "Direct Raw (No FFmpeg)",
+        processWhere: "Phone Browser/GPU Decode (RAM cache only, 0 Server CPU)"
+      };
     }
-    if (q === "auto" && probeData.canDirectPlay && !wantsAltAudio && !wantsMute) {
-      return { ffmpeg: false, modeLabel: "Direct Play (Native)" };
+    if (effQ === "auto" && probeData.canDirectPlay && !wantsAltAudio && !wantsMute) {
+      return {
+        ffmpeg: false,
+        modeKey: "direct",
+        shortTag: "Auto:Direct",
+        modeLabel: "Auto \u2192 Direct Play",
+        processWhere: "Phone Browser/GPU Decode (RAM cache only, 0 FFmpeg)"
+      };
     }
     if (!probeData.toolsAvailable) {
-      return { ffmpeg: false, modeLabel: "Direct Raw (No FFmpeg)" };
+      return {
+        ffmpeg: false,
+        modeKey: "direct",
+        shortTag: "Direct",
+        modeLabel: "Direct Raw (No FFmpeg)",
+        processWhere: "Phone Browser/GPU Decode (RAM cache only)"
+      };
     }
-    if ((q === "auto" || q === "remux") && probeData.canRemuxVideoCopy) {
-      return { ffmpeg: true, modeLabel: "Smart Remux (H.264 + AAC)" };
+    if ((effQ === "auto" || effQ === "remux") && probeData.canRemuxVideoCopy) {
+      return {
+        ffmpeg: true,
+        modeKey: "remux",
+        shortTag: isAuto ? "Auto:Remux" : "Original",
+        modeLabel: isAuto ? "Auto \u2192 Smart Remux (Copy+AAC)" : "Original Copy (Remux)",
+        processWhere: "RAM Pipe (Video Copy + Audio AAC, 0 Temp Storage)"
+      };
     }
+
+    const qTag = effQ === "auto" ? "H.264" : effQ.toUpperCase();
     return {
       ffmpeg: true,
-      modeLabel: q === "auto" ? "Live H.264 + AAC" : "Transcode " + q.toUpperCase()
+      modeKey: "transcode",
+      shortTag: isAuto ? ("Auto:" + qTag) : qTag,
+      modeLabel: isAuto ? ("Auto \u2192 Live " + qTag + " Transcode") : ("Transcode " + qTag),
+      processWhere: "CPU + RAM Pipe (Live " + qTag + " + AAC, 0 Temp Storage)"
     };
+  }
+
+  function updateRuntimeModeUi(strategy) {
+    currentStrategy = strategy;
+    modeChipEl.textContent = strategy.modeLabel;
+    renderSpeedHud(smoothedBps);
+
+    if (lastAnnouncedMode && lastAnnouncedMode !== strategy.modeLabel) {
+      lastSwitchNote = lastAnnouncedMode + " \u2192 " + strategy.modeLabel;
+      showGestureToast("Mode: " + strategy.modeLabel);
+      modeChipEl.classList.add("mode-changed");
+      clearTimeout(modeFlashTimer);
+      modeFlashTimer = setTimeout(() => {
+        modeChipEl.classList.remove("mode-changed");
+      }, 2200);
+    }
+    lastAnnouncedMode = strategy.modeLabel;
+
+    if (runtimeModeNoteEl) {
+      runtimeModeNoteEl.textContent =
+        "Active: " + strategy.modeLabel +
+        "  \u2022  Process: " + strategy.processWhere +
+        (lastSwitchNote ? ("  \u2022  Last Switch: " + lastSwitchNote) : "");
+    }
   }
 
   function startPlaybackAt(startSec, autoplay) {
     hideError();
-    resetSpeedTracker();
     const strategy = decideStreamStrategy();
     isFfmpegMode = strategy.ffmpeg;
-    modeChipEl.textContent = strategy.modeLabel;
+    updateRuntimeModeUi(strategy);
+    resetSpeedTracker();
 
+    const effQuality = (selectedQuality === "auto" && autoForcedTier) ? autoForcedTier : selectedQuality;
     const rate = parseFloat(selectSpeed.value) || 1;
     const prevPaused = videoEl.paused;
 
@@ -484,7 +565,7 @@
         "/api/shttps-media/stream?path=" + encodeURIComponent(mediaPath) +
         "&audio=" + encodeURIComponent(String(selectedAudioIndex)) +
         "&start=" + clampedStart.toFixed(2) +
-        "&quality=" + encodeURIComponent(selectedQuality) +
+        "&quality=" + encodeURIComponent(effQuality) +
         "&sid=" + encodeURIComponent(streamSessionId) +
         "&_t=" + Date.now();
       setBuffering(true, clampedStart > 0 ? ("Seeking to " + formatTime(clampedStart) + "...") : "Starting FFmpeg stream...");
@@ -826,6 +907,7 @@
 
   selectAudio.addEventListener("change", () => {
     selectedAudioIndex = parseInt(selectAudio.value, 10);
+    autoForcedTier = null;
     const cur = getEffectiveCurrentTime();
     showGestureToast("Switching audio track...");
     startPlaybackAt(cur, true);
@@ -837,6 +919,7 @@
 
   selectQuality.addEventListener("change", () => {
     selectedQuality = selectQuality.value;
+    autoForcedTier = null;
     const cur = getEffectiveCurrentTime();
     startPlaybackAt(cur, true);
   });
@@ -1144,11 +1227,17 @@
   });
   videoEl.addEventListener("error", () => {
     const code = videoEl.error ? videoEl.error.code : 0;
-    if (isFfmpegMode && selectedQuality === "auto" && (!probeData || !probeData.canRemuxVideoCopy)) {
-      selectedQuality = "720p";
-      selectQuality.value = "720p";
-      startPlaybackAt(getEffectiveCurrentTime(), true);
-      return;
+    if (selectedQuality === "auto" && probeData && probeData.toolsAvailable) {
+      if (!isFfmpegMode) {
+        autoForcedTier = probeData.canRemuxVideoCopy ? "remux" : "720p";
+        startPlaybackAt(getEffectiveCurrentTime(), true);
+        return;
+      }
+      if (currentStrategy.modeKey === "remux") {
+        autoForcedTier = "720p";
+        startPlaybackAt(getEffectiveCurrentTime(), true);
+        return;
+      }
     }
     showError("Browser video error (code " + code + "). Try Force Transcode or Play Direct Raw.");
   });
