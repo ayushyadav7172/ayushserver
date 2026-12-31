@@ -23,7 +23,10 @@ class StudioUiSchemaTest {
         val config = LiveConfig.validate(file.readText(),48)
         assertEquals("#C32D40",config.getJSONObject("live").getJSONObject("views").getJSONObject("btnSimpleStart").getString("background"))
         assertTrue(runCatching { LiveConfig.validate(file.readText(),47) }.isFailure)
-        for (bad in listOf(file.readText().replace("#C32D40","red"),file.readText().replace("\"chart\"","\"unknown\""))) {
+        for (bad in listOf(file.readText().replace("#C32D40","red"),org.json.JSONObject(file.readText()).apply {
+            getJSONObject("live").getJSONObject("pages").getJSONObject("monitor")
+                .getJSONArray("children").put(org.json.JSONObject().put("type","unknown"))
+        }.toString())) {
             assertTrue(runCatching { LiveConfig.validate(bad,48) }.isFailure)
         }
         assertEquals("#087669", schema.theme.switchOnColor)

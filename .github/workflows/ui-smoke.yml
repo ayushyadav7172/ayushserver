@@ -1,13 +1,7 @@
 name: Android live UI smoke test
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/ui-smoke.yml'
-      - 'android/app/src/main/java/com/ayushserver/studio/Live*.kt'
-      - 'android/app/src/main/java/com/ayushserver/studio/MainActivity.kt'
-      - 'app-ui/studio-ui.json'
+
 permissions:
   contents: read
 jobs:

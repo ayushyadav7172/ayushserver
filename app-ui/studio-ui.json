@@ -271,12 +271,476 @@
       "edtSimpleAuthPass": {}
     },
     "light": {
-      "statusColor": "#F2F5F7",
-      "navigationColor": "#FFFFFF"
+      "statusColor": "#F3F6F8",
+      "navigationColor": "#FFFFFF",
+      "card": {
+        "background": "#FFFFFF",
+        "stroke": "#C4CFD8",
+        "strokeWidth": 1,
+        "radius": 17
+      },
+      "text": {
+        "foreground": "#101D29"
+      },
+      "button": {
+        "background": "#EAF2F5",
+        "foreground": "#101D29",
+        "pressed": "#C9DEE6",
+        "stroke": "#93A9B5",
+        "strokeWidth": 1,
+        "radius": 12,
+        "height": 48,
+        "size": 14,
+        "bold": true
+      },
+      "switch": {
+        "foreground": "#101D29",
+        "onColor": "#006452",
+        "offColor": "#596975"
+      },
+      "views": {
+        "mainScreen": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "AppSettingsScreen": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "UpdateManagerScreen": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "LogsScreen": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "ToolsScreen": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "WebViewScreen": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "tabHome": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "tabLogs": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "tabDashboard": {
+          "background": "#F3F6F8",
+          "radius": 0
+        },
+        "bottomNav": {
+          "background": "#FFFFFF",
+          "radius": 0
+        },
+        "txtSubtitle": {
+          "foreground": "#37495B",
+          "size": 14
+        },
+        "txtSimpleStatusDetail": {
+          "foreground": "#37495B",
+          "size": 14
+        },
+        "txtSimpleRootDir": {
+          "foreground": "#006452",
+          "size": 14
+        },
+        "txtUpdateStatus": {
+          "foreground": "#37495B",
+          "size": 14
+        },
+        "txtAppSettingsInfo": {
+          "foreground": "#37495B",
+          "size": 14
+        },
+        "txtSimplePortBadge": {
+          "background": "#EAF2F5",
+          "foreground": "#101D29",
+          "bold": true,
+          "radius": 9
+        },
+        "txtAppTitle": {
+          "foreground": "#101D29",
+          "bold": true,
+          "size": 24
+        },
+        "txtSimpleStatusTitle": {
+          "foreground": "#101D29",
+          "size": 21
+        },
+        "txtMainLogsOutput": {
+          "foreground": "#101D29",
+          "background": "#FFFFFF",
+          "radius": 10,
+          "size": 14
+        },
+        "txtLogsOutput": {
+          "foreground": "#101D29"
+        },
+        "radioThemeBlack": {
+          "text": "AMOLED Black"
+        },
+        "btnSimpleStart": {
+          "background": "#BA1930",
+          "foreground": "#FFFFFF",
+          "pressed": "#8E1024",
+          "strokeWidth": 0,
+          "stroke": "#BA1930",
+          "icon": "play"
+        },
+        "btnSimpleStop": {
+          "background": "#AA1930",
+          "foreground": "#FFFFFF",
+          "pressed": "#850D20",
+          "strokeWidth": 0,
+          "stroke": "#AA1930"
+        },
+        "btnSyncUiHeader": {
+          "background": "#006452",
+          "foreground": "#FFFFFF",
+          "pressed": "#004B40",
+          "stroke": "#006452",
+          "strokeWidth": 0
+        },
+        "btnSimpleSaveConfig": {
+          "background": "#006452",
+          "foreground": "#FFFFFF",
+          "pressed": "#004B40",
+          "stroke": "#006452",
+          "strokeWidth": 0,
+          "icon": "save"
+        },
+        "btnOpenSimpleWebUi": {
+          "background": "#006452",
+          "foreground": "#FFFFFF",
+          "pressed": "#004B40",
+          "stroke": "#006452",
+          "strokeWidth": 0
+        },
+        "btnCheckUpdates": {
+          "background": "#006452",
+          "foreground": "#FFFFFF",
+          "pressed": "#004B40",
+          "stroke": "#006452",
+          "strokeWidth": 0
+        },
+        "btnSimplePickSaf": {
+          "background": "#006452",
+          "foreground": "#FFFFFF",
+          "pressed": "#004B40",
+          "stroke": "#006452",
+          "strokeWidth": 0,
+          "icon": "folder"
+        },
+        "btnSimpleRestart": {
+          "background": "#EAF2F5",
+          "foreground": "#101D29",
+          "pressed": "#C9DEE6",
+          "stroke": "#93A9B5",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "refresh"
+        },
+        "btnSimpleRefreshIps": {
+          "background": "#FFFFFF",
+          "foreground": "#006452",
+          "stroke": "#FFFFFF",
+          "strokeWidth": 0
+        },
+        "settings": {
+          "background": "#EAF2F5",
+          "foreground": "#101D29",
+          "pressed": "#C9DEE6",
+          "stroke": "#93A9B5",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "settings"
+        },
+        "about": {
+          "background": "#EAF2F5",
+          "foreground": "#101D29",
+          "pressed": "#C9DEE6",
+          "stroke": "#93A9B5",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "info"
+        },
+        "updates": {
+          "background": "#EAF2F5",
+          "foreground": "#101D29",
+          "pressed": "#C9DEE6",
+          "stroke": "#93A9B5",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "refresh"
+        },
+        "history": {
+          "background": "#EAF2F5",
+          "foreground": "#101D29",
+          "pressed": "#C9DEE6",
+          "stroke": "#93A9B5",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "help"
+        }
+      }
     },
     "dark": {
-      "statusColor": "#0C141A",
-      "navigationColor": "#152129"
+      "statusColor": "#000000",
+      "navigationColor": "#000000",
+      "card": {
+        "background": "#000000",
+        "stroke": "#414951",
+        "strokeWidth": 1,
+        "radius": 17
+      },
+      "text": {
+        "foreground": "#FAFAFA"
+      },
+      "button": {
+        "background": "#141B20",
+        "foreground": "#FAFAFA",
+        "pressed": "#28363E",
+        "stroke": "#53636A",
+        "strokeWidth": 1,
+        "radius": 12,
+        "height": 48,
+        "size": 14,
+        "bold": true
+      },
+      "switch": {
+        "foreground": "#FAFAFA",
+        "onColor": "#087B68",
+        "offColor": "#586673"
+      },
+      "views": {
+        "mainScreen": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "AppSettingsScreen": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "UpdateManagerScreen": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "LogsScreen": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "ToolsScreen": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "WebViewScreen": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "tabHome": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "tabLogs": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "tabDashboard": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "bottomNav": {
+          "background": "#000000",
+          "radius": 0
+        },
+        "txtSubtitle": {
+          "foreground": "#CED6DE",
+          "size": 14
+        },
+        "txtSimpleStatusDetail": {
+          "foreground": "#CED6DE",
+          "size": 14
+        },
+        "txtSimpleRootDir": {
+          "foreground": "#7DEAD1",
+          "size": 14
+        },
+        "txtUpdateStatus": {
+          "foreground": "#CED6DE",
+          "size": 14
+        },
+        "txtAppSettingsInfo": {
+          "foreground": "#CED6DE",
+          "size": 14
+        },
+        "txtSimplePortBadge": {
+          "background": "#141B20",
+          "foreground": "#FAFAFA",
+          "bold": true,
+          "radius": 9
+        },
+        "txtAppTitle": {
+          "foreground": "#FAFAFA",
+          "bold": true,
+          "size": 24
+        },
+        "txtSimpleStatusTitle": {
+          "foreground": "#FAFAFA",
+          "size": 21
+        },
+        "txtMainLogsOutput": {
+          "foreground": "#FAFAFA",
+          "background": "#000000",
+          "radius": 10,
+          "size": 14
+        },
+        "txtLogsOutput": {
+          "foreground": "#FAFAFA"
+        },
+        "radioThemeBlack": {
+          "text": "AMOLED Black"
+        },
+        "btnSimpleStart": {
+          "background": "#BA1930",
+          "foreground": "#FFFFFF",
+          "pressed": "#8E1024",
+          "strokeWidth": 0,
+          "stroke": "#BA1930",
+          "icon": "play"
+        },
+        "btnSimpleStop": {
+          "background": "#AA1930",
+          "foreground": "#FFFFFF",
+          "pressed": "#850D20",
+          "strokeWidth": 0,
+          "stroke": "#AA1930"
+        },
+        "btnSyncUiHeader": {
+          "background": "#7DEAD1",
+          "foreground": "#00281F",
+          "pressed": "#45C9AD",
+          "stroke": "#7DEAD1",
+          "strokeWidth": 0
+        },
+        "btnSimpleSaveConfig": {
+          "background": "#7DEAD1",
+          "foreground": "#00281F",
+          "pressed": "#45C9AD",
+          "stroke": "#7DEAD1",
+          "strokeWidth": 0,
+          "icon": "save"
+        },
+        "btnOpenSimpleWebUi": {
+          "background": "#7DEAD1",
+          "foreground": "#00281F",
+          "pressed": "#45C9AD",
+          "stroke": "#7DEAD1",
+          "strokeWidth": 0
+        },
+        "btnCheckUpdates": {
+          "background": "#7DEAD1",
+          "foreground": "#00281F",
+          "pressed": "#45C9AD",
+          "stroke": "#7DEAD1",
+          "strokeWidth": 0
+        },
+        "btnSimplePickSaf": {
+          "background": "#7DEAD1",
+          "foreground": "#00281F",
+          "pressed": "#45C9AD",
+          "stroke": "#7DEAD1",
+          "strokeWidth": 0,
+          "icon": "folder"
+        },
+        "btnSimpleRestart": {
+          "background": "#141B20",
+          "foreground": "#FAFAFA",
+          "pressed": "#28363E",
+          "stroke": "#53636A",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "refresh"
+        },
+        "btnSimpleRefreshIps": {
+          "background": "#000000",
+          "foreground": "#7DEAD1",
+          "stroke": "#000000",
+          "strokeWidth": 0
+        },
+        "settings": {
+          "background": "#141B20",
+          "foreground": "#FAFAFA",
+          "pressed": "#28363E",
+          "stroke": "#53636A",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "settings"
+        },
+        "about": {
+          "background": "#141B20",
+          "foreground": "#FAFAFA",
+          "pressed": "#28363E",
+          "stroke": "#53636A",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "info"
+        },
+        "updates": {
+          "background": "#141B20",
+          "foreground": "#FAFAFA",
+          "pressed": "#28363E",
+          "stroke": "#53636A",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "refresh"
+        },
+        "history": {
+          "background": "#141B20",
+          "foreground": "#FAFAFA",
+          "pressed": "#28363E",
+          "stroke": "#53636A",
+          "strokeWidth": 1,
+          "radius": 12,
+          "height": 48,
+          "size": 14,
+          "bold": true,
+          "icon": "help"
+        }
+      }
     },
     "pages": {
       "monitor": {
@@ -286,7 +750,31 @@
             "type": "button",
             "text": "Live details",
             "action": "open_webview:/shttps-static-public/status/monitor.html",
-            "icon": "info"
+            "icon": "info",
+            "light": {
+              "background": "#EAF2F5",
+              "foreground": "#101D29",
+              "pressed": "#C9DEE6",
+              "stroke": "#93A9B5",
+              "strokeWidth": 1,
+              "radius": 12,
+              "height": 56,
+              "size": 16,
+              "bold": true,
+              "icon": "info"
+            },
+            "dark": {
+              "background": "#141B20",
+              "foreground": "#FAFAFA",
+              "pressed": "#28363E",
+              "stroke": "#53636A",
+              "strokeWidth": 1,
+              "radius": 12,
+              "height": 56,
+              "size": 16,
+              "bold": true,
+              "icon": "info"
+            }
           }
         ]
       },
