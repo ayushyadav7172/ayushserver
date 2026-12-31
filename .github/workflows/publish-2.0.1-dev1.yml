@@ -1,0 +1,44 @@
+name: Publish signed AyushServer 2.0.1-dev1
+on:
+  push:
+    branches: [main]
+    paths: ['release/2.0.1-dev1/offline-signature.patch']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.repository == 'ayushyadav7172/ayushserver'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            release
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52950229896
+          github-token: ${{ github.token }}
+          name: AyushServer-Android-ARM64
+          path: dist
+      - name: Apply offline signing changes and verify the exact APK
+        working-directory: dist
+        run: |
+          set -eu
+          echo "e173a97ecee0ffd1952e8b60aa90433b6d633fed91c15512a8578097d1db8b1c  AyushServer-release.apk" | sha256sum -c -
+          git -C .. apply --no-index --directory=dist -p2 release/2.0.1-dev1/offline-signature.patch
+          echo "1bf97a92c1b497d0b5f93679450b4a5bc49d57a336a8d97d001c3dcb78cbb4e3  AyushServer-release.apk" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$SIGNER" verify --print-certs AyushServer-release.apk > cert.txt
+          cat cert.txt
+          tr -d ': ' < cert.txt | grep -Fi '0235c29d4d058d71f6b8100181d6761b1da1e881cdd633ad6f9e1d00a1e6298a'
+      - name: Publish stable release from tested main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.0.1-dev1 dist/AyushServer-release.apk dist/SHA256SUMS.txt \
+            --repo ayushyadav7172/ayushserver --target 97781f32b3f13b407f88090ab2f0d2082801eb15 --latest \
+            --title 'AyushServer v2.0.1-dev1 (Stable)' \
+            --notes-file release/2.0.1-dev1/notes.md
