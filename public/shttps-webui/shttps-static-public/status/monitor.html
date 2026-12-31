@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live details · AyushServer</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f5f7;--paper:#fff;--ink:#142731;--sub:#506371;--rule:#dae4e8;--accent:#08695e;--blue:#275baf}
+@media(prefers-color-scheme:dark){:root{--bg:#0c141a;--paper:#152129;--ink:#edf5f8;--sub:#b1c4cc;--rule:#304751;--accent:#76d9c6;--blue:#97cdff}}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif;margin:auto;max-width:620px;padding:18px 15px 32px;font-variant-numeric:tabular-nums}
+header,h2,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:-.6px}h2{font-size:17px}strong{font-size:23px;color:var(--tone)}button{background:var(--accent);color:var(--paper);border:0;border-radius:12px;font:inherit;font-weight:600;min-height:48px;padding:0 15px}
+section{--tone:var(--accent);background:var(--paper);border-radius:18px;border:1px solid var(--rule);margin:14px 0;padding:16px}section:nth-child(2){--tone:var(--blue)}
+p,span{color:var(--sub)}p{font-size:13px;margin-top:6px}.row{padding:7px 0;flex-wrap:wrap}.row b{font-weight:600}
+.track{background:var(--rule);height:9px;border-radius:12px;overflow:hidden;margin:10px 0}.fill{background:var(--tone);height:100%}
+</style>
+<header><h1>Live details</h1><button id="refresh">Refresh</button></header>
+<p id="stamp" role="status">Reading device data…</p>
+<main></main>
+<script>
+const main=document.querySelector('main'),stamp=document.querySelector('#stamp'),button=document.querySelector('#refresh');
+function el(parent,tag,text,cls){
+ const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;parent.appendChild(n);return n;
+}
+function card(title,pct){
+ const box=el(main,'section'),h=el(box,'h2',title);
+ if(Number.isFinite(pct)&&pct>=0&&pct<=100){
+  el(h,'strong',Number(pct.toFixed(1))+'%');
+  el(el(box,'div',null,'track'),'div',null,'fill').style.width=pct+'%';
+ }
+ return box;
+}
+function row(box,key,value){
+ const line=el(box,'div',null,'row');el(line,'span',key);el(line,'b',value);
+}
+function space(title,total,free,note){
+ const valid=Number.isFinite(total)&&total>0&&Number.isFinite(free)&&free>=0&&free<=total;
+ const pct=valid?100*(total-free)/total:null;
+ const box=card(title,pct);
+ if(valid){
+  const gb=n=>(n/1e9).toFixed(2)+' GB';
+  row(box,'Used',(gb(total-free)+' of '+gb(total)));
+  row(box,'Available',gb(free)+' · '+Number((100-pct).toFixed(1))+'%');
+ }else el(box,'p','Size not reported by Android.');
+ el(box,'p',note);
+}
+function render(data){
+ main.textContent='';
+ const d=data.device||{},s=data.filesystem||{},b=data.battery||{};
+ if(!data.device&&!data.filesystem&&!data.battery)throw Error('Status unavailable. Check your server status permission.');
+ space('RAM used',d.ram_total_bytes,d.ram_available_bytes,'Usable RAM reported by Android. Hardware reserves can reduce the total.');
+ const internal=/^(file:\/\/)?\/(sdcard|storage\/emulated|data\/user|data\/data)(\/|$)/.test(s.storage_path||'');
+ space(internal?'Internal storage used':'Storage used',s.total_space_bytes,s.free_space_bytes,'Volume containing the shared folder. The total excludes reserved space.');
+ const box=card('Battery remaining',b.level_percent);
+ if(!data.battery)el(box,'p','Battery information unavailable.');
+ const label=v=>String(v).replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+ if(b.status)row(box,'Status',label(b.status));
+ if(b.power_source)row(box,'Power source',({none:'Unplugged',ac:'AC',usb:'USB'})[b.power_source]||label(b.power_source));
+ if(Number.isFinite(b.temperature_celsius))row(box,'Temperature',b.temperature_celsius.toFixed(1)+' °C');
+ if(b.health)row(box,'Health',label(b.health));
+ if(b.charge_counter_mah!=null&&b.charge_counter_mah>=0)row(box,'Remaining charge',b.charge_counter_mah+' mAh');
+ if(b.capacity_mah>0)row(box,'Reported capacity',b.capacity_mah+' mAh');
+ if(b.voltage_millivolts>0)row(box,'Voltage',(b.voltage_millivolts/1000).toFixed(2)+' V');
+ if(b.technology)row(box,'Technology',b.technology);
+}
+async function update(){
+ if(button.disabled||document.hidden)return;
+ button.disabled=true;
+ try{
+  const r=await fetch('/api/system/status?scopes=device,filesystem,battery',{cache:'no-store'});
+  if(!r.ok||r.redirected)throw Error('Open the server and sign in to view details.');
+  render(await r.json());
+  stamp.textContent='Updated '+new Date().toLocaleTimeString()+' · Refreshes every 5 seconds';
+ }catch(e){stamp.textContent='Not live · '+e.message;}
+ finally{button.disabled=false;}
+}
+button.onclick=update;document.addEventListener('visibilitychange',update);update();setInterval(update,5000);
+</script>
+</html>

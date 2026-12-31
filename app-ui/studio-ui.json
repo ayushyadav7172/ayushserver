@@ -358,6 +358,20 @@
                 "type": "progress",
                 "text": "Battery",
                 "source": "battery"
+              },
+              {
+                "type": "button",
+                "text": "Live details",
+                "action": "open_webview:/shttps-static-public/status/monitor.html",
+                "icon": "info"
+              },
+              {
+                "type": "text",
+                "text": "Start the server to see GB and battery details.",
+                "size": 13,
+                "visibleWhen": {
+                  "serverStatus": "STOPPED"
+                }
               }
             ]
           },
@@ -371,7 +385,7 @@
               },
               {
                 "type": "button",
-                "text": "Details",
+                "text": "Server info",
                 "action": "page:details"
               }
             ]
