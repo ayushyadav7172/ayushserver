@@ -283,66 +283,13 @@
         "title": "Monitor",
         "children": [
           {
-            "type": "card",
-            "children": [
-              {
-                "type": "text",
-                "text": "SERVER",
-                "bold": true,
-                "size": 12,
-                "foreground": "#087669",
-                "dark": {
-                  "foreground": "#76D9C6"
-                }
-              },
-              {
-                "type": "metric",
-                "text": "{status}  ·  Port {port}",
-                "bold": true
-              },
-              {
-                "type": "text",
-                "text": "{network}  /  Sign-in: {auth}"
-              },
-              {
-                "type": "text",
-                "text": "{folder}",
-                "size": 13
-              },
-              {
-                "type": "button",
-                "text": "Share address",
-                "action": "share:url",
-                "visibleWhen": {
-                  "serverStatus": "RUNNING",
-                  "lan": true
-                },
-                "icon": "share"
-              }
-            ]
-          },
-          {
             "type": "button",
             "text": "Live details",
             "action": "open_webview:/shttps-static-public/status/monitor.html",
             "icon": "info"
-          },
-          {
-            "type": "row",
-            "children": [
-              {
-                "type": "button",
-                "text": "Activity log",
-                "action": "open_tab:logs"
-              },
-              {
-                "type": "button",
-                "text": "Server info",
-                "action": "page:details"
-              }
-            ]
           }
-        ]
+        ],
+        "openOnSelect": true
       },
       "details": {
         "title": "Server details",
