@@ -20,7 +20,106 @@ const TABLE_COLUMNS = [
   { sort: "size", label: "Size", className: "table-file-size" }
 ];
 
-const THUMBNAIL_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "bmp", "tga", "avi", "mp4", "3gp"];
+// The installed Android server generates small image/video thumbnails (Android 10+).
+// Other types stay as icons rather than downloading their full contents.
+const THUMBNAIL_EXTENSIONS = new Set([
+  "jpg", "jpeg", "png", "gif", "bmp", "tga", "webp", "heic", "heif", "avif", "tiff", "tif", "ico",
+  "mp4", "m4v", "mkv", "avi", "mov", "webm", "flv", "wmv", "ts", "m2ts", "mts", "3gp", "mpg",
+  "mpeg", "vob", "ogv", "divx", "rmvb"
+]);
+const PREVIEW_LIMIT = 2;
+const previewJobs = new Map();
+let previewObserver = null;
+let activePreviews = 0;
+
+function previewsEnabled() {
+  let control = document.getElementById("show-previews");
+  return !!control && control.checked;
+}
+
+function onPreviewPreferenceChange(control) {
+  localStorage.setItem("ayushserver-file-previews", control.checked ? "on" : "off");
+  renderFileList();
+}
+
+function clearPreviewQueue() {
+  if (previewObserver) previewObserver.disconnect();
+  previewObserver = null;
+  previewJobs.clear();
+}
+
+function scanVisiblePreviews() {
+  if (!previewObserver) {
+    for (let [slot, job] of previewJobs) {
+      let r = slot.getBoundingClientRect();
+      job.visible = r.bottom >= -120 && r.top <= window.innerHeight + 120;
+    }
+  }
+  pumpPreviews();
+}
+
+function queuePreview(slot, file, path) {
+  let ext = file.name.split(".").pop().toLowerCase();
+  if (!previewsEnabled() || file.directory || !THUMBNAIL_EXTENSIONS.has(ext)) return;
+  if (!previewObserver && "IntersectionObserver" in window) {
+    previewObserver = new IntersectionObserver(entries => {
+      for (let entry of entries) {
+        let job = previewJobs.get(entry.target);
+        if (job) job.visible = entry.isIntersecting;
+      }
+      pumpPreviews();
+    }, { rootMargin: "120px 0px" });
+  }
+  previewJobs.set(slot, { path, visible: false, video: VIDEO_EXTENSIONS.has(ext) });
+  if (previewObserver) previewObserver.observe(slot);
+}
+
+function pumpPreviews() {
+  if (document.hidden || !previewsEnabled()) return;
+  for (let [slot, job] of previewJobs) {
+    if (activePreviews >= PREVIEW_LIMIT) return;
+    if (!slot.isConnected || !job.visible) continue;
+    previewJobs.delete(slot);
+    if (previewObserver) previewObserver.unobserve(slot);
+    activePreviews++;
+    let img = document.createElement("img");
+    img.className = "file-preview-img";
+    img.alt = "";
+    img.decoding = "async";
+    let done = false;
+    let timer;
+    function finish(ok) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      img.onload = img.onerror = null;
+      activePreviews--;
+      if (ok && slot.isConnected) {
+        slot.classList.add("has-preview");
+        if (job.video) slot.classList.add("is-video-preview");
+      } else {
+        // On unsupported/corrupt media, retain the original type icon. Never fetch the full file.
+        img.removeAttribute("src");
+        img.remove();
+      }
+      pumpPreviews();
+    }
+    img.onload = () => finish(true);
+    img.onerror = () => finish(false);
+    timer = setTimeout(() => finish(false), 25000);
+    slot.appendChild(img);
+    // Include only the authenticated server's existing thumbnail endpoint, not the file URL.
+    img.src = "/api/file/thumbnail?path=" + encodeURIComponent(job.path);
+  }
+}
+
+function createPreviewSlot(file, path, iconSize) {
+  let slot = document.createElement("div");
+  slot.className = "file-preview-slot";
+  slot.appendChild(createFileTypeIcon(file, iconSize));
+  queuePreview(slot, file, path);
+  return slot;
+}
 
 const MEDIA_PLAYER_EXTENSIONS = new Set([
   "mp4", "m4v", "mkv", "avi", "mov", "webm", "flv", "wmv", "ts", "m2ts",
@@ -252,6 +351,7 @@ function updateStatus() {
 
 function renderFileList() {
   let container = document.getElementById("files-container");
+  clearPreviewQueue();
   container.innerHTML = "";
   let viewMode = getViewMode();
   container.dataset.viewMode = viewMode;
@@ -314,7 +414,8 @@ function renderFileList() {
       let div = document.createElement("div");
       div.className = viewMode === "icons" ? "icon-cell" : "list-cell";
       if (file.directory) div.classList.add("folder");
-      div.appendChild(createFileTypeIcon(file, viewMode === "icons" ? 52 : 22));
+      if (viewMode === "icons") div.appendChild(createPreviewSlot(file, path, 52));
+      else div.appendChild(createFileTypeIcon(file, 22));
       let nameSpan = document.createElement("span");
       nameSpan.className = "file-item-name";
       nameSpan.textContent = file.name === ".." ? "Parent folder" : file.name;
@@ -348,6 +449,7 @@ function renderFileList() {
   if (dropHint) dropHint.style.display = !loadingListing && !listingError && !hasItems && allowEditing && deviceHasPointer ? "block" : "none";
   renderSidebar();
   updateButtonStates();
+  scanVisiblePreviews();
 }
 
 /** The clickable header of the table view, one cell per sortable column. */
@@ -372,34 +474,9 @@ function createTableCaption() {
 function appendGridCardContent(a, file, path) {
   a.classList.add("grid-card");
   let mediaWrapper = document.createElement("div");
-  mediaWrapper.classList.add("grid-card-media");
+  mediaWrapper.className = "grid-card-media";
+  mediaWrapper.appendChild(createPreviewSlot(file, path, 56));
   a.appendChild(mediaWrapper);
-
-  if (file.directory) {
-    let folderPlaceholder = document.createElement("div");
-    folderPlaceholder.classList.add("grid-folder-placeholder");
-    folderPlaceholder.appendChild(createFileTypeIcon(file, 56));
-    mediaWrapper.appendChild(folderPlaceholder);
-  } else {
-    let fileExt = file.name.includes(".") ? file.name.split('.').pop().toLowerCase() : "";
-    if (THUMBNAIL_EXTENSIONS.includes(fileExt)) {
-      let thumbnail = document.createElement("img");
-      thumbnail.loading = "lazy";
-      thumbnail.alt = "";
-      thumbnail.src = "/api/file/thumbnail?path=" + encodeURIComponent(path);
-      thumbnail.classList.add("grid-file-thumbnail");
-      thumbnail.addEventListener('error', function (e) {
-        e.target.src = "/shttps-static-public/file-browser/broken-thumbnail.png";
-        thumbnail.style["object-fit"] = "contain";
-      }, { once: true });
-      mediaWrapper.appendChild(thumbnail);
-    } else {
-      let fileEXTDiv = document.createElement("div");
-      fileEXTDiv.appendChild(createFileTypeIcon(file, 48));
-      fileEXTDiv.classList.add("grid-file-ext");
-      mediaWrapper.appendChild(fileEXTDiv);
-    }
-  }
 
   let fileNameOverlay = document.createElement("div");
   fileNameOverlay.textContent = file.name === ".." ? "Parent folder" : file.name;
@@ -1144,6 +1221,14 @@ function onPageLoad() {
   });
 
   allowEditing = document.getElementById("files") != null;
+  let previewControl = document.getElementById("show-previews");
+  if (previewControl) previewControl.checked = localStorage.getItem("ayushserver-file-previews") !== "off";
+  document.addEventListener("visibilitychange", scanVisiblePreviews);
+  // IntersectionObserver is available in modern and Windows 7-era Chromium; retain a scroll fallback.
+  if (!("IntersectionObserver" in window)) {
+    window.addEventListener("scroll", scanVisiblePreviews, { passive: true });
+    window.addEventListener("resize", scanVisiblePreviews);
+  }
   setFileTheme(localStorage.getItem("ayushserver-file-theme") || "auto");
   let colorPreference = window.matchMedia("(prefers-color-scheme: dark)");
   if (colorPreference.addEventListener) colorPreference.addEventListener("change", () => {

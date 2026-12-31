@@ -191,8 +191,15 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible), select:focus:not(
 .icon-archive { color: var(--file-archive); }
 .icon-code { color: var(--file-code); }
 .file-checkbox { flex: 0 0 auto; width: 19px; height: 19px; margin: 5px 4px; accent-color: var(--shttps-accent); cursor: pointer; }
-.icon-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 13px 12px 9px; min-height: 116px; height: 116px; }
-.icon-cell .file-type-icon { margin-bottom: 8px; }
+.icon-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 22px 8px 7px; min-height: 136px; height: 136px; }
+.icon-cell .file-preview-slot { width: 100%; max-width: 102px; height: 65px; flex: 0 0 65px; margin-bottom: 7px; }
+.file-preview-slot { position: relative; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.file-preview-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 4px; visibility: hidden; }
+.file-preview-slot.has-preview > .file-type-icon { visibility: hidden; }
+.file-preview-slot.has-preview > .file-preview-img { visibility: visible; }
+.file-preview-slot.is-video-preview::after { content: "▶"; position: absolute; bottom: 4px; right: 5px; color: #fff; background: rgba(0,0,0,.75); border-radius: 4px; padding: 2px 5px; font-size: 10px; pointer-events: none; }
+.preview-option { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; margin-left: 9px; color: var(--shttps-text); white-space: nowrap; font-size: 12px; cursor: pointer; }
+.preview-option input { width: 16px; height: 16px; accent-color: var(--shttps-accent); margin: 0; }
 .file-item-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .icon-cell .file-item-name { line-height: 17px; height: 34px; max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .file-more { border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 0; color: var(--shttps-text-muted); font: 700 21px/1 Arial,sans-serif; width: 32px; height: 32px; flex: 0 0 32px; cursor: pointer; }
@@ -212,11 +219,10 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible), select:focus:not(
    combine the previous background with the new foreground on touch browsers. */
 .menu-button, .header-icon-button, #actionbar .action-button { transition: none; }
 
-/* Optional gallery uses the existing thumbnail endpoint; icons never request thumbnails. */
+/* Gallery and Icons share the same bounded, lazy thumbnail loader. */
 .grid-card { display: flex; flex-direction: column; height: 163px; }
 .grid-card-media { display: flex; flex: 1 1 auto; justify-content: center; align-items: center; min-height: 0; overflow: hidden; padding: 9px; }
-.grid-file-thumbnail { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 3px; }
-.grid-folder-placeholder, .grid-file-ext { display: flex; align-items: center; justify-content: center; }
+.grid-card-media .file-preview-slot { width: 100%; height: 100%; }
 .grid-file-name { flex: 0 0 auto; max-height: 39px; padding: 5px 8px 8px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Details view: the four columns share widths and remain aligned. */
@@ -261,6 +267,7 @@ body.drag-active::after { content: "Drop files or folders to upload"; position: 
   .form_radio_group label { padding: 4px 6px; min-height: 32px; }
   .form_radio_group label svg, .view-symbol { margin-right: 0; }
   .view-label { display: none; }
+  .preview-option { margin-left: 0; }
   .theme-label { display: none; }
   #actionbar { gap: 5px; }
   #actionbar .action-button { min-height: 35px; padding: 5px 8px; font-size: 12px; }

@@ -10,6 +10,7 @@ const template = fs.readFileSync(path.join(web,"file-browser.html"),"utf8");
 const calls = [];
 let flags = {};
 let delayPath = null;
+let activeThumbs = 0, maxActiveThumbs = 0;
 const mock = {
   "/": [
     {name:"DCIM",directory:true,modified:1735689600000},
@@ -20,7 +21,8 @@ const mock = {
     {name:"Projects",directory:true,modified:1735689600000},
     {name:"report #1.txt",directory:false,length:"21 KB",modified:1735689600000},
     {name:"holiday.mp4",directory:false,length:"820 MB",modified:1735689600000},
-    {name:"cover.jpg",directory:false,length:"4 MB",modified:1735689600000},
+    {name:"cover #1.jpg",directory:false,length:"4 MB",modified:1735689600000},
+    {name:"sample.mkv",directory:false,length:"72 MB",modified:1735689600000},
     {name:"mix.mp3",directory:false,length:"12 MB",modified:1735689600000},
     {name:"archive.zip",directory:false,length:"316 MB",modified:1735689600000},
     {name:"Very long filename to verify wrapping and text overflow.json",directory:false,length:"20 KB",modified:1735689600000}
@@ -53,7 +55,15 @@ const server = http.createServer(async (req,res)=>{
       return;
     }
     if (url.pathname === "/api/file/thumbnail") {
-      res.writeHead(404).end(); return;
+      activeThumbs++;
+      maxActiveThumbs = Math.max(maxActiveThumbs, activeThumbs);
+      await new Promise(r=>setTimeout(r,150));
+      activeThumbs--;
+      if (url.searchParams.get("path").endsWith(".mkv")) {res.writeHead(415).end();return;}
+      // A synthetic preview response, never a real user file.
+      const video = /\.(mp4|mkv)$/i.test(url.searchParams.get("path"));
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="150" viewBox="0 0 240 150"><rect width="240" height="150" fill="#7dc6e0"/><circle cx="185" cy="35" r="17" fill="#ffe27b"/><path d="M0 150V105L70 42l68 68 37-37 65 77Z" fill="'+(video?'#38597d':'#3f865d')+'"/><path d="M0 150 95 107 155 150Z" fill="#235c48"/></svg>';
+      res.writeHead(200,{"Content-Type":"image/svg+xml","Cache-Control":"no-store"}).end(svg);return;
     }
     if (!flags.allowEditing && req.method !== "GET" && url.pathname !== "/api/file/zip") {res.writeHead(403).end("Read only");return;}
     res.writeHead(204).end();return;
@@ -122,11 +132,29 @@ async function run(){
     const on={allowEditing:true,thumbnails_support:true,screenShare:true,dbConnected:true,needAuthBlock:true,hasUser:true,v:"test"};
     let {page,context,errors}=await openPage(browser,base,desktop,on);
     eq(await page.locator("#files-container").getAttribute("data-view-mode"),"icons");
-    eq(await page.locator(".file-item-wrapper").count(),12);
-    assert.match(await page.locator("#item-count").textContent(),/6 folders · 6 files/);
-    eq(calls.filter(x=>x.path==="/api/file/thumbnail").length,0,"Icons should not fetch thumbnails");
+    eq(await page.locator(".file-item-wrapper").count(),13);
+    assert.match(await page.locator("#item-count").textContent(),/6 folders · 7 files/);
+    await page.waitForFunction(()=>document.querySelectorAll(".file-preview-slot.has-preview").length === 2 && activePreviews === 0);
+    eq(await page.locator('a.file-item[title="cover #1.jpg"] .has-preview').count(),1);
+    eq(await page.locator('a.file-item[title="holiday.mp4"] .is-video-preview').count(),1);
+    eq(await page.locator('a.file-item[title="sample.mkv"] img').count(),0);
+    eq(await page.locator('a.file-item[title="sample.mkv"] .icon-video').isVisible(),true);
+    assert.ok(calls.some(x=>x.path==="/api/file/thumbnail" && x.query.path==="/cover #1.jpg"));
+    assert.ok(maxActiveThumbs<=2,"At most two concurrent thumbnail requests");
+    eq(await page.locator('a.file-item[title="report #1.txt"] img').count(),0);
+    await page.locator("#show-previews").uncheck();
+    let before = calls.filter(x=>x.path==="/api/file/thumbnail").length;
+    await page.locator("#refresh-button").click(); await settle(page);
+    await page.waitForTimeout(400);
+    eq(calls.filter(x=>x.path==="/api/file/thumbnail").length,before,"Disabled previews should not make requests");
+    eq(await page.locator(".file-preview-img").count(),0);
+    await page.reload();await settle(page);
+    eq(await page.locator("#show-previews").isChecked(),false,"Preview preference persists");
+    await page.locator("#show-previews").check();
+    await page.waitForFunction(()=>document.querySelectorAll(".file-preview-slot.has-preview").length===2);
     for(const mode of ["light","dark"]){
       await theme(page,mode);await overflow(page);
+      await page.waitForFunction(()=>document.querySelectorAll(".file-preview-slot.has-preview").length===2);
       await page.screenshot({path:path.join(screenshotDir,"desktop-icons-"+mode+".png"),fullPage:true});
       await chooseView(page,"radioTable");
       eq(await page.locator(".table-caption").count(),1);
@@ -186,8 +214,7 @@ async function run(){
     await page.locator("#search-button").click();await settle(page);
     await chooseView(page,"radioGrid");
     // Thumbnail fetch is lazy and may begin after the listing's render promise resolves.
-    await page.locator(".grid-file-thumbnail").first().scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => Array.from(document.querySelectorAll(".grid-file-thumbnail")).some(img => img.complete && img.naturalWidth > 0));
+    await page.waitForFunction(() => document.querySelectorAll(".file-preview-slot.has-preview").length===2);
     assert.ok(calls.some(x=>x.path==="/api/file/thumbnail"));
     await chooseView(page,"radioIcons");
     // Race: a slow earlier directory response must not replace the current folder.
@@ -202,7 +229,7 @@ async function run(){
     // Read-only: no editing controls, including editor, and no optional menus/gallery.
     const off={allowEditing:false,thumbnails_support:false,screenShare:false,dbConnected:false,v:"test"};
     ({page,context,errors}=await openPage(browser,base,desktop,off));
-    eq(await page.locator("#actionbar,#files,#mo-edit-as-text,#mo-rename,#mo-delete,#mm-screen,#mm-database,#radioGrid").count(),0);
+    eq(await page.locator("#actionbar,#files,#mo-edit-as-text,#mo-rename,#mo-delete,#mm-screen,#mm-database,#radioGrid,#show-previews").count(),0);
     for(const mode of ["light","dark"]){
       await theme(page,mode);await overflow(page);
       await page.locator('a.file-item[title="report #1.txt"]').click({button:"right"});
@@ -222,6 +249,7 @@ async function run(){
     eq(await page.locator(".folder-sidebar").isVisible(),false);
     for(const mode of ["light","dark"]){
       await theme(page,mode);await overflow(page);
+      await page.waitForFunction(()=>document.querySelectorAll(".file-preview-slot.has-preview").length>=1);
       await page.screenshot({path:path.join(screenshotDir,"mobile-icons-"+mode+".png"),fullPage:true});
       await chooseView(page,"radioTable");await overflow(page);
       await chooseView(page,"radioIcons");
@@ -236,7 +264,7 @@ async function run(){
     eq(await page.locator('a.file-item[data-parent="true"]').count(),1);
     eq(await page.locator('a.file-item[data-parent="true"]').locator("..").locator(".file-checkbox").count(),0);
     assert.deepEqual(errors,[]);await context.close();
-    console.log("PASS: desktop light/dark icons/list/details/gallery, navigation history, selection, permissions, mock mutations, recursive search, stale response, mobile light/dark and touch");
+    console.log("PASS: desktop light/dark icons/list/details/gallery, navigation history, selection, permissions, mock mutations, recursive search, stale response, mobile light/dark and touch, image/video preview success, unsupported fallback, two-request limit and persistent preview toggle");
   }finally{await browser.close();server.close();}
 }
 run().catch(error=>{console.error(error);server.close();process.exitCode=1;});

@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#f4f6f7">
   <title>Files · AyushServer</title>
   <link rel="stylesheet" href="/shttps-static-public/common.css?v={{v}}">
-  <link rel="stylesheet" href="/shttps-static-public/file-browser/file-browser.css?v={{v}}&amp;ui=explorer-1">
+  <link rel="stylesheet" href="/shttps-static-public/file-browser/file-browser.css?v={{v}}&amp;ui=explorer-2">
   <link rel="icon" type="image/png" href="/shttps-static-public/icon.png?v={{v}}">
   <script src="/shttps-static-public/common.js?v={{v}}"></script>
-  <script src="/shttps-static-public/file-browser/file-browser.js?v={{v}}&amp;ui=explorer-1"></script>
+  <script src="/shttps-static-public/file-browser/file-browser.js?v={{v}}&amp;ui=explorer-2"></script>
 </head>
 
 <body id="root" onload="onPageLoad();" onresize="onPageResize();" ondrop="dropHandler(event);" ondragover="dragOverHandler(event);" ondragenter="dragEnterHandler(event);" ondragleave="dragLeaveHandler(event);">
@@ -76,6 +76,12 @@
       </div>
       {{/thumbnails_support}}
       </div>
+      {{#thumbnails_support}}
+      <label class="preview-option" title="Show image and video thumbnails">
+        <input type="checkbox" id="show-previews" onchange="onPreviewPreferenceChange(this);" checked>
+        <span>Previews</span>
+      </label>
+      {{/thumbnails_support}}
     </div>
   </header>
 
