@@ -2,6 +2,9 @@ name: Android APK Build
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-apk.yml']
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -53,6 +56,9 @@ jobs:
           mkdir -p dist-artifacts
           cp android/app/build/outputs/apk/full/debug/app-full-debug.apk dist-artifacts/AyushServer-debug.apk
           cp android/app/build/outputs/apk/full/release/app-full-release.apk dist-artifacts/AyushServer-release.apk
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner.jar | sort -V | tail -1)
+          test -f "$SIGNER"
+          cp "$SIGNER" dist-artifacts/apksigner.jar
           cd dist-artifacts
           sha256sum AyushServer-debug.apk AyushServer-release.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt

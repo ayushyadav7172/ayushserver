@@ -55,7 +55,7 @@ class ServerToolsActivity : AppCompatActivity() {
     private val night get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     private val bg get() = if (night) Color.BLACK else Color.parseColor("#F3F6F8")
     private val surface get() = if (night) Color.parseColor("#141B20") else Color.WHITE
-    private val foreground get() = if (night) Color.parseColor("#FAFAFA") else Color.parseColor("#101D29")
+    private val inkColor get() = if (night) Color.parseColor("#FAFAFA") else Color.parseColor("#101D29")
     private val secondary get() = if (night) Color.parseColor("#CED6DE") else Color.parseColor("#37495B")
     private val border get() = if (night) Color.parseColor("#53636A") else Color.parseColor("#C4CFD8")
     private val accent get() = if (night) Color.parseColor("#7DEAD1") else Color.parseColor("#006452")
@@ -112,7 +112,7 @@ class ServerToolsActivity : AppCompatActivity() {
         else { if(changed) setResult(Activity.RESULT_OK); finish() }
     }
     private fun markChanged() { changed=true; setResult(Activity.RESULT_OK) }
-    private fun text(value:String, size:Float=15f, bold:Boolean=false, color:Int=foreground) = TextView(this).apply {
+    private fun text(value:String, size:Float=15f, bold:Boolean=false, color:Int=inkColor) = TextView(this).apply {
         this.text=value; textSize=size; setTextColor(color)
         if(bold) setTypeface(typeface,Typeface.BOLD)
         setLineSpacing(dp(2).toFloat(),1f)
@@ -132,7 +132,7 @@ class ServerToolsActivity : AppCompatActivity() {
             gravity=Gravity.CENTER; isSingleLine=false; minHeight=dp(52); minimumHeight=dp(52)
             insetTop=0; insetBottom=0; cornerRadius=dp(12)
             val fill = if(primary) accent else surface
-            val fg = if(primary) accentFg else foreground
+            val fg = if(primary) accentFg else inkColor
             backgroundTintList=ColorStateList.valueOf(fill)
             setTextColor(fg); strokeColor=ColorStateList.valueOf(if(primary) fill else border)
             strokeWidth=dp(1); rippleColor=ColorStateList.valueOf(if(night) 0x33FFFFFF else 0x22000000)
@@ -148,7 +148,7 @@ class ServerToolsActivity : AppCompatActivity() {
     }
     private fun number(value:Int) = EditText(this).apply {
         inputType=InputType.TYPE_CLASS_NUMBER; setSingleLine(true); setText(value.toString())
-        setTextColor(foreground); textSize=18f; background=shape(surface); setPadding(dp(14),dp(12),dp(14),dp(12))
+        setTextColor(inkColor); textSize=18f; background=shape(surface); setPadding(dp(14),dp(12),dp(14),dp(12))
     }
     private fun titleFor()=when(page) {
         "devices"->"Connected devices"; "battery"->"Battery protection"; "timer"->"Auto-stop timer"
@@ -253,8 +253,8 @@ class ServerToolsActivity : AppCompatActivity() {
     }
     private fun renderBattery() {
         val enabled=MaterialSwitch(this).apply {
-            text="Enable protection"; isChecked=prefs.batteryProtection; setTextColor(foreground); textSize=16f
-            thumbTintList=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(accentFg,foreground))
+            text="Enable protection"; isChecked=prefs.batteryProtection; setTextColor(inkColor); textSize=16f
+            thumbTintList=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(accentFg,inkColor))
             trackTintList=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(accent,border))
         }
         val min=number(prefs.batteryMinimumPercent); val max=number(prefs.batteryMaximumTemp)
