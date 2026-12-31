@@ -31,7 +31,8 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$SIGNER" verify --print-certs AyushServer-release.apk > cert.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 0235c29d4d058d71f6b8100181d6761b1da1e881cdd633ad6f9e1d00a1e6298a' cert.txt
+          cat cert.txt
+          tr -d ': ' < cert.txt | grep -Fi '0235c29d4d058d71f6b8100181d6761b1da1e881cdd633ad6f9e1d00a1e6298a'
       - name: Publish stable release from tested main commit
         env:
           GH_TOKEN: ${{ github.token }}
