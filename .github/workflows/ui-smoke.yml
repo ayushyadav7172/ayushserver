@@ -33,12 +33,24 @@ jobs:
           set -euo pipefail
           sdk="$ANDROID_HOME"
           export PATH="$sdk/cmdline-tools/latest/bin:$sdk/platform-tools:$sdk/emulator:$PATH"
-          image='system-images;android-33;google_apis;x86_64'
+          image='system-images;android-33;default;x86_64'
           sdkmanager "$image" "emulator" >/dev/null
-          echo no | avdmanager create avd -n test -k "$image" --force
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n liveTest -k "$image" --force
           sudo chown "$(whoami)" /dev/kvm
-          emulator -avd test -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > /tmp/emulator.log 2>&1 &
-          timeout 220 adb wait-for-device
+          adb start-server
+          emulator -list-avds
+          df -h /tmp
+          emulator -avd liveTest -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -camera-back none -partition-size 1024 > /tmp/emulator.log 2>&1 &
+          pid=$!
+          trap 'tail -80 /tmp/emulator.log' ERR
+          for i in {1..60}; do
+            kill -0 "$pid"
+            if adb get-state 2>/dev/null | grep -q device; then break; fi
+            sleep 2
+          done
+          timeout 10 adb wait-for-device
           for i in {1..90}; do
             if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
