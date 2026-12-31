@@ -1,0 +1,22 @@
+name: Retire merged dev1 branch
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/retire-dev1-branch.yml']
+permissions:
+  contents: write
+jobs:
+  retire:
+    if: github.repository == 'ayushyadav7172/ayushserver'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete only the merged, unchanged release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          repo="repos/$GITHUB_REPOSITORY"
+          expected="03ffcec2620ecf49fa05b9f8df7682815d57e955"
+          test "$(gh api "$repo/commits/$GITHUB_SHA" --jq '.parents[0].sha')" = "$expected"
+          test "$(gh api "$repo/git/ref/heads/release/1.9.1-dev1" --jq '.object.sha')" = "$expected"
+          gh api --method DELETE "$repo/git/refs/heads/release/1.9.1-dev1"
