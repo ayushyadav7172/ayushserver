@@ -37,6 +37,11 @@ jobs:
           printf '{\n  "gitCommit": "%s",\n  "flavor": "full",\n  "engine": "shttps-ffmpeg"\n}\n' "$GIT_SHA" > android/app/src/main/assets/bundle_manifest.json
           cp android/app/src/main/assets/bundle_manifest.json android/app/src/ultralite/assets/bundle_manifest.json
 
+      - name: Validate WebUI player resume logic
+        run: |
+          node --check public/shttps-player/player.js
+          node scripts/test-player-resume.mjs
+
       - name: Run Kotlin unit tests & build Debug + Release APKs (Full)
         working-directory: android
         run: |
