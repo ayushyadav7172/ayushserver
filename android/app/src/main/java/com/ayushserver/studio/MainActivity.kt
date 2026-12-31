@@ -127,7 +127,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
             }
         }
 
-        if (prefs.simpleServerAutoStart &&
+        if (savedInstanceState == null && prefs.simpleServerAutoStart &&
             SimpleServerStateBus.state.value.status == ServerStatus.STOPPED
         ) {
             onStartServerRequested()

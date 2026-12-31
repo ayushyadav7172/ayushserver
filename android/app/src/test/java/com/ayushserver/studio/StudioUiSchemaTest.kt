@@ -36,6 +36,17 @@ class StudioUiSchemaTest {
     }
 
     @Test
+    fun separateModulesAreResolvedBeforeValidation() {
+        val raw = """{"modules":{"views":"components/buttons.json"}}"""
+        val resolved = LiveConfig.resolve(raw) { path ->
+            assertEquals("app-ui/components/buttons.json",path)
+            """{"btnSimpleStart":{"text":"Go"}}"""
+        }
+        assertTrue(resolved.contains("btnSimpleStart"))
+        assertTrue(runCatching { LiveConfig.resolve(raw.replace("components","..")) { "{}" } }.isFailure)
+    }
+
+    @Test
     fun `project code updater recognizes app-ui and shttps-player paths only`() {
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/studio-ui.json"))
         assertTrue(ProjectCodeUpdater.isRuntimeProjectPath("app-ui/tools-manifest.json"))

@@ -1,0 +1,76 @@
+name: Android live UI smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ui-smoke.yml'
+      - 'android/app/src/main/java/com/ayushserver/studio/Live*.kt'
+      - 'android/app/src/main/java/com/ayushserver/studio/MainActivity.kt'
+      - 'app-ui/studio-ui.json'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build UI with the no-native-libraries variant
+        run: |
+          mkdir -p android/app/src/ultralite/assets/app-ui
+          cp -R app-ui/. android/app/src/ultralite/assets/app-ui/
+          cd android
+          bash gradlew --no-daemon --max-workers=2 assembleUltraliteDebug
+      - name: Launch Android and check the native interface
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME"
+          export PATH="$sdk/cmdline-tools/latest/bin:$sdk/platform-tools:$sdk/emulator:$PATH"
+          image='system-images;android-33;google_apis;x86_64'
+          sdkmanager "$image" "emulator" >/dev/null
+          echo no | avdmanager create avd -n test -k "$image" --force
+          sudo chown "$(whoami)" /dev/kvm
+          emulator -avd test -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > /tmp/emulator.log 2>&1 &
+          timeout 220 adb wait-for-device
+          for i in {1..90}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb install -g android/app/build/outputs/apk/ultralite/debug/app-ultralite-debug.apk
+          pkg=com.ayushserver.studio
+          trap 'adb logcat -d -b crash | tail -60; cat /tmp/tree.xml 2>/dev/null | cut -c 1-1000' ERR
+          launch() {
+            adb shell am start -W -n "$pkg/.MainActivity"
+            sleep 4
+            adb shell uiautomator dump /sdcard/view.xml
+            adb exec-out cat /sdcard/view.xml > /tmp/tree.xml
+          }
+          launch
+          grep -q 'Start server' /tmp/tree.xml
+          python3 - <<'PY'
+          import re,subprocess,xml.etree.ElementTree as ET
+          button=next(e for e in ET.parse('/tmp/tree.xml').iter('node') if e.get('text')=='Monitor')
+          x,y,u,v=map(int,re.findall(r'\d+',button.get('bounds')))
+          subprocess.run(['adb','shell','input','tap',str((x+u)//2),str((y+v)//2)],check=True)
+          PY
+          sleep 2
+          adb shell uiautomator dump /sdcard/view.xml
+          adb exec-out cat /sdcard/view.xml > /tmp/tree.xml
+          grep -q 'RAM used' /tmp/tree.xml
+          adb shell am force-stop "$pkg"
+          adb shell run-as "$pkg" mkdir -p files/server/app-ui
+          sed 's/Start server/Launch test/g' app-ui/studio-ui.json | adb shell -T run-as "$pkg" tee files/server/app-ui/studio-ui.json >/dev/null
+          launch
+          grep -q 'Launch test' /tmp/tree.xml
+          adb shell am force-stop "$pkg"
+          echo '{}' | adb shell -T run-as "$pkg" tee files/server/app-ui/studio-ui.json >/dev/null
+          launch
+          grep -q 'Start server' /tmp/tree.xml

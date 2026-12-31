@@ -15,6 +15,25 @@ internal object LiveConfig {
         "switch","check","slider","input","select","radio","expand","grid","metric","chart","table","search")
     private val color = Regex("#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
     private val validId = Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")
+    // Resolve optional, separately editable JSON sections against one sync snapshot.
+    fun resolve(raw: String, read: (String) -> String): String {
+        require(raw.length <= maxSize)
+        val root = JSONObject(raw)
+        if (!root.has("modules")) return raw
+        val modules = root.getJSONObject("modules")
+        val live = root.optJSONObject("live") ?: JSONObject().also { root.put("live",it) }
+        for (key in modules.keys()) {
+            require(key in setOf("views","home","settings","light","dark","translations","pages","defaults"))
+            val file = modules.getString(key)
+            require(file.matches(Regex("[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+[.]json"))) { "Invalid UI module path" }
+            val value = read("app-ui/$file")
+            require(value.length <= maxSize)
+            live.put(key,JSONObject(value))
+        }
+        root.remove("modules")
+        return root.toString()
+    }
+
     fun validate(raw: String, version: Int): JSONObject {
         require(raw.length <= maxSize) { "UI configuration too large" }
         val root = JSONObject(raw)
@@ -58,12 +77,18 @@ internal object LiveConfig {
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences("live_ui_${BuildConfig.VERSION_CODE}", Context.MODE_PRIVATE)
-    fun bundled(c: Context) = c.assets.open(path).bufferedReader().use { it.readText() }
+    fun bundled(c: Context): String {
+        fun asset(name:String) = c.assets.open(name).bufferedReader().use { it.readText() }
+        return resolve(asset(path)) { asset(it) }
+    }
     fun source(c: Context): Pair<String,String> {
         val p = prefs(c)
         val override = p.getString("override",null)
         val f = File(c.filesDir,"server/$path")
-        val raw = override ?: runCatching { if (f.isFile && f.length() <= maxSize) f.readText() else null }.getOrNull()
+        val raw = override ?: runCatching { if (f.isFile && f.length() <= maxSize) resolve(f.readText()) { rel ->
+            val local = File(c.filesDir,"server/$rel")
+            if(local.exists()) local.readText() else c.assets.open(rel).bufferedReader().use { it.readText() }
+        } else null }.getOrNull()
         if (raw != null && runCatching { validate(raw,BuildConfig.VERSION_CODE) }.isSuccess)
             return raw to if (override != null) "Local UI" else "GitHub"
         return bundled(c) to "Bundled APK"

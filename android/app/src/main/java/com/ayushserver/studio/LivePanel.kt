@@ -81,6 +81,12 @@ internal class LivePanel(private val a: MainActivity, val style: LiveStyle) {
                     v.visibility=if(ok && allowed(rule)) View.VISIBLE else View.GONE
                 }
             }
+            if (v is MaterialButton && rule.optBoolean("haptic")) {
+                v.setOnTouchListener { button,event ->
+                    if(event.actionMasked==MotionEvent.ACTION_DOWN) button.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    false
+                }
+            }
             if (v is MaterialButton && rule.has("longAction")) v.setOnLongClickListener {
                 run(rule.optString("longAction")); true
             }
@@ -220,7 +226,7 @@ internal class LivePanel(private val a: MainActivity, val style: LiveStyle) {
                         else (parent as? LinearLayout)?.let { p ->
                             for(i in 0 until p.childCount) {
                                 val child=p.getChildAt(i)
-                                if(child is TextView && child !is EditText) child.visibility=if(child.text.contains(s.toString(),true)) View.VISIBLE else View.GONE
+                                if(child is TextView && child !is EditText && child !is android.widget.Button) child.visibility=if(child.text.contains(s.toString(),true)) View.VISIBLE else View.GONE
                             }
                         }
                     }

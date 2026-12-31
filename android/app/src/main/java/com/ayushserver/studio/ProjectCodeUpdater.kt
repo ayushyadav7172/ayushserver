@@ -238,8 +238,18 @@ object ProjectCodeUpdater {
             verifyJsSyntax(context, serverDir, stagingDir)
 
             require(LiveConfig.path in expected) { "Missing studio-ui.json" }
-            val stagedUi = File(stagingDir, LiveConfig.path)
-            if (stagedUi.exists()) LiveConfig.validate(stagedUi.readText(),BuildConfig.VERSION_CODE)
+            fun candidate(rel:String):String {
+                require(rel in expected) { "Missing UI module: $rel" }
+                val downloaded=File(stagingDir,rel)
+                val existing=File(serverDir,rel)
+                return when {
+                    downloaded.isFile -> downloaded.readText()
+                    existing.isFile -> existing.readText()
+                    else -> context.assets.open(rel).bufferedReader().use { it.readText() }
+                }
+            }
+            val complete = LiveConfig.resolve(candidate(LiveConfig.path)) { candidate(it) }
+            LiveConfig.validate(complete,BuildConfig.VERSION_CODE)
             onProgress("Applying verified files...", 90)
             applyStagedFiles(stagingDir, serverDir, rollbackDir, filesToDownload, filesToDelete, fullRuntimeReplace = !useDiff)
 
@@ -286,7 +296,7 @@ object ProjectCodeUpdater {
 
     private fun runtimeTree(repo: String, targetSha: String): Map<String,String> {
         val treeJson = JSONObject(httpGet("https://api.github.com/repos/$repo/git/trees/$targetSha?recursive=1"))
-        val treeArr = treeJson.optJSONArray("tree") ?: return emptyList()
+        val treeArr = treeJson.optJSONArray("tree") ?: error("Missing GitHub tree")
         require(!treeJson.optBoolean("truncated")) { "Incomplete GitHub file list" }
         val paths = linkedMapOf<String,String>()
         for (i in 0 until treeArr.length()) {

@@ -33,10 +33,8 @@ jobs:
       - name: Prepare app-ui schemas & bundle manifest
         run: |
           mkdir -p android/app/src/main/assets/app-ui android/app/src/ultralite/assets/app-ui
-          cp app-ui/studio-ui.json android/app/src/main/assets/app-ui/studio-ui.json
-          cp app-ui/tools-manifest.json android/app/src/main/assets/app-ui/tools-manifest.json
-          cp app-ui/studio-ui.json android/app/src/ultralite/assets/app-ui/studio-ui.json
-          cp app-ui/tools-manifest.json android/app/src/ultralite/assets/app-ui/tools-manifest.json
+          cp -R app-ui/. android/app/src/main/assets/app-ui/
+          cp -R app-ui/. android/app/src/ultralite/assets/app-ui/
           GIT_SHA="$(git rev-parse HEAD)"
           printf '{\n  "gitCommit": "%s",\n  "flavor": "full",\n  "engine": "shttps-ffmpeg"\n}\n' "$GIT_SHA" > android/app/src/main/assets/bundle_manifest.json
           cp android/app/src/main/assets/bundle_manifest.json android/app/src/ultralite/assets/bundle_manifest.json
