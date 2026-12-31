@@ -21,15 +21,16 @@ public final class TrafficMonitor {
         long lastSeen, sampleTime, sampledBytes, requests;
         int active;
         String path = "";
+        String deviceHint = "";
         Entry(String ip) { this.ip = ip; }
     }
 
     public static final class Snapshot {
-        public final String ip, path;
+        public final String ip, path, deviceHint;
         public final long bytes, bytesPerSecond, requests, lastSeen;
         public final int active;
         Snapshot(Entry e, long speed) {
-            ip=e.ip; path=e.path; bytes=e.bytes.get(); bytesPerSecond=speed;
+            ip=e.ip; path=e.path; deviceHint=e.deviceHint; bytes=e.bytes.get(); bytesPerSecond=speed;
             requests=e.requests; lastSeen=e.lastSeen; active=e.active;
         }
     }
@@ -37,7 +38,11 @@ public final class TrafficMonitor {
     public synchronized void start() { devices.clear(); enabled=true; }
     public synchronized void stop() { enabled=false; devices.clear(); }
 
-    public synchronized Transfer begin(String ip, String path, OutputStream target) {
+    public Transfer begin(String ip, String path, OutputStream target) {
+        return begin(ip, path, null, target);
+    }
+
+    public synchronized Transfer begin(String ip, String path, String userAgent, OutputStream target) {
         if (!enabled || ip == null) return new Transfer(null, target);
         Entry e = devices.get(ip);
         if (e == null) {
@@ -52,6 +57,8 @@ public final class TrafficMonitor {
             e.sampleTime=System.nanoTime();
             devices.put(ip,e);
         }
+        String hint = DeviceIdentity.fromUserAgent(userAgent);
+        if (!hint.isEmpty()) e.deviceHint = hint;
         e.active++;
         e.requests++;
         e.lastSeen=System.currentTimeMillis();

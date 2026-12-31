@@ -1,6 +1,9 @@
 name: Android live UI smoke test
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ui-smoke.yml']
 
 permissions:
   contents: read
@@ -106,19 +109,35 @@ jobs:
           tap('Settings')
           tap('Server tools')
           expect('Connected devices')
-          expect('Battery protection')
-          expect('Auto-stop timer')
-          expect('Backup settings')
           tap('Battery protection · Off')
           expect('Enable protection')
-          expect('Battery temperature')
-          tap('Cancel')
-          tap('Server tools')
+          expect('Stop at battery temperature')
+          expect('Save protection')
+          tap('← Back')
           tap('Auto-stop timer · Off')
           expect('Minutes from server start')
-          tap('Cancel')
+          expect('Save timer')
+          tap('← Back')
+          tap('Backup settings')
+          expect('Choose backup location')
+          tap('← Back')
+          tap('Restore settings')
+          expect('Choose backup file')
+          tap('← Back')
+          tap('Rollback last GitHub sync')
+          expect('Restore previous runtime')
+          tap('← Back')
+          tap('Clear media metadata cache')
+          expect('Clear media cache')
+          tap('← Back')
           tap('Connected devices')
-          expect('HTTP outbound bytes')
           expect('No recent HTTP clients')
-          tap('Close')
+          tap('← Back')
+          tap('← Back')
+          tap('Connected devices')
+          expect('No recent HTTP clients')
+          tap('← Back')
+          tap('UI history and recovery')
+          expect('Use bundled UI')
+          tap('← Back')
           PY

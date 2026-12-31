@@ -59,51 +59,8 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         SimpleServerService.startServer(this)
     }
 
-    private val backupPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uri = result.data?.data ?: return@registerForActivityResult
-            if (FolderSourcePolicy.isGoogleDrive(this, uri)) {
-                Toast.makeText(this, "Choose a local backup location", Toast.LENGTH_LONG).show()
-                return@registerForActivityResult
-            }
-            lifecycleScope.launch {
-                try {
-                    withContext(Dispatchers.IO) { SettingsBackup.export(applicationContext, uri) }
-                    Toast.makeText(this@MainActivity, "Settings backup saved", Toast.LENGTH_LONG).show()
-                } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
-    private val restorePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uri = result.data?.data ?: return@registerForActivityResult
-            if (FolderSourcePolicy.isGoogleDrive(this, uri)) {
-                Toast.makeText(this, "Choose a local backup file", Toast.LENGTH_LONG).show()
-                return@registerForActivityResult
-            }
-            lifecycleScope.launch {
-                try {
-                    val values = withContext(Dispatchers.IO) { SettingsBackup.read(applicationContext, uri) }
-                    AlertDialog.Builder(this@MainActivity).setTitle("Restore saved settings?")
-                        .setMessage("Port: ${values.port}\nTheme: ${values.theme}\nBattery protection: ${if(values.batteryProtection) "On" else "Off"}\nAuto-stop: ${values.autoStopMinutes} min\n\nExisting account, shared folder, LAN and file-access permissions stay unchanged. An active server will restart.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Restore") { _, _ ->
-                            val oldTheme = prefs.themeMode
-                            SettingsBackup.apply(this@MainActivity, values)
-                            if (SimpleServerStateBus.state.value.status == ServerStatus.RUNNING)
-                                SimpleServerService.restartServer(this@MainActivity)
-                            else runCatching { com.phlox.simpleserver.SHTTPSApp.getInstance().notifyConfigChanged() }
-                            Toast.makeText(this@MainActivity, "Settings restored", Toast.LENGTH_SHORT).show()
-                            if (oldTheme != prefs.themeMode) prefs.applySavedTheme() else loadAndApplyDynamicSchema()
-                        }.show()
-                } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "Restore failed: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+    private val serverToolsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && ::currentSchema.isInitialized) loadAndApplyDynamicSchema()
     }
 
     private val safFolderPicker = registerForActivityResult(
@@ -457,90 +414,18 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         panel.refresh()
     }
 
-    fun openServerTools() = ServerToolsDialog.show(this)
-    fun openConnectedDevices() = ServerToolsDialog.devices(this)
-
-    fun launchSettingsBackup() {
-        AlertDialog.Builder(this).setTitle("Backup settings")
-            .setMessage("Save portable app and server preferences as JSON. Passwords, account credentials, LAN permissions, shared folders and personal files are not exported.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Choose location") { _,_ ->
-                runCatching {
-                    backupPicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        type="application/json"
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        putExtra(Intent.EXTRA_LOCAL_ONLY,true)
-                        putExtra(Intent.EXTRA_TITLE,"AyushServer-settings.json")
-                    })
-                }.onFailure { Toast.makeText(this,"No backup file picker available",Toast.LENGTH_SHORT).show() }
-            }.show()
-    }
-
-    fun launchSettingsRestore() {
-        runCatching {
-            restorePicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                type="application/json"
-                addCategory(Intent.CATEGORY_OPENABLE)
-                putExtra(Intent.EXTRA_LOCAL_ONLY,true)
-            })
-        }.onFailure { Toast.makeText(this,"No restore file picker available",Toast.LENGTH_SHORT).show() }
-    }
-
-    fun confirmRuntimeRollback() {
-        if (isSyncingUi) return
-        if (!RuntimeSyncRecovery.available(this)) {
-            Toast.makeText(this,"No full sync snapshot yet. It will be created before the next update.",Toast.LENGTH_LONG).show()
+    private fun openToolsPage(page: String) {
+        if (isSyncingUi) {
+            Toast.makeText(this, "Wait until GitHub Sync finishes.", Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this).setTitle("Rollback last GitHub sync?")
-            .setMessage("Restores the previous UI, WebUI and media player runtime files. App settings, user files and installed native tools stay unchanged. Auto sync will be disabled.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Rollback") { _,_ ->
-                isSyncingUi=true
-                binding.btnSyncUiHeader.isEnabled=false
-                lifecycleScope.launch {
-                    try {
-                        withContext(Dispatchers.IO) { RuntimeSyncRecovery.rollback(applicationContext) }
-                        syncOptions.edit().putBoolean("auto",false).apply()
-                        loadAndApplyDynamicSchema()
-                        Toast.makeText(this@MainActivity,"Previous runtime restored. Reload open browsers.",Toast.LENGTH_LONG).show()
-                    } catch (e: Exception) {
-                        Toast.makeText(this@MainActivity,"Rollback failed: ${e.message}",Toast.LENGTH_LONG).show()
-                    } finally {
-                        isSyncingUi=false
-                        binding.btnSyncUiHeader.isEnabled=true
-                    }
-                }
-            }.show()
+        serverToolsLauncher.launch(Intent(this, ServerToolsActivity::class.java).putExtra(ServerToolsActivity.EXTRA_PAGE,page))
     }
 
+    fun openServerTools() = openToolsPage("menu")
+    fun openConnectedDevices() = openToolsPage("devices")
+    fun showUiHistory() = openToolsPage("history")
     fun openLivePage(id:String) = panel.showPage(id)
-
-    fun showUiHistory() {
-        if (isSyncingUi) return
-        val history=LiveConfig.snapshots(this)
-        val auto=syncOptions.getBoolean("auto",false)
-        val labels=listOf("Use bundled UI","Use latest synced UI",if(auto) "Disable auto sync" else "Enable auto sync on launch","Check changes before syncing") +
-            history.map {
-                val stamp=java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.getLong("time")))
-                "Restore UI before ${it.getString("sha")} • $stamp • ${it.getLong("bytes") / 1024} KB"
-            }
-        AlertDialog.Builder(this).setTitle("UI history and recovery")
-            .setItems(labels.toTypedArray()) { _,i ->
-                when(i) {
-                    2 -> syncOptions.edit().putBoolean("auto",!auto).apply()
-                    3 -> syncDynamicUiFromGitHub(preview=true)
-                    else -> {
-                        val raw=when(i) {
-                            0 -> LiveConfig.bundled(this)
-                            1 -> null
-                            else -> history[i-4].getString("raw")
-                        }
-                        LiveConfig.use(this,raw)
-                        syncOptions.edit().putBoolean("auto",false).apply()
-                        recreate()
-                    }
-                }
-            }.setNegativeButton("Cancel",null).show()
-    }
 
     private suspend fun previewChanges(check: ProjectCheckResult):Boolean = suspendCancellableCoroutine { result ->
         val names = check.changedRuntimeFiles + check.removedRuntimeFiles.map { "Remove: $it" }

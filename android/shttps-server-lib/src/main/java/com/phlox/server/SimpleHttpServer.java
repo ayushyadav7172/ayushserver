@@ -553,7 +553,7 @@ public class SimpleHttpServer {
             response.writeOut(connection.output);
             connection.output.flush();
         } else {
-            try (TrafficMonitor.Transfer transfer = TrafficMonitor.INSTANCE.begin(request.hostAddress, trackedPath, connection.output)) {
+            try (TrafficMonitor.Transfer transfer = TrafficMonitor.INSTANCE.begin(request.hostAddress, trackedPath, request.headers.get(Request.HEADER_USER_AGENT), connection.output)) {
                 response.writeOut(transfer);
                 transfer.flush();
             }
