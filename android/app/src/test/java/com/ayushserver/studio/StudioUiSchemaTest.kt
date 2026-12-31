@@ -19,12 +19,18 @@ class StudioUiSchemaTest {
             ?: throw IllegalStateException("Could not locate app-ui/studio-ui.json from ${File(".").absolutePath}")
 
         val schema = StudioUiRepository.parseSchema(file.readText(), "Test")
-        assertTrue(schema.uiVersion.startsWith("1.9."))
+        assertEquals("2.0.1-dev1", schema.uiVersion)
+        val config = LiveConfig.validate(file.readText(),48)
+        assertEquals("#C32D40",config.getJSONObject("live").getJSONObject("views").getJSONObject("btnSimpleStart").getString("background"))
+        assertTrue(runCatching { LiveConfig.validate(file.readText(),47) }.isFailure)
+        for (bad in listOf(file.readText().replace("#C32D40","red"),file.readText().replace("\"chart\"","\"unknown\""))) {
+            assertTrue(runCatching { LiveConfig.validate(bad,48) }.isFailure)
+        }
         assertEquals("#087669", schema.theme.switchOnColor)
         assertEquals("#687888", schema.theme.switchOffColor)
         assertEquals(2, schema.schemaVersion)
-        assertEquals(3, schema.navigation.size)
-        assertEquals(listOf("home", "logs", "dashboard"), schema.navigation.map { it.id })
+        assertEquals(4, schema.navigation.size)
+        assertEquals(listOf("home", "monitor", "logs", "dashboard"), schema.navigation.map { it.id })
         assertTrue(schema.home.blocks.isNotEmpty())
         assertTrue(schema.dashboard.blocks.isNotEmpty())
     }

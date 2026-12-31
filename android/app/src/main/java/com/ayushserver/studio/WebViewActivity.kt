@@ -58,6 +58,7 @@ class WebViewActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityWebviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        LiveStyle.screen(binding.root,"WebViewScreen")
 
         val prefs = ServerPreferences(this)
         val serverUrl = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotBlank() } ?: prefs.getLocalServerUrl()

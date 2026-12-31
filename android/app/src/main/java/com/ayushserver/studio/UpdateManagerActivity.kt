@@ -19,6 +19,7 @@ class UpdateManagerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityUpdateManagerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        LiveStyle.screen(binding.root,"UpdateManagerScreen")
 
         refreshCurrentVersionLabel()
         refreshSetupCard()

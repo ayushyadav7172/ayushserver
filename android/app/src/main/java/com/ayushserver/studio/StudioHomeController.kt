@@ -480,6 +480,7 @@ class StudioHomeController(
         val visibleButtons = block.buttons.filter { it.visible }
         visibleButtons.forEachIndexed { idx, spec ->
             val btn = DynamicActionExecutor.createStyledButton(context, spec).apply {
+                            tag = "live:${spec.id}"
                 setOnClickListener { DynamicActionExecutor.execute(context, scope, spec.action, host) }
             }
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, spec.weight).apply {

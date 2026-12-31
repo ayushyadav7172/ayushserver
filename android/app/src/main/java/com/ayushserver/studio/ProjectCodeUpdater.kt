@@ -178,6 +178,7 @@ object ProjectCodeUpdater {
         onProgress("Preparing local sync directory...", 5)
         val serverDir = File(context.filesDir, "server").apply { mkdirs() }
 
+        val previousUi = LiveConfig.source(context).first
         val useDiff = checkResult.diffMode &&
             (checkResult.changedRuntimeFiles.isNotEmpty() || checkResult.removedRuntimeFiles.isNotEmpty())
 
@@ -191,12 +192,13 @@ object ProjectCodeUpdater {
         val filesToDelete = mutableListOf<String>()
 
         try {
+            val expected = runtimeTree(repo, targetSha)
             filesToDownload = if (useDiff) {
                 filesToDelete.addAll(checkResult.removedRuntimeFiles.filter { isRuntimeProjectPath(it) })
                 checkResult.changedRuntimeFiles.filter { isRuntimeProjectPath(it) }
             } else {
                 onProgress("Fetching lightweight runtime file list from $BRANCH...", 15)
-                fetchRuntimePathsFromTree(repo, targetSha)
+                expected.keys.toList()
             }
 
             if (!useDiff && filesToDownload.isEmpty()) {
@@ -210,6 +212,18 @@ object ProjectCodeUpdater {
                 val dest = safeResolve(stagingDir, relPath)
                 dest.parentFile?.mkdirs()
                 bytesDownloaded += downloadRawFile(repo, targetSha, relPath, dest)
+                val blob = java.security.MessageDigest.getInstance("SHA-1")
+                blob.update("blob ${dest.length()}\u0000".toByteArray())
+                dest.inputStream().buffered().use { stream ->
+                    val buffer = ByteArray(16384)
+                    while (true) {
+                        val n = stream.read(buffer)
+                        if (n < 0) break
+                        blob.update(buffer,0,n)
+                    }
+                }
+                val actual = blob.digest().joinToString("") { "%02x".format(it) }
+                require(actual == expected[relPath]) { "GitHub file mismatch: $relPath" }
                 filesUpdated++
             }
 
@@ -220,15 +234,19 @@ object ProjectCodeUpdater {
                 false
             }
 
-            onProgress("Verifying JavaScript syntax...", 78)
+            onProgress("Checking UI compatibility...", 78)
             verifyJsSyntax(context, serverDir, stagingDir)
 
-            onProgress("Applying update (preserving DB & node_modules)...", 90)
+            require(LiveConfig.path in expected) { "Missing studio-ui.json" }
+            val stagedUi = File(stagingDir, LiveConfig.path)
+            if (stagedUi.exists()) LiveConfig.validate(stagedUi.readText(),BuildConfig.VERSION_CODE)
+            onProgress("Applying verified files...", 90)
             applyStagedFiles(stagingDir, serverDir, rollbackDir, filesToDownload, filesToDelete, fullRuntimeReplace = !useDiff)
 
             File(serverDir, ".project_commit_sha").writeText(targetSha)
             File(serverDir, ".project_sync_active").writeText("main:${targetSha.take(7)}")
             ServerPreferences(context).projectCommitSha = targetSha
+            LiveConfig.synced(context,previousUi,targetSha,bytesDownloaded)
 
             if (rollbackDir.exists()) rollbackDir.deleteRecursively()
             onProgress("Project synced to ${targetSha.take(7)}!", 100)
@@ -266,16 +284,17 @@ object ProjectCodeUpdater {
         }
     }
 
-    private fun fetchRuntimePathsFromTree(repo: String, targetSha: String): List<String> {
+    private fun runtimeTree(repo: String, targetSha: String): Map<String,String> {
         val treeJson = JSONObject(httpGet("https://api.github.com/repos/$repo/git/trees/$targetSha?recursive=1"))
         val treeArr = treeJson.optJSONArray("tree") ?: return emptyList()
-        val paths = mutableListOf<String>()
+        require(!treeJson.optBoolean("truncated")) { "Incomplete GitHub file list" }
+        val paths = linkedMapOf<String,String>()
         for (i in 0 until treeArr.length()) {
             val item = treeArr.getJSONObject(i)
             if (item.optString("type") == "blob") {
                 val path = item.optString("path", "")
                 if (isRuntimeProjectPath(path)) {
-                    paths.add(path)
+                    paths[path] = item.getString("sha")
                 }
             }
         }
@@ -307,6 +326,7 @@ object ProjectCodeUpdater {
                         if (r == -1) break
                         out.write(buf, 0, r)
                         total += r
+                        if (relPath.startsWith("app-ui/")) require(total <= 2_000_000) { "UI asset too large" }
                     }
                 }
             }

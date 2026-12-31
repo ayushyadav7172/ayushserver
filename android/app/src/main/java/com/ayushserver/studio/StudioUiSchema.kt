@@ -171,19 +171,8 @@ object StudioUiRepository {
     private const val REL_SCHEMA_PATH = "app-ui/studio-ui.json"
 
     fun loadSchema(context: Context): StudioUiSchema {
-        val syncedFile = File(File(context.filesDir, "server"), REL_SCHEMA_PATH)
-        if (syncedFile.exists() && syncedFile.isFile) {
-            try {
-                return parseSchema(syncedFile.readText(), sourceLabel = "Synced (GitHub)")
-            } catch (_: Exception) {
-            }
-        }
-        try {
-            val assetText = context.assets.open(REL_SCHEMA_PATH).bufferedReader().use { it.readText() }
-            return parseSchema(assetText, sourceLabel = "Bundled APK")
-        } catch (_: Exception) {
-        }
-        return parseSchema(FALLBACK_SCHEMA_JSON, sourceLabel = "Built-in Fallback")
+        val (raw,source) = LiveConfig.source(context)
+        return parseSchema(raw,source)
     }
 
     fun parseSchema(rawJson: String, sourceLabel: String = "JSON"): StudioUiSchema {
@@ -560,7 +549,7 @@ object StudioUiRepository {
     private const val FALLBACK_SCHEMA_JSON = """
     {
       "schemaVersion": 2,
-      "uiVersion": "1.9.1-dev1",
+      "uiVersion": "2.0.1-dev1",
       "appTitle": "AyushServer",
       "appSubtitle": "File server & media player",
       "theme": {"showParticles":false,"cardCornerRadiusDp":14,"switchOnColor":"#087669","switchOffColor":"#687888"},

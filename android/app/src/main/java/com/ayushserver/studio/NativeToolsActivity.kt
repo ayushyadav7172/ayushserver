@@ -52,6 +52,7 @@ class NativeToolsActivity : AppCompatActivity() {
 
         buildShell()
         renderToolsList()
+        LiveStyle.screen(scroll,"ToolsScreen")
     }
 
     private fun buildShell() {

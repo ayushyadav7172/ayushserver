@@ -26,6 +26,7 @@ class LogsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityLogsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        LiveStyle.screen(binding.root,"LogsScreen")
 
         binding.txtLogsTitle.text = "SHTTPS Server Logs"
 

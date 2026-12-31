@@ -71,6 +71,7 @@ object AddressUiHelper {
             dialog.dismiss()
         }
 
+        LiveStyle.screen(dialogBinding.root,"QrDialog")
         dialog.show()
     }
 }

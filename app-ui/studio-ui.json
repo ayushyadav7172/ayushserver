@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.9.1-dev1",
+  "uiVersion": "2.0.1-dev1",
   "appTitle": "AyushServer",
   "appSubtitle": "File server & media player",
   "announcement": "",
@@ -11,14 +11,35 @@
     "switchOffColor": "#687888"
   },
   "header": {
-    "showSyncButton": false,
-    "syncButtonText": "Sync UI",
-    "autoCheckSyncOnLaunch": false
+    "showSyncButton": true,
+    "syncButtonText": "Sync",
+    "autoCheckSyncOnLaunch": true
   },
   "navigation": [
-    { "id": "home", "title": "Home", "enabled": true, "icon": "home" },
-    { "id": "logs", "title": "Logs", "enabled": true, "icon": "logs" },
-    { "id": "dashboard", "title": "Settings", "enabled": true, "icon": "settings" }
+    {
+      "id": "home",
+      "title": "Home",
+      "enabled": true,
+      "icon": "home"
+    },
+    {
+      "id": "monitor",
+      "title": "Monitor",
+      "icon": "info",
+      "enabled": true
+    },
+    {
+      "id": "logs",
+      "title": "Logs",
+      "enabled": true,
+      "icon": "logs"
+    },
+    {
+      "id": "dashboard",
+      "title": "Settings",
+      "enabled": true,
+      "icon": "settings"
+    }
   ],
   "home": {
     "blocks": [
@@ -54,31 +75,341 @@
         "id": "dash_row_1",
         "type": "button_row",
         "visible": true,
-        "config": { "columns": 2 },
+        "config": {
+          "columns": 2
+        },
         "buttons": [
-          { "id": "native_tools", "label": "FFmpeg Tools", "style": "tonal", "action": "open_screen:native_tools", "weight": 1 },
-          { "id": "updates", "label": "App Updates", "style": "tonal", "action": "open_screen:update_manager", "weight": 1 }
+          {
+            "id": "native_tools",
+            "label": "FFmpeg Tools",
+            "style": "tonal",
+            "action": "open_screen:native_tools",
+            "weight": 1
+          },
+          {
+            "id": "updates",
+            "label": "App Updates",
+            "style": "tonal",
+            "action": "open_screen:update_manager",
+            "weight": 1
+          }
         ]
       },
       {
         "id": "dash_row_2",
         "type": "button_row",
         "visible": true,
-        "config": { "columns": 2 },
+        "config": {
+          "columns": 2
+        },
         "buttons": [
-          { "id": "settings", "label": "App Theme", "style": "outlined", "action": "open_screen:app_settings", "weight": 1 },
-          { "id": "about", "label": "About", "style": "outlined", "action": "open_about", "weight": 1 }
+          {
+            "id": "settings",
+            "label": "App Theme",
+            "style": "outlined",
+            "action": "open_screen:app_settings",
+            "weight": 1
+          },
+          {
+            "id": "about",
+            "label": "About",
+            "style": "outlined",
+            "action": "open_about",
+            "weight": 1
+          }
         ]
       },
       {
         "id": "sync_card",
         "type": "sync_card",
-        "title": "Web interface",
+        "title": "GitHub Sync",
         "visible": true,
         "buttons": [
-          { "id": "sync_now", "label": "Sync now", "style": "action_green", "action": "sync_github" }
+          {
+            "id": "sync_now",
+            "label": "Sync now",
+            "style": "action_green",
+            "action": "sync_github"
+          }
+        ]
+      },
+      {
+        "id": "recovery",
+        "type": "button_row",
+        "visible": true,
+        "buttons": [
+          {
+            "id": "history",
+            "label": "UI history and recovery",
+            "style": "outlined",
+            "action": "ui:history"
+          }
         ]
       }
     ]
+  },
+  "minVersionCode": 48,
+  "live": {
+    "transitionMs": 160,
+    "defaults": {
+      "button": {
+        "radius": 12
+      }
+    },
+    "views": {
+      "btnSimpleStart": {
+        "text": "Start server",
+        "background": "#C32D40",
+        "foreground": "#FFFFFF",
+        "pressed": "#941B2B",
+        "disabled": "#97737A",
+        "icon": "play",
+        "radius": 14,
+        "height": 54
+      },
+      "btnSimpleStop": {
+        "text": "Stop server",
+        "background": "#B42B3C",
+        "foreground": "#FFFFFF",
+        "radius": 14
+      },
+      "btnSimpleRestart": {
+        "text": "Restart",
+        "icon": "refresh"
+      },
+      "btnSimpleCopyUrl": {
+        "text": "Copy URL"
+      },
+      "btnSimpleQrUrl": {
+        "text": "QR code"
+      },
+      "btnSimpleRefreshIps": {
+        "text": "Refresh"
+      },
+      "btnOpenSimpleWebUi": {
+        "text": "Open in app"
+      },
+      "btnOpenSimpleBrowser": {
+        "text": "Browser"
+      },
+      "btnSimplePickSaf": {
+        "text": "Choose folder",
+        "icon": "folder"
+      },
+      "btnSimpleUseSdcard": {
+        "text": "Device storage"
+      },
+      "btnSimpleUsePrivate": {
+        "text": "App files"
+      },
+      "btnSimpleSaveConfig": {
+        "text": "Save and apply",
+        "height": 54
+      },
+      "statusCard": {
+        "order": 0,
+        "radius": 18
+      },
+      "storageCard": {
+        "order": 1,
+        "radius": 18
+      },
+      "configCard": {
+        "order": 2,
+        "radius": 18
+      },
+      "txtAppTitle": {
+        "size": 23,
+        "bold": true
+      },
+      "txtMainLogsOutput": {
+        "font": "monospace",
+        "size": 13
+      },
+      "btnMainCopyLogs": {
+        "text": "Copy"
+      },
+      "btnMainClearLogs": {
+        "text": "Clear"
+      },
+      "btnCheckUpdates": {
+        "text": "Check for updates"
+      },
+      "radioThemeLight": {
+        "text": "Light"
+      },
+      "radioThemeBlack": {
+        "text": "Dark"
+      },
+      "radioThemeSystem": {
+        "text": "Use device theme"
+      },
+      "simpleStatusDot": {},
+      "txtSimpleStatusTitle": {},
+      "txtSimplePortBadge": {},
+      "txtSimpleStatusDetail": {},
+      "serverActions": {},
+      "spinnerSimpleAddress": {},
+      "shareActions": {},
+      "openActions": {},
+      "txtSimpleRootDir": {},
+      "storageActions": {},
+      "edtSimplePort": {},
+      "switchSimpleAllowEdit": {},
+      "switchSimpleRenderFolders": {},
+      "switchSimpleRedirectIndex": {},
+      "switchSimpleWebDav": {},
+      "switchSimpleDatabase": {},
+      "switchSimpleAllowLan": {},
+      "switchSimpleAutoStart": {},
+      "radioGroupSimpleAuth": {},
+      "radioSimpleAuthNone": {},
+      "radioSimpleAuthWeb": {},
+      "radioSimpleAuthBasic": {},
+      "layoutSimpleAuthCredentials": {},
+      "edtSimpleAuthUser": {},
+      "edtSimpleAuthPass": {}
+    },
+    "light": {
+      "statusColor": "#F2F5F7",
+      "navigationColor": "#FFFFFF"
+    },
+    "dark": {
+      "statusColor": "#0C141A",
+      "navigationColor": "#152129"
+    },
+    "pages": {
+      "monitor": {
+        "title": "Monitor",
+        "children": [
+          {
+            "type": "card",
+            "children": [
+              {
+                "type": "text",
+                "text": "SERVER",
+                "bold": true,
+                "size": 12,
+                "foreground": "#087669",
+                "dark": {
+                  "foreground": "#76D9C6"
+                }
+              },
+              {
+                "type": "metric",
+                "text": "{status}  ·  Port {port}",
+                "bold": true
+              },
+              {
+                "type": "text",
+                "text": "{network}  /  Sign-in: {auth}"
+              },
+              {
+                "type": "text",
+                "text": "{folder}",
+                "size": 13
+              },
+              {
+                "type": "button",
+                "text": "Share address",
+                "action": "share:url",
+                "visibleWhen": {
+                  "serverStatus": "RUNNING",
+                  "lan": true
+                },
+                "icon": "share"
+              }
+            ]
+          },
+          {
+            "type": "card",
+            "children": [
+              {
+                "type": "text",
+                "text": "RAM used  ·  {memory}%",
+                "bold": true
+              },
+              {
+                "type": "progress",
+                "text": "RAM used",
+                "source": "memory"
+              },
+              {
+                "type": "chart",
+                "text": "Recent RAM usage",
+                "source": "memory"
+              },
+              {
+                "type": "text",
+                "text": "Internal storage used  ·  {storage}%",
+                "bold": true
+              },
+              {
+                "type": "progress",
+                "text": "Internal storage used",
+                "source": "storage"
+              },
+              {
+                "type": "text",
+                "text": "Battery  ·  {battery}%",
+                "bold": true
+              },
+              {
+                "type": "progress",
+                "text": "Battery",
+                "source": "battery"
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "children": [
+              {
+                "type": "button",
+                "text": "Activity log",
+                "action": "open_tab:logs"
+              },
+              {
+                "type": "button",
+                "text": "Details",
+                "action": "page:details"
+              }
+            ]
+          }
+        ]
+      },
+      "details": {
+        "title": "Server details",
+        "children": [
+          {
+            "type": "text",
+            "text": "AyushServer {version}",
+            "bold": true
+          },
+          {
+            "type": "text",
+            "text": "Log entries: {logs}"
+          },
+          {
+            "type": "text",
+            "text": "{folder}"
+          },
+          {
+            "type": "button",
+            "text": "Copy log",
+            "action": "logs:copy"
+          }
+        ]
+      }
+    },
+    "settings": {
+      "children": [
+        {
+          "type": "text",
+          "text": "Long-press the app title to restore an earlier layout.",
+          "size": 13
+        }
+      ]
+    }
   }
 }

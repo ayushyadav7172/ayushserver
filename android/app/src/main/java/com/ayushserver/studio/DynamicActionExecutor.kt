@@ -148,6 +148,8 @@ object DynamicActionExecutor {
         if (raw.isBlank()) return
 
         when {
+            raw.startsWith("page:") && host is MainActivity -> host.openLivePage(raw.substringAfter(':'))
+            raw == "ui:history" && host is MainActivity -> host.showUiHistory()
             raw.startsWith("open_tab:") -> {
                 host.onSwitchTab(raw.removePrefix("open_tab:").trim())
             }

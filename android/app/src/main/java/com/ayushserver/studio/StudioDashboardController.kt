@@ -75,7 +75,7 @@ class StudioDashboardController(
         txtDynamicUiInfo?.text =
             "UI Schema: v$uiVersionLabel ($uiSourceLabel)\n" +
             "Project Commit: $sha (branch: main)\n" +
-            "Updates SHTTPS Media Player & app UI live from GitHub without rebuilding APK."
+            "Sync app screens, web files and player controls from GitHub."
     }
 
     fun refreshData(@Suppress("UNUSED_PARAMETER") force: Boolean = false) {
@@ -157,6 +157,7 @@ class StudioDashboardController(
                     val totalSlots = maxOf(btns.size, fixedCols.coerceAtLeast(1))
                     btns.forEachIndexed { idx, spec ->
                         val b = DynamicActionExecutor.createStyledButton(context, spec).apply {
+                            tag = "live:${spec.id}"
                             textSize = 14f
                             maxLines = 3
                             ellipsize = android.text.TextUtils.TruncateAt.END

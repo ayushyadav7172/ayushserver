@@ -54,6 +54,7 @@ class AppSettingsActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
 
+            LiveStyle.screen(aboutBinding.root,"AboutDialog")
             dialog.show()
         }
 
@@ -76,6 +77,7 @@ class AppSettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityAppSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        LiveStyle.screen(binding.root,"AppSettingsScreen")
 
         val prefs = ServerPreferences(this)
         val edition = if (BuildConfig.IS_ULTRA_LITE) "Ultra-Lite" else "Full"

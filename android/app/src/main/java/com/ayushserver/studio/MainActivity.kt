@@ -9,6 +9,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import org.json.JSONObject
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +32,10 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var panel: LivePanel
+    private val extraTabs = linkedMapOf<Int,ScrollView>()
+    private val tabNames = mutableMapOf<String,Int>()
+    private val syncOptions by lazy { getSharedPreferences("sync_options",MODE_PRIVATE) }
     private lateinit var prefs: ServerPreferences
 
     private lateinit var currentSchema: StudioUiSchema
@@ -99,7 +111,6 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         setupLogsTab()
         loadAndApplyDynamicSchema()
         skipNextOnResumeRefresh = true
-        setupBottomNavigation()
         if (binding.bottomNav.selectedItemId != activeTabId) {
             binding.bottomNav.selectedItemId = activeTabId
         } else {
@@ -112,6 +123,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         lifecycleScope.launch {
             SimpleServerStateBus.state.collect { state ->
                 homeController.renderSimpleServerState(state)
+                panel.refresh()
             }
         }
 
@@ -121,7 +133,17 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
             onStartServerRequested()
         }
 
-        if (currentSchema.header.autoCheckSyncOnLaunch) {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    panel.tick()
+                    delay(3000)
+                }
+            }
+        }
+        if (syncOptions.getBoolean("auto",false)) {
+            syncDynamicUiFromGitHub(automatic=true)
+        } else if (currentSchema.header.autoCheckSyncOnLaunch) {
             checkGitHubUiUpdateBadge()
         }
     }
@@ -184,7 +206,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
     }
 
     override fun onSwitchTab(tabId: String) {
-        val menuId = when (tabId.lowercase()) {
+        val menuId = tabNames[tabId] ?: when (tabId.lowercase()) {
             "home" -> R.id.nav_home
             "logs" -> R.id.nav_logs
             "dashboard", "settings" -> R.id.nav_dashboard
@@ -242,12 +264,12 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         R.id.nav_home -> binding.tabHome
         R.id.nav_logs -> binding.tabLogs
         R.id.nav_dashboard -> binding.tabDashboard
-        else -> null
+        else -> extraTabs[itemId]
     }
 
     private fun applyTabVisibilityImmediate(targetId: Int) {
         ensureTabBound(targetId)
-        val tabs = listOf(binding.tabHome, binding.tabLogs, binding.tabDashboard)
+        val tabs = listOf(binding.tabHome, binding.tabLogs, binding.tabDashboard) + extraTabs.values
         val targetView = tabViewFor(targetId) ?: binding.tabHome
         for (v in tabs) {
             v.animate().cancel()
@@ -266,6 +288,8 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
                 currentSchema.uiVersion,
                 currentSchema.sourceLabel
             )
+            panel.add(binding.dashboardTabContainer,panel.style.live.optJSONObject("settings"))
+            panel.style.applyTree(binding.dashboardTabContainer)
             dashboardBound = true
         }
     }
@@ -280,7 +304,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
             activeTabId = item.itemId
             ensureTabBound(item.itemId)
 
-            val allTabs = listOf(binding.tabHome, binding.tabLogs, binding.tabDashboard)
+            val allTabs = listOf(binding.tabHome, binding.tabLogs, binding.tabDashboard) + extraTabs.values
             for (v in allTabs) {
                 v.animate().cancel()
                 if (v !== nextView && v.visibility == View.VISIBLE) {
@@ -296,7 +320,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
             nextView.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setDuration(150L)
+                .setDuration(panel.style.live.optLong("transitionMs",150L).coerceIn(0L,800L))
                 .start()
 
             if (item.itemId == R.id.nav_dashboard) {
@@ -310,7 +334,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         "home" -> R.drawable.ic_nav_home
         "logs", "media" -> R.drawable.ic_nav_media
         "dashboard", "stats", "settings" -> R.drawable.ic_nav_dashboard
-        else -> defaultRes
+        else -> panel.style.icon(iconKey).takeIf { it != 0 } ?: defaultRes
     }
 
     private fun loadAndApplyDynamicSchema() {
@@ -332,33 +356,91 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
             binding.txtDynamicAnnouncement.visibility = View.GONE
         }
 
-        val navMap = currentSchema.navigation.associateBy { it.id }
-        val menu = binding.bottomNav.menu
-        navMap["home"]?.let {
-            menu.findItem(R.id.nav_home)?.apply {
-                title = it.title
-                isVisible = it.enabled
-                setIcon(resolveNavIconRes(it.icon, R.drawable.ic_nav_home))
+        val live = JSONObject(LiveConfig.source(this).first).optJSONObject("live") ?: JSONObject()
+        panel = LivePanel(this, LiveStyle(this, live))
+        panel.tick()
+        val bar = binding.bottomNav
+        bar.setOnItemSelectedListener(null)
+        bar.menu.clear()
+        val frame = binding.tabHome.parent as android.view.ViewGroup
+        extraTabs.values.forEach { frame.removeView(it) }
+        extraTabs.clear()
+        tabNames.clear()
+        currentSchema.navigation.filter { it.enabled }.forEachIndexed { index, spec ->
+            val id = when(spec.id) {
+                "home" -> R.id.nav_home
+                "logs" -> R.id.nav_logs
+                "dashboard","settings" -> R.id.nav_dashboard
+                else -> {
+                    val code = 4100 + index
+                    val scroll = ScrollView(this).apply {
+                        visibility = View.GONE
+                        addView(panel.page(spec.id))
+                    }
+                    frame.addView(scroll,-1,-1)
+                    extraTabs[code] = scroll
+                    code
+                }
             }
+            tabNames[spec.id] = id
+            bar.menu.add(0,id,index,spec.title).setIcon(resolveNavIconRes(spec.icon,R.drawable.ic_nav_dashboard))
         }
-        navMap["logs"]?.let {
-            menu.findItem(R.id.nav_logs)?.apply {
-                title = it.title
-                isVisible = it.enabled
-                setIcon(resolveNavIconRes(it.icon, R.drawable.ic_nav_media))
-            }
-        }
-        (navMap["dashboard"] ?: navMap["settings"])?.let {
-            menu.findItem(R.id.nav_dashboard)?.apply {
-                title = it.title
-                isVisible = it.enabled
-                setIcon(resolveNavIconRes(it.icon, R.drawable.ic_nav_dashboard))
-            }
-        }
-
+        if (activeTabId !in tabNames.values) activeTabId=R.id.nav_home
         homeController.bindSchema(currentSchema)
+        panel.add(binding.homeTabContainer,live.optJSONObject("home"))
         dashboardBound = false
-        ensureTabBound(activeTabId)
+        binding.dashboardTabContainer.removeAllViews()
+        binding.root.tag="live:mainScreen"
+        panel.style.applyTree(binding.root)
+        panel.watchNative(binding.homeTabContainer)
+        binding.txtAppTitle.visibility=View.VISIBLE
+        binding.txtAppTitle.setOnLongClickListener { showUiHistory(); true }
+        val colors=panel.style.palette
+        if(colors.has("statusColor")) window.statusBarColor=android.graphics.Color.parseColor(colors.getString("statusColor"))
+        if(colors.has("navigationColor")) window.navigationBarColor=android.graphics.Color.parseColor(colors.getString("navigationColor"))
+        bar.selectedItemId=activeTabId
+        setupBottomNavigation()
+        applyTabVisibilityImmediate(activeTabId)
+        panel.refresh()
+    }
+
+    fun openLivePage(id:String) = panel.showPage(id)
+
+    fun showUiHistory() {
+        if (isSyncingUi) return
+        val history=LiveConfig.snapshots(this)
+        val auto=syncOptions.getBoolean("auto",false)
+        val labels=listOf("Use bundled UI","Use latest synced UI",if(auto) "Disable auto sync" else "Enable auto sync on launch","Check changes before syncing") +
+            history.map {
+                val stamp=java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.getLong("time")))
+                "Restore UI before ${it.getString("sha")} • $stamp • ${it.getLong("bytes") / 1024} KB"
+            }
+        AlertDialog.Builder(this).setTitle("UI history and recovery")
+            .setItems(labels.toTypedArray()) { _,i ->
+                when(i) {
+                    2 -> syncOptions.edit().putBoolean("auto",!auto).apply()
+                    3 -> syncDynamicUiFromGitHub(preview=true)
+                    else -> {
+                        val raw=when(i) {
+                            0 -> LiveConfig.bundled(this)
+                            1 -> null
+                            else -> history[i-4].getString("raw")
+                        }
+                        LiveConfig.use(this,raw)
+                        syncOptions.edit().putBoolean("auto",false).apply()
+                        recreate()
+                    }
+                }
+            }.setNegativeButton("Cancel",null).show()
+    }
+
+    private suspend fun previewChanges(check: ProjectCheckResult):Boolean = suspendCancellableCoroutine { result ->
+        val names = check.changedRuntimeFiles + check.removedRuntimeFiles.map { "Remove: $it" }
+        val body = if (check.diffMode) names.joinToString("\n") else "Download the full UI, web interface and player."
+        val dialog = AlertDialog.Builder(this).setTitle("Sync main • ${check.remoteCommitSha.take(7)}")
+            .setMessage(body).setPositiveButton("Apply") { _,_ -> if(result.isActive) result.resume(true) }
+            .setNegativeButton("Cancel",null).setOnDismissListener { if(result.isActive) result.resume(false) }.show()
+        result.invokeOnCancellation { runOnUiThread { dialog.dismiss() } }
     }
 
     private fun checkGitHubUiUpdateBadge() {
@@ -373,7 +455,7 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         }
     }
 
-    private fun syncDynamicUiFromGitHub() {
+    private fun syncDynamicUiFromGitHub(automatic:Boolean=false, preview:Boolean=false) {
         if (isSyncingUi) return
         isSyncingUi = true
         binding.btnSyncUiHeader.isEnabled = false
@@ -383,7 +465,11 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         lifecycleScope.launch {
             try {
                 val check = ProjectCodeUpdater.checkMainBranch(this@MainActivity)
+                if (automatic && (!check.diffMode || check.removedRuntimeFiles.isNotEmpty() ||
+                    check.changedRuntimeFiles.any { it != LiveConfig.path })) return@launch
                 if (!check.updateAvailable) {
+                    if (automatic) return@launch
+                    LiveConfig.use(this@MainActivity,null)
                     loadAndApplyDynamicSchema()
                     Toast.makeText(
                         this@MainActivity,
@@ -391,12 +477,13 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
+                    if (preview && !previewChanges(check)) return@launch
                     val result = ProjectCodeUpdater.syncFromMainBranch(this@MainActivity, check) { msg, pct ->
                         runOnUiThread {
                             dashboardController.setSyncing(true, "[$pct%] $msg")
                         }
                     }
-                    val prunedTools = TermuxAptUpdater.pruneRemovedToolsAfterSync(this@MainActivity)
+                    val prunedTools = if (automatic) emptyList() else TermuxAptUpdater.pruneRemovedToolsAfterSync(this@MainActivity)
                     loadAndApplyDynamicSchema()
                     if (prunedTools.isNotEmpty() && SimpleServerStateBus.state.value.status == ServerStatus.RUNNING) {
                         SimpleServerService.restartServer(this@MainActivity)

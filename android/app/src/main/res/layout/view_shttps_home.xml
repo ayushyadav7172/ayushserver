@@ -7,6 +7,7 @@
 
     <!-- Status + URL Selector Card -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/statusCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         app:cardBackgroundColor="@color/bg_card"
@@ -66,6 +67,7 @@
 
             <!-- Start / Stop / Restart Actions -->
             <LinearLayout
+                android:id="@+id/serverActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -148,6 +150,7 @@
                 android:spinnerMode="dropdown" />
 
             <LinearLayout
+                android:id="@+id/shareActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
@@ -183,6 +186,7 @@
             </LinearLayout>
             <!-- Open in App WebView / Phone Browser -->
             <LinearLayout
+                android:id="@+id/openActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -225,6 +229,7 @@
 
     <!-- Root Folder Picker Card -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/storageCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
@@ -269,6 +274,7 @@
                 android:paddingHorizontal="8dp" />
 
             <LinearLayout
+                android:id="@+id/storageActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -303,6 +309,7 @@
 
     <!-- Server & Feature Settings Card -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/configCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
