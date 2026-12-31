@@ -76,7 +76,8 @@ jobs:
           sleep 2
           adb shell uiautomator dump /sdcard/view.xml
           adb exec-out cat /sdcard/view.xml > /tmp/tree.xml
-          grep -q 'RAM used' /tmp/tree.xml
+          grep -q 'Live details' /tmp/tree.xml
+          if grep -q 'RAM used' /tmp/tree.xml; then exit 1; fi
           adb shell am force-stop "$pkg"
           adb shell run-as "$pkg" mkdir -p files/server/app-ui
           sed 's/Start server/Launch test/g' app-ui/studio-ui.json | adb shell -T run-as "$pkg" tee files/server/app-ui/studio-ui.json >/dev/null

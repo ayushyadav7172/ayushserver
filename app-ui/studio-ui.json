@@ -322,58 +322,10 @@
             ]
           },
           {
-            "type": "card",
-            "children": [
-              {
-                "type": "text",
-                "text": "RAM used  ·  {memory}%",
-                "bold": true
-              },
-              {
-                "type": "progress",
-                "text": "RAM used",
-                "source": "memory"
-              },
-              {
-                "type": "chart",
-                "text": "Recent RAM usage",
-                "source": "memory"
-              },
-              {
-                "type": "text",
-                "text": "Internal storage used  ·  {storage}%",
-                "bold": true
-              },
-              {
-                "type": "progress",
-                "text": "Internal storage used",
-                "source": "storage"
-              },
-              {
-                "type": "text",
-                "text": "Battery  ·  {battery}%",
-                "bold": true
-              },
-              {
-                "type": "progress",
-                "text": "Battery",
-                "source": "battery"
-              },
-              {
-                "type": "button",
-                "text": "Live details",
-                "action": "open_webview:/shttps-static-public/status/monitor.html",
-                "icon": "info"
-              },
-              {
-                "type": "text",
-                "text": "Start the server to see GB and battery details.",
-                "size": 13,
-                "visibleWhen": {
-                  "serverStatus": "STOPPED"
-                }
-              }
-            ]
+            "type": "button",
+            "text": "Live details",
+            "action": "open_webview:/shttps-static-public/status/monitor.html",
+            "icon": "info"
           },
           {
             "type": "row",

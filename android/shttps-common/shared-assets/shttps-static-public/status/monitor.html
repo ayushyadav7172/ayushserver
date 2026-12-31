@@ -11,9 +11,20 @@ header,h2,.row{display:flex;align-items:center;justify-content:space-between;gap
 section{--tone:var(--accent);background:var(--paper);border-radius:18px;border:1px solid var(--rule);margin:14px 0;padding:16px}section:nth-child(2){--tone:var(--blue)}
 p,span{color:var(--sub)}p{font-size:13px;margin-top:6px}.row{padding:7px 0;flex-wrap:wrap}.row b{font-weight:600}
 .track{background:var(--rule);height:9px;border-radius:12px;overflow:hidden;margin:10px 0}.fill{background:var(--tone);height:100%}
+.timing{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-top:10px}
+.timing p{margin:0}
+.timing select{font:600 14px system-ui;color:var(--accent);background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:0 9px;min-height:46px;max-width:100%}
 </style>
 <header><h1>Live details</h1><button id="refresh">Refresh</button></header>
+<div class="timing">
 <p id="stamp" role="status">Reading device data…</p>
+<select id="interval" aria-label="Auto-refresh interval">
+<option value="5">Auto · 5 seconds</option>
+<option value="10">Auto · 10 seconds</option>
+<option value="30">Auto · 30 seconds</option>
+<option value="60">Auto · 60 seconds</option>
+</select>
+</div>
 <main></main>
 <script>
 const main=document.querySelector('main'),stamp=document.querySelector('#stamp'),button=document.querySelector('#refresh');
@@ -68,10 +79,32 @@ async function update(){
   const r=await fetch('/api/system/status?scopes=device,filesystem,battery',{cache:'no-store'});
   if(!r.ok||r.redirected)throw Error('Open the server and sign in to view details.');
   render(await r.json());
-  stamp.textContent='Updated '+new Date().toLocaleTimeString()+' · Refreshes every 5 seconds';
+  stamp.textContent='Updated '+new Date().toLocaleTimeString();
  }catch(e){stamp.textContent='Not live · '+e.message;}
  finally{button.disabled=false;}
 }
-button.onclick=update;document.addEventListener('visibilitychange',update);update();setInterval(update,5000);
+const interval=document.querySelector('#interval');
+const storageKey='ayush.monitor.seconds';
+const choices=['5','10','30','60'];
+let timer;
+try{
+ const saved=localStorage.getItem(storageKey);
+ if(choices.includes(saved))interval.value=saved;
+}catch(e){}
+function schedule(){
+ clearInterval(timer);
+ if(!document.hidden)timer=setInterval(update,Number(interval.value)*1000);
+}
+interval.onchange=()=>{
+ try{localStorage.setItem(storageKey,interval.value);}catch(e){}
+ schedule();
+};
+button.onclick=update;
+document.addEventListener('visibilitychange',()=>{
+ schedule();
+ if(!document.hidden)update();
+});
+schedule();
+update();
 </script>
 </html>
