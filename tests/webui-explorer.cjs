@@ -92,6 +92,15 @@ async function theme(page, mode) {
   eq(colors.bg,mode==="dark"?"rgb(0, 0, 0)":"rgb(255, 255, 255)");
   assert.notEqual(colors.fg,colors.bg);
   assert.notEqual(colors.icon,colors.bg);
+  const contrast = await page.evaluate(()=>{
+    const rgb = value => value.match(/[\d.]+/g).slice(0,3).map(Number);
+    const luminance = value => rgb(value).map(v=>v/255).map(v=>v <= .04045 ? v/12.92 : Math.pow((v+.055)/1.055,2.4)).reduce((total,v,i)=>total+v*[.2126,.7152,.0722][i],0);
+    return Array.from(document.querySelectorAll(".menu-button, #actionbar .action-button:not(:disabled)")).filter(el=>el.getClientRects().length).map(el=>{
+      const s=getComputedStyle(el), a=luminance(s.color), b=luminance(s.backgroundColor);
+      return {label:el.textContent.trim(),ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+    });
+  });
+  for (const control of contrast) assert.ok(control.ratio>=4.5, mode+" contrast failed "+control.label+" "+control.ratio);
 }
 async function chooseView(page,id) {
   await page.locator('label[for="'+id+'"]').click();await settle(page);
