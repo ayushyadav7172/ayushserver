@@ -189,6 +189,7 @@ object ProjectCodeUpdater {
         var bytesDownloaded = 0L
         var filesUpdated = 0
         var filesToDownload: List<String> = emptyList()
+        var recoveryStarted = false
         val filesToDelete = mutableListOf<String>()
 
         try {
@@ -251,12 +252,16 @@ object ProjectCodeUpdater {
             val complete = LiveConfig.resolve(candidate(LiveConfig.path)) { candidate(it) }
             LiveConfig.validate(complete,BuildConfig.VERSION_CODE)
             onProgress("Applying verified files...", 90)
+            RuntimeSyncRecovery.begin(context)
+            recoveryStarted = true
             applyStagedFiles(stagingDir, serverDir, rollbackDir, filesToDownload, filesToDelete, fullRuntimeReplace = !useDiff)
 
             File(serverDir, ".project_commit_sha").writeText(targetSha)
             File(serverDir, ".project_sync_active").writeText("main:${targetSha.take(7)}")
             ServerPreferences(context).projectCommitSha = targetSha
             LiveConfig.synced(context,previousUi,targetSha,bytesDownloaded)
+            RuntimeSyncRecovery.commit(context)
+            recoveryStarted = false
 
             if (rollbackDir.exists()) rollbackDir.deleteRecursively()
             onProgress("Project synced to ${targetSha.take(7)}!", 100)
@@ -270,13 +275,15 @@ object ProjectCodeUpdater {
                 usedDiffSync = useDiff
             )
         } catch (e: Exception) {
-            if (rollbackDir.exists()) {
+            if (recoveryStarted) {
                 try {
-                    restoreRollback(rollbackDir, serverDir, filesToDownload + filesToDelete)
-                } catch (_: Exception) {
+                    RuntimeSyncRecovery.recoverPending(context)
+                } catch (recoveryError: Exception) {
+                    e.addSuppressed(recoveryError)
+                    // Keep the pending snapshot for startup recovery.
                 }
-                rollbackDir.deleteRecursively()
             }
+            rollbackDir.deleteRecursively()
             throw e
         } finally {
             stagingDir.deleteRecursively()
@@ -336,7 +343,7 @@ object ProjectCodeUpdater {
                         if (r == -1) break
                         out.write(buf, 0, r)
                         total += r
-                        if (relPath.startsWith("app-ui/")) require(total <= 2_000_000) { "UI asset too large" }
+                        require(total <= if (relPath.startsWith("app-ui/")) 2_000_000L else 16_000_000L) { "Runtime asset too large: $relPath" }
                     }
                 }
             }

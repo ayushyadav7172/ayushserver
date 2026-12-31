@@ -59,6 +59,53 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         SimpleServerService.startServer(this)
     }
 
+    private val backupPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data ?: return@registerForActivityResult
+            if (FolderSourcePolicy.isGoogleDrive(this, uri)) {
+                Toast.makeText(this, "Choose a local backup location", Toast.LENGTH_LONG).show()
+                return@registerForActivityResult
+            }
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { SettingsBackup.export(applicationContext, uri) }
+                    Toast.makeText(this@MainActivity, "Settings backup saved", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private val restorePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data ?: return@registerForActivityResult
+            if (FolderSourcePolicy.isGoogleDrive(this, uri)) {
+                Toast.makeText(this, "Choose a local backup file", Toast.LENGTH_LONG).show()
+                return@registerForActivityResult
+            }
+            lifecycleScope.launch {
+                try {
+                    val values = withContext(Dispatchers.IO) { SettingsBackup.read(applicationContext, uri) }
+                    AlertDialog.Builder(this@MainActivity).setTitle("Restore saved settings?")
+                        .setMessage("Port: ${values.port}\nTheme: ${values.theme}\nBattery protection: ${if(values.batteryProtection) "On" else "Off"}\nAuto-stop: ${values.autoStopMinutes} min\n\nExisting account, shared folder, LAN and file-access permissions stay unchanged. An active server will restart.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Restore") { _, _ ->
+                            val oldTheme = prefs.themeMode
+                            SettingsBackup.apply(this@MainActivity, values)
+                            if (SimpleServerStateBus.state.value.status == ServerStatus.RUNNING)
+                                SimpleServerService.restartServer(this@MainActivity)
+                            else runCatching { com.phlox.simpleserver.SHTTPSApp.getInstance().notifyConfigChanged() }
+                            Toast.makeText(this@MainActivity, "Settings restored", Toast.LENGTH_SHORT).show()
+                            if (oldTheme != prefs.themeMode) prefs.applySavedTheme() else loadAndApplyDynamicSchema()
+                        }.show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Restore failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private val safFolderPicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -408,6 +455,61 @@ class MainActivity : AppCompatActivity(), DynamicHostCallbacks {
         setupBottomNavigation()
         applyTabVisibilityImmediate(activeTabId)
         panel.refresh()
+    }
+
+    fun openServerTools() = ServerToolsDialog.show(this)
+    fun openConnectedDevices() = ServerToolsDialog.devices(this)
+
+    fun launchSettingsBackup() {
+        AlertDialog.Builder(this).setTitle("Backup settings")
+            .setMessage("Save portable app and server preferences as JSON. Passwords, account credentials, LAN permissions, shared folders and personal files are not exported.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Choose location") { _,_ ->
+                runCatching {
+                    backupPicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        type="application/json"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+                        putExtra(Intent.EXTRA_TITLE,"AyushServer-settings.json")
+                    })
+                }.onFailure { Toast.makeText(this,"No backup file picker available",Toast.LENGTH_SHORT).show() }
+            }.show()
+    }
+
+    fun launchSettingsRestore() {
+        runCatching {
+            restorePicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type="application/json"
+                addCategory(Intent.CATEGORY_OPENABLE)
+                putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+            })
+        }.onFailure { Toast.makeText(this,"No restore file picker available",Toast.LENGTH_SHORT).show() }
+    }
+
+    fun confirmRuntimeRollback() {
+        if (isSyncingUi) return
+        if (!RuntimeSyncRecovery.available(this)) {
+            Toast.makeText(this,"No full sync snapshot yet. It will be created before the next update.",Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Rollback last GitHub sync?")
+            .setMessage("Restores the previous UI, WebUI and media player runtime files. App settings, user files and installed native tools stay unchanged. Auto sync will be disabled.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Rollback") { _,_ ->
+                isSyncingUi=true
+                binding.btnSyncUiHeader.isEnabled=false
+                lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { RuntimeSyncRecovery.rollback(applicationContext) }
+                        syncOptions.edit().putBoolean("auto",false).apply()
+                        loadAndApplyDynamicSchema()
+                        Toast.makeText(this@MainActivity,"Previous runtime restored. Reload open browsers.",Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity,"Rollback failed: ${e.message}",Toast.LENGTH_LONG).show()
+                    } finally {
+                        isSyncingUi=false
+                        binding.btnSyncUiHeader.isEnabled=true
+                    }
+                }
+            }.show()
     }
 
     fun openLivePage(id:String) = panel.showPage(id)

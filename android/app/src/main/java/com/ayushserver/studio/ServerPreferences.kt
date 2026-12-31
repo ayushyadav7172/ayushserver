@@ -42,6 +42,22 @@ class ServerPreferences(context: Context) {
         get() = prefs.getBoolean("simple_server_auto_start", false)
         set(value) = prefs.edit().putBoolean("simple_server_auto_start", value).apply()
 
+    var batteryProtection: Boolean
+        get() = prefs.getBoolean("battery_protection", false)
+        set(value) = prefs.edit().putBoolean("battery_protection", value).apply()
+
+    var batteryMinimumPercent: Int
+        get() = prefs.getInt("battery_minimum_percent", 20).coerceIn(5, 50)
+        set(value) = prefs.edit().putInt("battery_minimum_percent", value.coerceIn(5, 50)).apply()
+
+    var batteryMaximumTemp: Int
+        get() = prefs.getInt("battery_maximum_temp", 45).coerceIn(35, 55)
+        set(value) = prefs.edit().putInt("battery_maximum_temp", value.coerceIn(35, 55)).apply()
+
+    var autoStopMinutes: Int
+        get() = prefs.getInt("auto_stop_minutes", 0).coerceIn(0, 1440)
+        set(value) = prefs.edit().putInt("auto_stop_minutes", value.coerceIn(0, 1440)).apply()
+
     var githubRepo: String
         get() = prefs.getString("github_repo", "ayushyadav7172/ayushserver") ?: "ayushyadav7172/ayushserver"
         set(value) = prefs.edit().putString("github_repo", value.trim().ifEmpty { "ayushyadav7172/ayushserver" }).apply()

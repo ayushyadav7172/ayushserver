@@ -545,8 +545,19 @@ public class SimpleHttpServer {
             callback.onConnectionResponse(requestContext, request, response);
         }
 
-        response.writeOut(connection.output);
-        connection.output.flush();
+        // Count outbound HTTP bytes actually written, not advertised Content-Length.
+        // Exclude the server's private loopback raw source used by FFmpeg.
+        String trackedPath = request.queryParams.get("path");
+        if (trackedPath == null) trackedPath = request.path;
+        if (socket.getInetAddress().isLoopbackAddress() && request.path.contains("internal-raw")) {
+            response.writeOut(connection.output);
+            connection.output.flush();
+        } else {
+            try (TrafficMonitor.Transfer transfer = TrafficMonitor.INSTANCE.begin(request.hostAddress, trackedPath, connection.output)) {
+                response.writeOut(transfer);
+                transfer.flush();
+            }
+        }
         return keepAlive;
     }
 

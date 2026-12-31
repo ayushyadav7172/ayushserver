@@ -323,6 +323,18 @@ public class RawDocumentFile extends DocumentFile {
     }
 
     @Override
+    public InputStream openInputStream(long start) throws IOException {
+        FileInputStream input = new FileInputStream(mFile);
+        try {
+            input.getChannel().position(start);
+            return input;
+        } catch (IOException | RuntimeException e) {
+            input.close();
+            throw e;
+        }
+    }
+
+    @Override
     public OutputStream openOutputStream() throws FileNotFoundException {
         invalidateAttributes();
         return new FileOutputStream(mFile);

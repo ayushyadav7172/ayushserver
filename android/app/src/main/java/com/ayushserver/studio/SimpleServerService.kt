@@ -7,6 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.BatteryManager
+import android.os.SystemClock
+import android.content.IntentFilter
+import com.phlox.server.TrafficMonitor
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.phlox.server.handlers.router.Router
@@ -22,6 +28,15 @@ class SimpleServerService : Service() {
         const val ACTION_STOP = "com.ayushserver.studio.action.SHTTPS_STOP"
         const val ACTION_RESTART = "com.ayushserver.studio.action.SHTTPS_RESTART"
         private const val NOTIFICATION_ID = 1002
+        private const val ACTION_POLICY_CHANGED = "com.ayushserver.studio.action.POLICY_CHANGED"
+        @Volatile var autoStopAtElapsed: Long = 0L
+            private set
+
+        fun refreshPolicy(context: Context) {
+            if (SimpleServerStateBus.state.value.status == ServerStatus.RUNNING) {
+                context.startService(Intent(context, SimpleServerService::class.java).apply { action = ACTION_POLICY_CHANGED })
+            }
+        }
 
         fun startServer(context: Context) {
             val intent = Intent(context, SimpleServerService::class.java).apply { action = ACTION_START }
@@ -47,7 +62,8 @@ class SimpleServerService : Service() {
         }
     }
 
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newSingleThreadScheduledExecutor()
+    @Volatile private var guardTask: ScheduledFuture<*>? = null
     @Volatile
     private var ioInitialized = false
     @Volatile
@@ -60,6 +76,9 @@ class SimpleServerService : Service() {
             ACTION_START -> {
                 promoteToForeground("Starting Simple HTTP Server...")
                 worker.execute { startInternal(minStartingDelayMs = 350L) }
+            }
+            ACTION_POLICY_CHANGED -> worker.execute {
+                if (SHTTPSApp.getInstance().isServerRunning) configureProtection()
             }
             ACTION_STOP -> {
                 worker.execute {
@@ -135,6 +154,8 @@ class SimpleServerService : Service() {
 
                 override fun onServerStopped() {
                     ShttpsMediaRouter.stopAllStreams()
+                    TrafficMonitor.INSTANCE.stop()
+                    cancelProtection()
                     if (isRestarting) return
                     SimpleServerStateBus.updateState {
                         it.copy(
@@ -144,6 +165,7 @@ class SimpleServerService : Service() {
                     }
                 }
             }
+            TrafficMonitor.INSTANCE.start()
             app.startServer()
             val elapsed = System.currentTimeMillis() - startedAtMs
             val remainingDelay = minStartingDelayMs - elapsed
@@ -162,6 +184,8 @@ class SimpleServerService : Service() {
             }
         } catch (e: Exception) {
             isRestarting = false
+            TrafficMonitor.INSTANCE.stop()
+            cancelProtection()
             val msg = e.message ?: "Failed to start Simple HTTP Server"
             SimpleServerStateBus.appendLog("[SimpleServer] Start failed: $msg")
             SimpleServerStateBus.updateState {
@@ -190,9 +214,12 @@ class SimpleServerService : Service() {
             )
         }
         promoteToForeground("Simple Server active on http://127.0.0.1:${cfg.port}")
+        configureProtection()
     }
 
     private fun stopInternal() {
+        cancelProtection()
+        TrafficMonitor.INSTANCE.stop()
         ShttpsMediaRouter.stopAllStreams()
         try {
             val app = SHTTPSApp.getInstance()
@@ -216,6 +243,44 @@ class SimpleServerService : Service() {
                 authMode = cfg.authMode.name
             )
         }
+    }
+
+    private fun cancelProtection() {
+        guardTask?.cancel(false)
+        guardTask = null
+        autoStopAtElapsed = 0L
+    }
+
+    private fun configureProtection() {
+        cancelProtection()
+        val prefs = ServerPreferences(applicationContext)
+        val duration = prefs.autoStopMinutes
+        if (duration > 0) autoStopAtElapsed = SystemClock.elapsedRealtime() + duration * 60_000L
+        if (!prefs.batteryProtection && duration == 0) return
+        guardTask = worker.scheduleWithFixedDelay({
+            try {
+                if (!SHTTPSApp.getInstance().isServerRunning) return@scheduleWithFixedDelay
+                val current = ServerPreferences(applicationContext)
+                val battery = if (current.batteryProtection) registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) else null
+                val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                val percent = if (level >= 0 && scale > 0) level * 100 / scale else null
+                val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+                val temp = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }
+                val reason = ServerProtectionPolicy.reason(SystemClock.elapsedRealtime(), autoStopAtElapsed,
+                    current.batteryProtection, percent, charging, temp, current.batteryMinimumPercent, current.batteryMaximumTemp)
+                if (reason != null) {
+                    SimpleServerStateBus.appendLog("[Protection] $reason")
+                    stopInternal()
+                    SimpleServerStateBus.updateState { it.copy(statusDetail = reason) }
+                    stopForegroundCompat()
+                    stopSelf()
+                }
+            } catch (e: Exception) {
+                SimpleServerStateBus.appendLog("[Protection] Check failed: ${e.message}")
+            }
+        }, 0L, 30L, TimeUnit.SECONDS)
     }
 
     private fun promoteToForeground(text: String) {

@@ -85,6 +85,7 @@ object ShttpsMediaRouter {
 
     private val activeStreams = ConcurrentHashMap<String, Process>()
     private val probeCache = object : LruCache<String, JSONObject>(32) {}
+    private val probePermits = java.util.concurrent.Semaphore(2, true)
     private const val SUB_LIMIT = 4 * 1024 * 1024
     private val subtitleCache = object : LruCache<String, ByteArray>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray) = value.size.coerceAtLeast(1024)
@@ -145,6 +146,12 @@ object ShttpsMediaRouter {
         "subrip", "srt", "ass", "ssa", "webvtt", "vtt", "mov_text", "text", "ttml", "sami", "microdvd", "mpl2"
     )
     private val subtitleExtensions = setOf("srt", "vtt", "ass", "ssa")
+
+    fun clearMediaCache(context: Context) {
+        probeCache.evictAll()
+        subtitleCache.evictAll()
+        PersistentProbeCache.clear(context)
+    }
 
     fun stopAllStreams() {
         val entries = activeStreams.entries.toList()
@@ -292,19 +299,23 @@ object ShttpsMediaRouter {
         val (user, doc, err) = resolveUserAndFile(config, authManager, reqCtx, normalizedPath)
         if (err != null || doc == null) return err ?: StandardResponses.NOT_FOUND()
 
-        val cacheKey = "${doc.uri}|${doc.length()}|${doc.lastModified()}"
-        probeCache.get(cacheKey)?.let { cached ->
-            return jsonResponse(200, cached)
+        val cacheKey = "${BuildConfig.VERSION_CODE}|${doc.uri}|${doc.length()}|${doc.lastModified()}|$normalizedPath"
+        val extSubs = findSiblingSubtitles(config.getRootDir(), user, normalizedPath)
+        val cached = probeCache.get(cacheKey) ?: if (doc.lastModified() > 0) PersistentProbeCache.get(context, cacheKey) else null
+        if (cached != null) {
+            if (doc.lastModified() > 0) probeCache.put(cacheKey, cached)
+            val result = JSONObject(cached.toString())
+            result.put("externalSubtitles", extSubs)
+            return jsonResponse(200, result)
         }
 
         val ffprobeBin = resolveBinary(context, "bin/ffprobe", "libayush_ffprobe.so")
         val inputTarget = resolveFfmpegInputTarget(config, doc, normalizedPath, internalRawToken)
-        val extSubs = findSiblingSubtitles(config.getRootDir(), user, normalizedPath)
-
         val result = JSONObject().apply {
             put("fileName", doc.name)
             put("path", normalizedPath)
             put("sizeBytes", doc.length())
+            if (doc.lastModified() > 0) put("mediaIdentity", PersistentProbeCache.digest("${doc.uri}|${doc.length()}|${doc.lastModified()}|$normalizedPath"))
             put("rawUrl", "/api/file/download?path=${urlEncode(normalizedPath)}")
             put("downloadUrl", "/api/file/download?path=${urlEncode(normalizedPath)}&download=true")
             put("externalSubtitles", extSubs)
@@ -379,7 +390,11 @@ object ShttpsMediaRouter {
             }
             result.put("subtitleTracks", sArr)
 
-            probeCache.put(cacheKey, result)
+            if (doc.lastModified() > 0) {
+                val stored = JSONObject(result.toString()).apply { remove("externalSubtitles") }
+                probeCache.put(cacheKey, stored)
+                PersistentProbeCache.put(context, cacheKey, stored)
+            }
             jsonResponse(200, result)
         } catch (e: Exception) {
             result.put("canDirectPlay", isContainerDirectPlayFallback(doc.name))
@@ -415,8 +430,8 @@ object ShttpsMediaRouter {
         val audioIndex = request.queryParams.get("audio")?.toIntOrNull()
         val sid = request.queryParams.get("sid")?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
 
-        val cacheKey = "${doc.uri}|${doc.length()}|${doc.lastModified()}"
-        var metaSummary: ShttpsProbeSummary? = probeCache.get(cacheKey)?.let { jsonToSummary(it) }
+        val cacheKey = "${BuildConfig.VERSION_CODE}|${doc.uri}|${doc.length()}|${doc.lastModified()}|$normalizedPath"
+        var metaSummary: ShttpsProbeSummary? = (probeCache.get(cacheKey) ?: PersistentProbeCache.get(context, cacheKey))?.let { jsonToSummary(it) }
         if (metaSummary == null) {
             val ffprobeBin = resolveBinary(context, "bin/ffprobe", "libayush_ffprobe.so")
             if (ffprobeBin != null) {
@@ -597,43 +612,11 @@ object ShttpsMediaRouter {
             ?: ext?.let { MimeTypeMap.getInstance().getMimeTypeFromExtension(it) }
             ?: "application/octet-stream"
 
-        val totalLen = doc.length()
-        if (request.method == Request.METHOD_HEAD) {
-            return Response(type, totalLen, null).apply {
-                headers.add(Response.HEADER_ACCEPT_RANGES, "bytes")
+        return StaticFileRequestHandler.makeFileResponse(doc, type, request).apply {
+            if (forceDownload && !request.queryParams.containsKey("download")) {
+                headers.add(Response.HEADER_CONTENT_DISPOSITION, "attachment")
             }
         }
-
-        val platformUtils = SHTTPSApp.getInstance().platformUtils
-        val rangesHeader = request.headers.get(Request.HEADER_RANGE)
-        var ranges: List<HTTPUtils.Range>? = null
-        if (rangesHeader != null && totalLen > 0) {
-            try {
-                ranges = HTTPUtils.parseRangeHeader(rangesHeader, totalLen)
-            } catch (_: Exception) {
-            }
-        }
-
-        val resp = if (!ranges.isNullOrEmpty()) {
-            val r = ranges[0]
-            val ranged = StaticFileRequestHandler.RangedFileResponse(
-                type,
-                r.length,
-                platformUtils.openInputStream(doc.uri)
-            )
-            ranged.code = 206
-            ranged.phrase = "Partial Content"
-            ranged.headers.add(Response.HEADER_CONTENT_RANGE, "bytes ${r.start}-${r.end}/$totalLen")
-            ranged.ranges = ranges
-            ranged
-        } else {
-            Response(type, totalLen, BufferedInputStream(platformUtils.openInputStream(doc.uri)))
-        }
-        resp.headers.add(Response.HEADER_ACCEPT_RANGES, "bytes")
-        if (forceDownload) {
-            resp.headers.add(Response.HEADER_CONTENT_DISPOSITION, "attachment; filename=\"${doc.name}\"")
-        }
-        return resp
     }
 
     private fun findSiblingSubtitles(root: DocumentFile, user: User?, mediaPath: String): JSONArray {
@@ -735,9 +718,14 @@ object ShttpsMediaRouter {
         }
         cmd.add(inputTarget)
 
-        val pb = ProcessBuilder(cmd)
-        applyToolEnv(context, pb.environment())
-        return JSONObject(String(capture(pb,15,2 * 1024 * 1024),Charsets.UTF_8))
+        if (!probePermits.tryAcquire()) throw IllegalStateException("Media metadata workers are busy")
+        try {
+            val pb = ProcessBuilder(cmd)
+            applyToolEnv(context, pb.environment())
+            return JSONObject(String(capture(pb,15,2 * 1024 * 1024),Charsets.UTF_8))
+        } finally {
+            probePermits.release()
+        }
     }
 
     private fun jsonToSummary(obj: JSONObject): ShttpsProbeSummary {

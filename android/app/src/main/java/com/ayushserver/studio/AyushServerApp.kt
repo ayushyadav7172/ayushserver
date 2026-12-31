@@ -82,6 +82,8 @@ class AyushServerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { RuntimeSyncRecovery.recoverPending(this) }
+            .onFailure { SimpleServerStateBus.appendLog("Sync recovery failed: ${it.message}") }
         migrateStaleFilesOnUpgrade()
         ServerPreferences(this).applySavedTheme()
         createNotificationChannel()

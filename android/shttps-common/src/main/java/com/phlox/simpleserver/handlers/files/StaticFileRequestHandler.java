@@ -8,14 +8,12 @@ import com.phlox.server.responses.StandardResponses;
 import com.phlox.server.utils.HTTPUtils;
 import com.phlox.server.utils.SHTTPSLoggerProxy;
 import com.phlox.server.utils.docfile.DocumentFile;
-import com.phlox.simpleserver.SHTTPSApp;
 import com.phlox.simpleserver.SHTTPSConfig;
 import com.phlox.simpleserver.auth.AuthManager;
 import com.phlox.simpleserver.auth.User;
 import com.phlox.simpleserver.auth.UserStore;
 import com.phlox.simpleserver.handlers.files.webdav.LockManager;
 import com.phlox.simpleserver.utils.DocumentFileUtils;
-import com.phlox.simpleserver.utils.SHTTPSPlatformUtils;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
@@ -88,52 +86,71 @@ public class StaticFileRequestHandler extends BaseFileRequestHandler {
             }
             type += "; charset=" + charset;
         }
-        Response response;
-        if (request.method.equals(Request.METHOD_HEAD)) {
-            response = new Response(type, file.length(), null);
-        } else {
-            response = makeFileResponse(file, type, request);
-        }
-
-        response.headers.add(Response.HEADER_ACCEPT_RANGES, "bytes");
-        response.headers.add(Response.HEADER_LAST_MODIFIED, HTTPUtils.getHTTPDateFormat().format(new Date( file.lastModified() )));
+        Response response = makeFileResponse(file, type, request);
 
         return response;
     }
 
-    private Response makeFileResponse(DocumentFile file, String type, Request request) throws IOException {
+    /** Shared raw-file response used by downloads and Direct Raw playback. */
+    public static Response makeFileResponse(DocumentFile file, String type, Request request) throws IOException {
+        long total = file.length();
+        long modified = file.lastModified();
+        String lastModified = modified > 0 ? HTTPUtils.getHTTPDateFormat().format(new Date(modified)) : null;
+        String range = request.headers.get(Request.HEADER_RANGE);
+        String ifRange = request.headers.get("if-range");
+
+        // An unknown validator or changed representation requires a fresh full response.
+        // We use Last-Modified instead of inventing a strong ETag from file metadata.
+        if (ifRange != null && !ifRange.equals(lastModified)) range = null;
+
         Response response;
-        String rangesHeader = request.headers.get(Request.HEADER_RANGE);
-        List<HTTPUtils.Range> ranges = null;
-        if (rangesHeader != null) {
-            try {
-                ranges = HTTPUtils.parseRangeHeader(rangesHeader, file.length());
-            } catch (Exception e) {}
-        }
-        SHTTPSPlatformUtils platformUtils = SHTTPSApp.getInstance().platformUtils;
-
-        if (ranges != null) {
-            //currently only single-range requests supported
-            response = new RangedFileResponse(type, ranges.get(0).length, platformUtils.openInputStream(file.getUri()));
-            response.code = 206;
-            response.phrase = "Partial Content";
-            response.headers.add(Response.HEADER_CONTENT_RANGE, "bytes " + ranges.get(0).start + "-" + ranges.get(0).end + "/" + file.length());
-            ((RangedFileResponse)response).ranges = ranges;
+        if (Request.METHOD_HEAD.equals(request.method)) {
+            response = new Response(type, total, null);
         } else {
-            response = new Response(type, file.length(), new BufferedInputStream(platformUtils.openInputStream(file.getUri())));
+            List<HTTPUtils.Range> ranges = range == null ? null : HTTPUtils.parseRangeHeader(range, total);
+            if (ranges != null && !ranges.isEmpty()) {
+                HTTPUtils.Range r = ranges.get(0);
+                // Position the source before sending a successful 206 response.
+                InputStream input = file.openInputStream(r.start);
+                if (input == null) throw new IOException("File stream unavailable");
+                RangedFileResponse ranged = new RangedFileResponse(type, r.length, input, true);
+                ranged.ranges = ranges;
+                ranged.code = 206;
+                ranged.phrase = "Partial Content";
+                ranged.headers.add(Response.HEADER_CONTENT_RANGE, "bytes " + r.start + "-" + r.end + "/" + total);
+                response = ranged;
+            } else if (isSingleByteRange(range)) {
+                response = new Response(416, "Range Not Satisfiable");
+                response.headers.add(Response.HEADER_CONTENT_RANGE, "bytes */" + total);
+            } else {
+                InputStream input = file.openInputStream();
+                if (input == null) throw new IOException("File stream unavailable");
+                response = new Response(type, total, new BufferedInputStream(input));
+            }
         }
 
+        response.headers.add(Response.HEADER_ACCEPT_RANGES, "bytes");
+        if (lastModified != null) response.headers.add(Response.HEADER_LAST_MODIFIED, lastModified);
         if (request.queryParams.containsKey("download")) {
-            response.headers.add(Response.HEADER_CONTENT_DISPOSITION, "attachment; filename=\"" + file.getName() + "\"");
+            response.headers.add(Response.HEADER_CONTENT_DISPOSITION, "attachment; filename=\"" + file.getName().replace("\"", "_").replace("\r", "_").replace("\n", "_") + "\"");
         }
         return response;
+    }
+
+    public static boolean isSingleByteRange(String value) {
+        return value != null && value.matches("(?i)bytes\\s*=\\s*(?:[0-9]{1,18}\\s*-\\s*[0-9]{0,18}|-\\s*[0-9]{1,18})\\s*");
     }
 
     public static class RangedFileResponse extends Response {
         public List<HTTPUtils.Range> ranges;
 
+        private final boolean positioned;
         public RangedFileResponse(String contentType, long contentLength, InputStream stream) {
+            this(contentType, contentLength, stream, false);
+        }
+        public RangedFileResponse(String contentType, long contentLength, InputStream stream, boolean positioned) {
             super(contentType, contentLength, stream);
+            this.positioned = positioned;
         }
 
         @Override
@@ -142,20 +159,17 @@ public class StaticFileRequestHandler extends BaseFileRequestHandler {
             try (InputStream input = getStream()) {
                 output.write(header.getBytes(StandardCharsets.UTF_8));
                 output.flush();
-                long skipped = input.skip(ranges.get(0).start);
-                if (skipped != ranges.get(0).start) {
+                if (!positioned && input.skip(ranges.get(0).start) != ranges.get(0).start) {
                     throw new IOException("Can not skip to start position");
                 }
                 long toRead = ranges.get(0).length;
-                int read;
                 byte[] buffer = new byte[20480];
-                while ((read = input.read(buffer)) > 0) {
-                    if ((toRead -= read) > 0) {
-                        output.write(buffer, 0, read);
-                    } else {
-                        output.write(buffer, 0, (int) toRead + read);
-                        break;
-                    }
+                while (toRead > 0) {
+                    int read = input.read(buffer, 0, (int) Math.min(buffer.length, toRead));
+                    if (read < 0) throw new java.io.EOFException("File changed during transfer");
+                    if (read == 0) continue;
+                    output.write(buffer, 0, read);
+                    toRead -= read;
                 }
             }
         }

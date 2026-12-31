@@ -428,6 +428,55 @@
     }
   }
 
+  // Browser-local progress only; no background network polling or uploaded history.
+  const RESUME_STORE = "ayushserver.resume.v1";
+  let resumeIdentity = "";
+  let resumeLastSave = 0;
+  let resumeCompleted = false;
+  function readResumeStore() {
+    try {
+      const rows = JSON.parse(localStorage.getItem(RESUME_STORE) || "{}");
+      return rows && typeof rows === "object" && !Array.isArray(rows) ? rows : {};
+    } catch (_) { return {}; }
+  }
+  function writeResumeStore(rows) {
+    try {
+      const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+      const kept = Object.entries(rows).filter(([k,v]) => /^[a-f0-9]{64}$/.test(k) &&
+        v && Number.isFinite(v.at) && v.at > cutoff && Number.isFinite(v.seconds))
+        .sort((a,b) => b[1].at - a[1].at).slice(0,100);
+      localStorage.setItem(RESUME_STORE, JSON.stringify(Object.fromEntries(kept)));
+    } catch (_) {}
+  }
+  function restoreResume(data) {
+    resumeIdentity = typeof data.mediaIdentity === "string" && /^[a-f0-9]{64}$/.test(data.mediaIdentity) ? data.mediaIdentity : "";
+    const entry = resumeIdentity && readResumeStore()[resumeIdentity];
+    const dur = Number(data.duration) || 0;
+    return entry && Number.isFinite(entry.seconds) && Number.isFinite(entry.at) &&
+      Date.now()-entry.at < 90*24*60*60*1000 && entry.seconds >= 5 &&
+      dur > 0 && entry.seconds < dur-8 ? entry.seconds : 0;
+  }
+  function saveResume(force) {
+    if (!resumeIdentity || resumeCompleted || videoEl.error || videoEl.readyState < 1 || videoEl.seeking) return;
+    const now = Date.now();
+    if (!force && now-resumeLastSave < 5000) return;
+    const seconds = getEffectiveCurrentTime();
+    const duration = getTotalDuration();
+    if (!Number.isFinite(seconds) || duration <= 0 || seconds < 5) return;
+    resumeLastSave=now;
+    const rows=readResumeStore();
+    if (seconds >= duration-8) delete rows[resumeIdentity];
+    else rows[resumeIdentity]={seconds,at:now};
+    writeResumeStore(rows);
+  }
+  function finishResume() {
+    resumeCompleted=true;
+    if (!resumeIdentity) return;
+    const rows=readResumeStore();
+    delete rows[resumeIdentity];
+    writeResumeStore(rows);
+  }
+
   function getEffectiveCurrentTime() {
     const vTime = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0;
     return Math.max(0, (isFfmpegMode ? streamOffsetSec : 0) + vTime);
@@ -1016,7 +1065,9 @@
       knownDurationSec = probeData.duration || 0;
       renderProbeInfo(probeData);
       populateTracks(probeData);
-      startPlaybackAt(0, true);
+      const resumeAt = restoreResume(probeData);
+      startPlaybackAt(resumeAt, true);
+      if (resumeAt > 0) showGestureToast("Resumed at " + formatTime(resumeAt));
     } catch (e) {
       mediaTitleEl.textContent = fallbackName;
       fsTitleEl.textContent = fallbackName;
@@ -1440,8 +1491,8 @@
     }
   });
 
-  videoEl.addEventListener("play", updatePlayButtons);
-  videoEl.addEventListener("pause", updatePlayButtons);
+  videoEl.addEventListener("play", () => { if (videoEl.currentTime < 2) resumeCompleted=false; updatePlayButtons(); });
+  videoEl.addEventListener("pause", () => { updatePlayButtons(); saveResume(true); });
   videoEl.addEventListener("waiting", () => setBuffering(true, "Buffering stream..."));
   videoEl.addEventListener("playing", () => setBuffering(false));
   videoEl.addEventListener("canplay", () => setBuffering(false));
@@ -1460,9 +1511,10 @@
   videoEl.addEventListener("timeupdate", () => {
     updateSeekUi();
     renderSubtitlesAt(getEffectiveCurrentTime());
-
+    saveResume(false);
   });
   videoEl.addEventListener("ended", () => {
+    finishResume();
     updatePlayButtons();
     if (currentFolderIndex >= 0 && currentFolderIndex < folderItems.length - 1) {
       btnNext.click();
@@ -1493,7 +1545,9 @@
     showError("Browser video error (code " + code + "). Try Force Transcode or Play Direct Raw.");
   });
 
+  window.addEventListener("pagehide", () => saveResume(true));
   window.addEventListener("beforeunload", () => {
+    saveResume(true);
     try {
       videoEl.pause();
       videoEl.removeAttribute("src");
