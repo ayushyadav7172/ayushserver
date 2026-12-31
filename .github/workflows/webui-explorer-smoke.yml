@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/webui-explorer-smoke.yml']
+    paths: ['.github/workflows/webui-explorer-smoke.yml', 'tests/webui-explorer.cjs']
 permissions:
   contents: read
 jobs:

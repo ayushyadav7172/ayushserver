@@ -176,6 +176,9 @@ async function run(){
     assert.deepEqual(JSON.parse(last("/api/file/delete").body),{path:"/Documents/",files:["report #1.txt"]});
     await page.locator("#search-button").click();await settle(page);
     await chooseView(page,"radioGrid");
+    // Thumbnail fetch is lazy and may begin after the listing's render promise resolves.
+    await page.locator(".grid-file-thumbnail").first().scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => Array.from(document.querySelectorAll(".grid-file-thumbnail")).some(img => img.complete && img.naturalWidth > 0));
     assert.ok(calls.some(x=>x.path==="/api/file/thumbnail"));
     await chooseView(page,"radioIcons");
     // Race: a slow earlier directory response must not replace the current folder.

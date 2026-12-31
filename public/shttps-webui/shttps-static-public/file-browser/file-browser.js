@@ -145,6 +145,7 @@ function createFileTypeIcon(file, size = 18) {
   else if (AUDIO_EXTENSIONS.has(ext)) type = "audio";
   else if (IMAGE_EXTENSIONS.has(ext)) type = "image";
   else if (ARCHIVE_EXTENSIONS.has(ext)) type = "archive";
+  else if (["txt", "pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "csv", "ppt", "pptx"].includes(ext)) type = "file";
   else if (CODE_EXTENSIONS.has(ext)) type = "code";
   let icon = createSvgIcon(FILE_ICON_PATHS[type], size);
   icon.classList.add("icon-" + type);
@@ -1070,7 +1071,7 @@ function showContextMenu(x, y, href, isFolder) {
   if (moEditAsText) {
     moEditAsText.style.display = (!allowEditing || isFolder || nonEditableAsTextForSure) ? "none" : "block";
     moEditAsText.onclick = function () {
-      if (allowEditing) window.open(pageUrl("/shttps-static-public/text-editor/index.html?path=" + encodeURIComponent(decodePath(href))), "_blank");
+      if (allowEditing) window.open(pageUrl("/shttps-static-public/text-editor/index.html?path=" + encodeURIComponent(decodePath(href)) + "&ui=explorer-1"), "_blank");
     };
   }
   let moRename = document.getElementById("mo-rename");

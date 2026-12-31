@@ -203,6 +203,11 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible), select:focus:not(
 .list-cell .file-type-icon { margin-right: 9px; }
 .list-cell .file-item-name { white-space: nowrap; }
 
+@media (hover: hover) {
+  #files-container[data-view-mode="icons"] .file-more, #files-container[data-view-mode="grid"] .file-more { opacity: .62; }
+  #files-container .file-item-wrapper:hover .file-more, #files-container .file-more:focus { opacity: 1; }
+}
+
 /* Optional gallery uses the existing thumbnail endpoint; icons never request thumbnails. */
 .grid-card { display: flex; flex-direction: column; height: 163px; }
 .grid-card-media { display: flex; flex: 1 1 auto; justify-content: center; align-items: center; min-height: 0; overflow: hidden; padding: 9px; }
