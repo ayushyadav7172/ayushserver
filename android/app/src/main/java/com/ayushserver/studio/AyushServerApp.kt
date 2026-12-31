@@ -94,7 +94,7 @@ class AyushServerApp : Application() {
         // Modern upgrades only invalidate cached UI overrides. Keep user data and installed tools.
         if (prefs.lastExtractedVersionCode >= 46) {
             val server = File(filesDir, "server")
-            for (path in listOf("app-ui/studio-ui.json", ".project_commit_sha", ".project_sync_active")) {
+            for (path in listOf("app-ui/studio-ui.json", "public/shttps-player/player.js", "public/shttps-player/index.html", ".project_commit_sha", ".project_sync_active")) {
                 File(server, path).delete()
             }
             prefs.projectCommitSha = ""

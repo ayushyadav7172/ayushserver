@@ -144,6 +144,14 @@ class ShttpsMediaRouterTest {
             isAudioOnlyFile = false
         )
 
+        val hardware = ShttpsMediaRouter.buildFfmpegStreamCommand(
+            "ffmpeg", "clip.mkv", meta, 0, 0.0, "720p", false, hardware = true
+        )
+        assertTrue(hardware.contains("h264_mediacodec"))
+        assertTrue(hardware.contains("-ndk_codec"))
+        assertTrue(hardware.contains("nv12"))
+        assertFalse(hardware.contains("libx264"))
+        assertEquals("2", cmd[cmd.indexOf("-threads") + 1])
         assertTrue(cmd.contains("-seekable"))
         assertEquals("libx264", cmd[cmd.indexOf("-c:v") + 1])
         assertEquals("scale=-2:720", cmd[cmd.indexOf("-vf") + 1])

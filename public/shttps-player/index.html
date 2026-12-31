@@ -30,7 +30,7 @@
       <section class="stage-column">
         <div id="player-stage" class="player-stage" tabindex="0">
           <div id="video-viewport" class="video-viewport">
-            <video id="video-el" playsinline preload="auto"></video>
+            <video id="video-el" playsinline preload="metadata"></video>
 
             <div id="net-speed-hud" class="net-speed-hud" title="Live data transfer speed">&#8595; 0 B/s</div>
 
@@ -64,7 +64,7 @@
                 <div class="error-title">Playback Issue</div>
                 <div id="error-message" class="error-message">Unable to decode media stream.</div>
                 <div class="error-actions">
-                  <button id="btn-retry-transcode" class="pill-btn primary" type="button">Force Transcode (H.264)</button>
+                  <button id="btn-retry-transcode" class="pill-btn primary" type="button">Convert to H.264 (up to 720p)</button>
                   <button id="btn-try-direct" class="pill-btn" type="button">Play Direct Raw</button>
                   <a id="btn-error-download" class="pill-btn" href="#" download>Download</a>
                 </div>
@@ -113,7 +113,8 @@
                 <select id="select-sub" class="ctrl-select" title="Subtitles" aria-label="Subtitle track"></select>
                 <select id="select-quality" class="ctrl-select" title="Video Mode / Quality" aria-label="Quality">
                   <option value="auto">Auto (Smart)</option>
-                  <option value="remux">Original Copy</option>
+                  <option value="saver">Battery Saver</option>
+                  <option value="remux">Original Copy (Remux)</option>
                   <option value="direct" selected>Direct Raw</option>
                   <option value="1080p">1080p H.264</option>
                   <option value="720p">720p H.264</option>

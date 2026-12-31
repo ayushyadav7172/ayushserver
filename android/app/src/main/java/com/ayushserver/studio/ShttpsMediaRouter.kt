@@ -85,7 +85,61 @@ object ShttpsMediaRouter {
 
     private val activeStreams = ConcurrentHashMap<String, Process>()
     private val probeCache = object : LruCache<String, JSONObject>(32) {}
-    private val subtitleCache = object : LruCache<String, ByteArray>(16) {}
+    private const val SUB_LIMIT = 4 * 1024 * 1024
+    private val subtitleCache = object : LruCache<String, ByteArray>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray) = value.size.coerceAtLeast(1024)
+    }
+    private val workers = java.util.concurrent.Semaphore(2, true)
+    private val readers = java.util.concurrent.Semaphore(2, true)
+    private val launchLock = Any()
+
+    private fun readLimited(input: InputStream, limit: Int): ByteArray {
+        val result = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16384)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) return result.toByteArray()
+            require(result.size() + n <= limit) { "Media metadata or subtitle too large" }
+            result.write(buffer, 0, n)
+        }
+    }
+
+    // Drain stdout concurrently so a blocked read cannot bypass the process timeout.
+    private fun capture(pb: ProcessBuilder, seconds: Long, limit: Int): ByteArray {
+        check(readers.tryAcquire(2, TimeUnit.SECONDS)) { "Media inspection busy" }
+        try {
+            pb.redirectError(ProcessBuilder.Redirect.to(File("/dev/null")))
+            val proc = pb.start()
+            val task = java.util.concurrent.FutureTask<ByteArray> {
+                proc.inputStream.use { readLimited(it,limit) }
+            }
+            try {
+                Thread(task, "media-output").start()
+                val bytes = task.get(seconds,TimeUnit.SECONDS)
+                check(proc.waitFor(2,TimeUnit.SECONDS) && proc.exitValue()==0) { "Media inspection failed" }
+                return bytes
+            } finally {
+                destroyProcessQuietly(proc)
+                task.cancel(true)
+            }
+        } finally { readers.release() }
+    }
+
+    private fun hardwareTiers(video: ShttpsVideoMeta?): JSONArray {
+        val list = JSONArray()
+        if (video == null || android.os.Build.VERSION.SDK_INT < 29 || video.width <= 0 || video.height <= 0) return list
+        return runCatching {
+            val encoders = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { it.isEncoder && it.isHardwareAccelerated && it.supportedTypes.contains("video/avc") }
+            for (h in listOf(360,480,720,1080)) {
+                val height = minOf(h, video.height) / 2 * 2
+                val width = (video.width.toDouble() * height / video.height / 2).roundToInt() * 2
+                if (encoders.any { it.getCapabilitiesForType("video/avc").videoCapabilities?.isSizeSupported(width,height) == true })
+                    list.put("${h}p")
+            }
+            list
+        }.getOrDefault(JSONArray())
+    }
 
     private val textSubtitleCodecs = setOf(
         "subrip", "srt", "ass", "ssa", "webvtt", "vtt", "mov_text", "text", "ttml", "sami", "microdvd", "mpl2"
@@ -275,6 +329,7 @@ object ShttpsMediaRouter {
             result.put("attachedPictures", parsed.attachedPictures)
             result.put("canDirectPlay", isDirectPlayEligible(doc.name, parsed))
             result.put("canRemuxVideoCopy", canRemuxVideoCopy(parsed.video))
+            result.put("hardwareTiers", hardwareTiers(parsed.video))
 
             if (parsed.video != null) {
                 result.put(
@@ -358,7 +413,7 @@ object ShttpsMediaRouter {
 
         val startSec = (request.queryParams.get("start")?.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
         val audioIndex = request.queryParams.get("audio")?.toIntOrNull()
-        val sid = request.queryParams.get("sid")?.takeIf { it.isNotBlank() }
+        val sid = request.queryParams.get("sid")?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
 
         val cacheKey = "${doc.uri}|${doc.length()}|${doc.lastModified()}"
         var metaSummary: ShttpsProbeSummary? = probeCache.get(cacheKey)?.let { jsonToSummary(it) }
@@ -380,9 +435,8 @@ object ShttpsMediaRouter {
             }
         }
 
-        if (sid != null) {
-            activeStreams.remove(sid)?.let { prev -> destroyProcessQuietly(prev) }
-        }
+        if (request.queryParams.get("copyOnly") == "1" && !isAudioOnly &&
+            !canRemuxVideoCopy(metaSummary?.video)) return StandardResponses.BAD_REQUEST("Video copy unavailable")
 
         val inputTarget = resolveFfmpegInputTarget(config, doc, normalizedPath, internalRawToken)
         val args = buildFfmpegStreamCommand(
@@ -392,15 +446,24 @@ object ShttpsMediaRouter {
             audioIndex = audioIndex,
             startSec = startSec,
             quality = quality,
-            isAudioOnlyFile = isAudioOnly
+            isAudioOnlyFile = isAudioOnly,
+            hardware = request.queryParams.get("hw") == "1" && quality in setOf("360p","480p","720p","1080p")
         )
 
         val pb = ProcessBuilder(args)
         applyToolEnv(context, pb.environment())
         pb.redirectErrorStream(false)
-        val proc = pb.start()
-        if (sid != null) {
-            activeStreams[sid] = proc
+        val proc = synchronized(launchLock) {
+            activeStreams.remove(sid)?.let { destroyProcessQuietly(it) }
+            if (!workers.tryAcquire(1500,TimeUnit.MILLISECONDS)) {
+                return jsonResponse(503,JSONObject().put("error","Both conversion slots are busy"))
+            }
+            try {
+                pb.start().also { activeStreams[sid] = it }
+            } catch(e: Exception) {
+                workers.release()
+                throw e
+            }
         }
 
         // Drain stderr asynchronously so FFmpeg never blocks on stderr pipe buffer
@@ -422,6 +485,10 @@ object ShttpsMediaRouter {
                     SimpleServerStateBus.appendLog("[SHTTPS-FFmpeg] exit=$code: ${stderrCollector.toString().trim().take(300)}")
                 }
             } catch (_: Exception) {
+                destroyProcessQuietly(proc)
+            } finally {
+                activeStreams.remove(sid, proc)
+                workers.release()
             }
         }.start()
 
@@ -460,7 +527,7 @@ object ShttpsMediaRouter {
 
         // If external file is already WebVTT, serve bytes directly
         if (isExternal && doc.name.lowercase(Locale.US).endsWith(".vtt")) {
-            val bytes = SHTTPSApp.getInstance().platformUtils.openInputStream(doc.uri).use { it.readBytes() }
+            val bytes = runCatching { SHTTPSApp.getInstance().platformUtils.openInputStream(doc.uri).use { readLimited(it,SUB_LIMIT) } }.getOrNull() ?: return StandardResponses.BAD_REQUEST("VTT unavailable or over 4 MiB")
             subtitleCache.put(subCacheKey, bytes)
             return Response("text/vtt; charset=utf-8", bytes.size.toLong(), ByteArrayInputStream(bytes))
         }
@@ -484,16 +551,8 @@ object ShttpsMediaRouter {
         val pb = ProcessBuilder(cmd)
         applyToolEnv(context, pb.environment())
         pb.redirectErrorStream(false)
-        val proc = pb.start()
-        val vttBytes = proc.inputStream.use { it.readBytes() }
-        val finished = proc.waitFor(20, TimeUnit.SECONDS)
-        if (!finished) {
-            destroyProcessQuietly(proc)
-            return StandardResponses.INTERNAL_SERVER_ERROR("Subtitle extraction timed out")
-        }
-        if (proc.exitValue() != 0 || vttBytes.isEmpty()) {
-            return StandardResponses.NOT_FOUND()
-        }
+        val vttBytes = runCatching { capture(pb,20,SUB_LIMIT) }.getOrNull()
+        if (vttBytes == null || vttBytes.isEmpty()) return StandardResponses.NOT_FOUND()
         subtitleCache.put(subCacheKey, vttBytes)
         return Response("text/vtt; charset=utf-8", vttBytes.size.toLong(), ByteArrayInputStream(vttBytes)).apply {
             headers.add(Response.HEADER_CACHE_CONTROL, "private, max-age=3600")
@@ -678,18 +737,7 @@ object ShttpsMediaRouter {
 
         val pb = ProcessBuilder(cmd)
         applyToolEnv(context, pb.environment())
-        pb.redirectErrorStream(true)
-        val proc = pb.start()
-        val out = proc.inputStream.bufferedReader().use { it.readText() }
-        val finished = proc.waitFor(15, TimeUnit.SECONDS)
-        if (!finished) {
-            destroyProcessQuietly(proc)
-            throw IllegalStateException("FFprobe timed out")
-        }
-        if (proc.exitValue() != 0 && out.isBlank()) {
-            throw IllegalStateException("FFprobe exited with code ${proc.exitValue()}")
-        }
-        return JSONObject(out)
+        return JSONObject(String(capture(pb,15,2 * 1024 * 1024),Charsets.UTF_8))
     }
 
     private fun jsonToSummary(obj: JSONObject): ShttpsProbeSummary {
@@ -938,7 +986,8 @@ object ShttpsMediaRouter {
             audioIndex: Int?,
             startSec: Double,
             quality: String,
-            isAudioOnlyFile: Boolean
+            isAudioOnlyFile: Boolean,
+            hardware: Boolean = false
         ): List<String> {
             val cmd = mutableListOf(ffmpegPath, "-hide_banner", "-loglevel", "error")
             if (inputTarget.startsWith("http://")) {
@@ -996,16 +1045,14 @@ object ShttpsMediaRouter {
                     } else {
                         "scale=trunc(iw/2)*2:trunc(ih/2)*2"
                     }
-                    cmd.addAll(
-                        listOf(
-                            "-c:v", "libx264",
-                            "-preset", "ultrafast",
-                            "-tune", "zerolatency",
-                            "-crf", "23",
-                            "-pix_fmt", "yuv420p",
-                            "-vf", vf
-                        )
-                    )
+                    if (hardware) {
+                    val bitrate = when (forceHeight) { 360 -> "900k"; 480 -> "1500k"; 720 -> "3000k"; else -> "5500k" }
+                    cmd.addAll(listOf("-c:v","h264_mediacodec","-ndk_codec","1","-b:v",bitrate,
+                        "-pix_fmt","nv12","-vf",vf,"-g","60"))
+                } else {
+                    cmd.addAll(listOf("-c:v","libx264","-preset","ultrafast","-tune","zerolatency",
+                        "-threads","2","-crf","23","-pix_fmt","yuv420p","-vf",vf))
+                }
                 }
             }
 

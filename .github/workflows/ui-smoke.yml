@@ -1,6 +1,9 @@
 name: Android live UI smoke test
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ui-smoke.yml']
 
 permissions:
   contents: read
