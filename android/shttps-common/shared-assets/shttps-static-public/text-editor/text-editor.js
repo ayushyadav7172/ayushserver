@@ -12,7 +12,7 @@ function onPageLoad() {
     let title = editedFilePath.split('/').pop();
     document.getElementById('file-name').innerText = title;
 
-    fetch(editedFilePath + `?t=${Date.now()}`)
+    fetch(editedFilePath.split("/").map(encodeURIComponent).join("/") + `?t=${Date.now()}`)
         .then(response => response.text())
         .then(data => {
             onTextContentLoaded(data);

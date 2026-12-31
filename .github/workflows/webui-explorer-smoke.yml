@@ -1,0 +1,36 @@
+name: WebUI file browser visual smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/webui-explorer-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  webui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser test dependency
+        run: npm install --prefix "$RUNNER_TEMP/webui-test" --no-audit --no-fund playwright@1.52.0
+      - name: Test file browser in desktop and mobile light/dark
+        env:
+          NODE_PATH: ${{ runner.temp }}/webui-test/node_modules
+          SCREENSHOT_DIR: ${{ runner.temp }}/webui-screens
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export CHROME_PATH="$(command -v google-chrome)"
+          else
+            "$RUNNER_TEMP/webui-test/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node tests/webui-explorer.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: WebUI-file-browser-screenshots
+          path: ${{ runner.temp }}/webui-screens
+          if-no-files-found: ignore

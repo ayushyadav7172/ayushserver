@@ -7,11 +7,17 @@ let currentSearchQuery = null;
 let allowEditing = false;
 
 let resizeTimer;
+let listRequest = 0;
+let loadingListing = false;
+let listingError = "";
+let historyIndex = 0;
+let lastHistoryIndex = 0;
 
 const TABLE_COLUMNS = [
-  { sort: "default", label: "File Name", grow: 1 },
-  { sort: "modified", label: "Last Modified", width: "190px" },
-  { sort: "size", label: "Size", width: "70px" }
+  { sort: "default", label: "Name", className: "table-file-name" },
+  { label: "Type", className: "table-file-type" },
+  { sort: "modified", label: "Date modified", className: "table-file-date" },
+  { sort: "size", label: "Size", className: "table-file-size" }
 ];
 
 const THUMBNAIL_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "bmp", "tga", "avi", "mp4", "3gp"];
@@ -56,12 +62,47 @@ function listedFileNames() {
 
 /** The view mode the user picked, or the best default this server can offer. */
 function getViewMode() {
-  return localStorage.getItem("file-list-view-mode") || getDefaultViewMode();
+  let saved = localStorage.getItem("file-list-view-mode");
+  if (saved === "grid" && !document.getElementById("radioGrid")) return "icons";
+  return ["icons", "list", "table", "grid"].includes(saved) ? saved : "icons";
 }
 
-function getDefaultViewMode() {
-  // grid view requires thumbnails support (radioGrid rendered server-side) and JS running
-  return document.getElementById("radioGrid") != null ? "grid" : "list";
+function setFileTheme(mode) {
+  if (!["auto", "light", "dark"].includes(mode)) mode = "auto";
+  document.documentElement.setAttribute("data-file-theme", mode);
+  localStorage.setItem("ayushserver-file-theme", mode);
+  let select = document.getElementById("file-theme");
+  if (select) select.value = mode;
+  let dark = mode === "dark" || (mode === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = dark ? "#000000" : "#f4f6f7";
+}
+
+function getParentPath(path) {
+  let parts = path.split("/").filter(Boolean);
+  parts.pop();
+  return parts.length ? "/" + parts.join("/") + "/" : "/";
+}
+
+function updateNavigation() {
+  document.getElementById("back-button").disabled = historyIndex <= 0;
+  document.getElementById("forward-button").disabled = historyIndex >= lastHistoryIndex;
+  document.getElementById("up-button").disabled = currentPath === "/";
+}
+function goBack() { if (historyIndex > 0) history.back(); }
+function goForward() { if (historyIndex < lastHistoryIndex) history.forward(); }
+function goUp() { if (currentPath !== "/") loadPath(getParentPath(currentPath)); }
+
+function getItemPath(file) {
+  let path = currentPath + (currentPath.endsWith("/") ? "" : "/") +
+    (file.relativePath || "") + file.name;
+  return file.directory ? path + "/" : path;
+}
+
+function getFileType(file) {
+  if (file.directory) return file.name === ".." ? "Parent folder" : "Folder";
+  let ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
+  return ext ? ext.toUpperCase() + " file" : "File";
 }
 
 const FILE_ICON_PATHS = {
@@ -96,19 +137,18 @@ function createSvgIcon(pathD, size = 18, className = "file-type-icon") {
 }
 
 function createFileTypeIcon(file, size = 18) {
-  if (file.name === "..") {
-    return createSvgIcon(FILE_ICON_PATHS.parent, size);
-  }
-  if (file.directory) {
-    return createSvgIcon(FILE_ICON_PATHS.folder, size);
-  }
+  let type = "file";
   let ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
-  if (VIDEO_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.video, size);
-  if (AUDIO_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.audio, size);
-  if (IMAGE_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.image, size);
-  if (ARCHIVE_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.archive, size);
-  if (CODE_EXTENSIONS.has(ext)) return createSvgIcon(FILE_ICON_PATHS.code, size);
-  return createSvgIcon(FILE_ICON_PATHS.file, size);
+  if (file.name === "..") type = "parent";
+  else if (file.directory) type = "folder";
+  else if (VIDEO_EXTENSIONS.has(ext)) type = "video";
+  else if (AUDIO_EXTENSIONS.has(ext)) type = "audio";
+  else if (IMAGE_EXTENSIONS.has(ext)) type = "image";
+  else if (ARCHIVE_EXTENSIONS.has(ext)) type = "archive";
+  else if (CODE_EXTENSIONS.has(ext)) type = "code";
+  let icon = createSvgIcon(FILE_ICON_PATHS[type], size);
+  icon.classList.add("icon-" + type);
+  return icon;
 }
 
 function renderPathBreadcrumbs(directoryPath) {
@@ -154,123 +194,178 @@ function renderPathBreadcrumbs(directoryPath) {
   });
 
   pathEl.scrollLeft = pathEl.scrollWidth;
-  document.title = (segments.length === 0 ? "Home" : segments[segments.length - 1]) + " — SHTTPS";
+  let title = segments.length === 0 ? "Shared files" : segments[segments.length - 1];
+  document.getElementById("folder-title").textContent = title;
+  document.title = title + " — AyushServer";
+  let summary = document.getElementById("search-summary");
+  summary.hidden = !currentSearchQuery;
+  summary.textContent = currentSearchQuery ? "Search: " + currentSearchQuery : "";
+}
+
+function renderSidebar() {
+  let locations = document.getElementById("location-links");
+  let folders = document.getElementById("folder-links");
+  locations.innerHTML = "";
+  folders.innerHTML = "";
+  function addLink(target, path, name, active, depth) {
+    let a = document.createElement("a");
+    a.className = "sidebar-link" + (active ? " active" : "");
+    a.href = encodePath(path);
+    a.title = path;
+    if (active) a.setAttribute("aria-current", "location");
+    if (depth) a.style.paddingLeft = (10 + Math.min(depth, 4) * 9) + "px";
+    a.appendChild(createFileTypeIcon({name: name, directory: true}, 17));
+    let text = document.createElement("span");
+    text.textContent = name;
+    a.appendChild(text);
+    a.onclick = function (event) { event.preventDefault(); loadPath(path); };
+    target.appendChild(a);
+  }
+  let parts = currentPath.split("/").filter(Boolean);
+  addLink(locations, "/", "Shared files", parts.length === 0, 0);
+  let path = "/";
+  parts.forEach((part, index) => {
+    path += part + "/";
+    addLink(locations, path, part, index === parts.length - 1, index + 1);
+  });
+  let subfolders = files.filter(file => file.directory && file.name !== "..");
+  subfolders.slice(0, 60).forEach(file => addLink(folders, getItemPath(file), file.name, false, 0));
+  if (subfolders.length === 0 || subfolders.length > 60) {
+    let note = document.createElement("p");
+    note.className = "sidebar-note";
+    note.textContent = subfolders.length === 0 ? (loadingListing ? "Loading…" : "No subfolders") : "More folders in the file pane";
+    folders.appendChild(note);
+  }
+}
+
+function updateStatus() {
+  let items = files.filter(file => file.name !== "..");
+  let folders = items.filter(file => file.directory).length;
+  let count = document.getElementById("item-count");
+  if (count) count.textContent = loadingListing ? "Loading…" : listingError ? "Could not load items" :
+    folders + (folders === 1 ? " folder" : " folders") + " · " +
+    (items.length - folders) + (items.length - folders === 1 ? " file" : " files");
+  let selection = document.getElementById("selection-count");
+  if (selection) selection.textContent = selectedFiles.length ? selectedFiles.length + " selected" : "";
 }
 
 function renderFileList() {
   let container = document.getElementById("files-container");
   container.innerHTML = "";
-  let viewMode = smallScreen ? "list" : getViewMode();
-  let availableWidth = container.clientWidth || (window.innerWidth - 28);//- page padding
-  let itemsMarging = viewMode == "grid" ? 10 : 8;
-  //table is one item per row, the other modes fit as many as their minimal size allows
-  let minItemSize = viewMode == "grid" ? 148 : 300;
-  let itemsPerRow = viewMode == "table" ? 1 : Math.floor(availableWidth / minItemSize);
-  if (itemsPerRow < 1) itemsPerRow = 1;//a viewport narrower than one item still gets one column
-  let itemWidth = (availableWidth - (itemsMarging * (itemsPerRow - 1))) / itemsPerRow;
-  container.style.gridTemplateColumns = "1fr ".repeat(itemsPerRow);
-  container.style.gridAutoRows = viewMode == "grid" ? itemWidth + "px" : "auto";
+  let viewMode = getViewMode();
   container.dataset.viewMode = viewMode;
-
-  if (viewMode == "table") {
-    container.appendChild(createTableCaption());
-  }
+  if (viewMode === "table" && files.length) container.appendChild(createTableCaption());
 
   for (let file of files) {
-    let path = currentPath + (currentPath.endsWith("/") ? "" : "/") +
-      (file.relativePath != null ? file.relativePath : "") + file.name;
-    if (file.directory) {
-      path = path + "/";
-    }
+    let path = getItemPath(file);
     let href = encodePath(path);
-
-    // Create wrapper for file item (to support checkbox)
+    let parent = file.name === "..";
     let fileItemWrapper = document.createElement("div");
-    fileItemWrapper.classList.add("file-item-wrapper");
-
+    fileItemWrapper.className = "file-item-wrapper";
     let a = document.createElement("a");
-    a.classList.add("file-item");
+    a.className = "file-item";
     a.dataset.directory = file.directory;
-    a.setAttribute("href", href);
-    a.setAttribute("title", file.name);
+    a.dataset.parent = parent ? "true" : "false";
+    a.href = href;
+    a.title = file.relativePath ? file.relativePath + file.name : file.name;
 
-    // Add checkbox when deviceHasPointer == false
-    if (!deviceHasPointer && allowEditing) {
+    if (!deviceHasPointer && allowEditing && !parent) {
       let checkbox = document.createElement("input");
       checkbox.type = "checkbox";
-      checkbox.classList.add("file-checkbox");
+      checkbox.className = "file-checkbox";
       checkbox.dataset.href = href;
-      checkbox.addEventListener('change', onCheckboxChange);
-      checkbox.addEventListener('click', function(e) {
-        e.stopPropagation(); // Prevent triggering file item click
-      });
+      checkbox.setAttribute("aria-label", "Select " + file.name);
+      checkbox.addEventListener("change", onCheckboxChange);
+      checkbox.addEventListener("click", e => e.stopPropagation());
       fileItemWrapper.appendChild(checkbox);
     }
 
-    a.addEventListener('click', onFileItemClick);
+    a.addEventListener("click", onFileItemClick);
     if (deviceHasPointer) {
-      // With pointer: right click shows context menu, double click opens
-      a.addEventListener('contextmenu', function (e) {
+      a.addEventListener("contextmenu", e => {
         e.preventDefault();
-        showContextMenu(e.clientX, e.clientY, href, file.directory);
+        if (!parent) showContextMenu(e.clientX, e.clientY, href, file.directory);
       });
-      a.addEventListener('dblclick', function (e) {
+      a.addEventListener("dblclick", e => {
         e.preventDefault();
         onFileItemOpen(href, file.directory);
       });
-    } else {
-      // Without pointer: long press shows context menu
-      onLongPress(a, function (e) {
-        showContextMenu(e.clientX, e.clientY, href, file.directory);
-      });
+    } else if (!parent) {
+      onLongPress(a, e => showContextMenu(e.clientX, e.clientY, href, file.directory));
     }
+    a.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        onFileItemOpen(href, file.directory);
+      } else if (e.key === " " && !parent) {
+        e.preventDefault();
+        toggleFileSelection(href, a, e);
+      } else if (!parent && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
+        e.preventDefault();
+        let rect = a.getBoundingClientRect();
+        showContextMenu(rect.left, rect.bottom, href, file.directory);
+      }
+    });
 
-    switch (viewMode) {
-      case "grid":
-        appendGridCardContent(a, file, path);
-        break;
-      case "table":
-        appendTableRowContent(a, file);
-        break;
-      default://list
-        let div = document.createElement("div");
-        if (file.directory) div.classList.add("folder");
-        div.appendChild(createFileTypeIcon(file));
-        let nameSpan = document.createElement("span");
-        nameSpan.classList.add("file-item-name");
-        nameSpan.textContent = file.name;
-        div.appendChild(nameSpan);
-        a.appendChild(div);
-        break;
+    if (viewMode === "grid") appendGridCardContent(a, file, path);
+    else if (viewMode === "table") appendTableRowContent(a, file);
+    else {
+      let div = document.createElement("div");
+      div.className = viewMode === "icons" ? "icon-cell" : "list-cell";
+      if (file.directory) div.classList.add("folder");
+      div.appendChild(createFileTypeIcon(file, viewMode === "icons" ? 52 : 22));
+      let nameSpan = document.createElement("span");
+      nameSpan.className = "file-item-name";
+      nameSpan.textContent = file.name === ".." ? "Parent folder" : file.name;
+      div.appendChild(nameSpan);
+      a.appendChild(div);
     }
-
     fileItemWrapper.appendChild(a);
+    if (!parent) {
+      let more = document.createElement("button");
+      more.type = "button";
+      more.className = "file-more";
+      more.textContent = "⋯";
+      more.title = "Actions for " + file.name;
+      more.setAttribute("aria-label", more.title);
+      more.addEventListener("click", e => {
+        e.stopPropagation();
+        let rect = more.getBoundingClientRect();
+        showContextMenu(rect.left, rect.bottom, href, file.directory);
+      });
+      fileItemWrapper.appendChild(more);
+    }
     container.appendChild(fileItemWrapper);
+    setItemSelected(a, selectedFiles.includes(href));
   }
-
+  let empty = document.getElementById("empty-state");
+  let hasItems = files.some(file => file.name !== "..");
+  empty.hidden = loadingListing || (hasItems && !listingError);
+  empty.textContent = listingError ? "Could not load this folder. Use Refresh to try again." :
+    currentSearchQuery ? "No files match this search." : "This folder is empty.";
   let dropHint = document.getElementById("drop-hint");
-  if (dropHint) {
-    let showDropHint = allowEditing && deviceHasPointer && files.length < 2;
-    dropHint.style.display = showDropHint ? "block" : "none";
-  }
+  if (dropHint) dropHint.style.display = !loadingListing && !listingError && !hasItems && allowEditing && deviceHasPointer ? "block" : "none";
+  renderSidebar();
+  updateButtonStates();
 }
 
 /** The clickable header of the table view, one cell per sortable column. */
 function createTableCaption() {
-  let currentSort = localStorage.sort ? localStorage.sort : "default";
-  let currentSortReversed = localStorage.sortReversed == "true";
-  let captionDiv = document.createElement("div");
-  captionDiv.classList.add("table-caption");
+  let currentSort = localStorage.sort || "default";
+  let reversed = localStorage.sortReversed === "true";
+  let caption = document.createElement("div");
+  caption.className = "table-caption";
   for (let column of TABLE_COLUMNS) {
-    let columnDiv = document.createElement("div");
-    let sortMark = currentSort == column.sort ? (currentSortReversed ? "↑" : "↓") : "";
-    columnDiv.innerText = sortMark + " " + column.label;
-    if (column.grow) columnDiv.style.flexGrow = column.grow;
-    if (column.width) columnDiv.style.width = column.width;
-    columnDiv.addEventListener("click", function () { tableSortChange(column.sort); });
-    captionDiv.appendChild(columnDiv);
+    let cell = document.createElement(column.sort ? "button" : "span");
+    cell.className = column.className;
+    cell.textContent = column.label + (currentSort === column.sort ? (reversed ? " ↓" : " ↑") : "");
+    if (column.sort) {
+      cell.type = "button";
+      cell.onclick = () => tableSortChange(column.sort);
+    }
+    caption.appendChild(cell);
   }
-  return captionDiv;
+  return caption;
 }
 
 function appendGridCardContent(a, file, path) {
@@ -282,57 +377,60 @@ function appendGridCardContent(a, file, path) {
   if (file.directory) {
     let folderPlaceholder = document.createElement("div");
     folderPlaceholder.classList.add("grid-folder-placeholder");
-    folderPlaceholder.appendChild(createSvgIcon(file.name === ".." ? FILE_ICON_PATHS.parent : FILE_ICON_PATHS.folder, 44, ""));
+    folderPlaceholder.appendChild(createFileTypeIcon(file, 56));
     mediaWrapper.appendChild(folderPlaceholder);
   } else {
     let fileExt = file.name.includes(".") ? file.name.split('.').pop().toLowerCase() : "";
     if (THUMBNAIL_EXTENSIONS.includes(fileExt)) {
       let thumbnail = document.createElement("img");
+      thumbnail.loading = "lazy";
+      thumbnail.alt = "";
       thumbnail.src = "/api/file/thumbnail?path=" + encodeURIComponent(path);
       thumbnail.classList.add("grid-file-thumbnail");
       thumbnail.addEventListener('error', function (e) {
         e.target.src = "/shttps-static-public/file-browser/broken-thumbnail.png";
         thumbnail.style["object-fit"] = "contain";
-      });
+      }, { once: true });
       mediaWrapper.appendChild(thumbnail);
     } else {
       let fileEXTDiv = document.createElement("div");
-      fileEXTDiv.innerText = fileExt ? fileExt : file.name.substring(0, 4).toUpperCase();
+      fileEXTDiv.appendChild(createFileTypeIcon(file, 48));
       fileEXTDiv.classList.add("grid-file-ext");
       mediaWrapper.appendChild(fileEXTDiv);
     }
   }
 
   let fileNameOverlay = document.createElement("div");
-  fileNameOverlay.innerText = file.name;
+  fileNameOverlay.textContent = file.name === ".." ? "Parent folder" : file.name;
   fileNameOverlay.classList.add("grid-file-name");
   a.appendChild(fileNameOverlay);
 }
 
 function appendTableRowContent(a, file) {
-  a.style.textDecoration = "none";
-  let div = document.createElement("div");
-  if (file.directory) div.classList.add("folder");
-  div.style.display = "flex";
-  let fileNameDiv = document.createElement("div");
-  fileNameDiv.classList.add("table-file-name");
-  fileNameDiv.appendChild(createFileTypeIcon(file, 17));
-  let fileNameText = document.createElement("span");
-  fileNameText.classList.add("table-file-name-text");
-  fileNameText.textContent = file.name;
-  fileNameDiv.appendChild(fileNameText);
-  div.appendChild(fileNameDiv);
-  let modifiedDiv = document.createElement("div");
-  modifiedDiv.innerText = new Date(file.modified).toLocaleString().replace(",", "");
-  modifiedDiv.classList.add("table-file-date");
-  div.appendChild(modifiedDiv);
-  let sizeDiv = document.createElement("div");
-  if (!file.directory) {
-    sizeDiv.innerText = file.length;
-  }
-  sizeDiv.classList.add("table-file-size");
-  div.appendChild(sizeDiv);
-  a.appendChild(div);
+  let row = document.createElement("div");
+  row.className = "table-row";
+  let name = document.createElement("div");
+  name.className = "table-file-name";
+  name.appendChild(createFileTypeIcon(file, 20));
+  let nameText = document.createElement("span");
+  nameText.className = "table-file-name-text";
+  nameText.textContent = file.name === ".." ? "Parent folder" : file.name;
+  name.appendChild(nameText);
+  row.appendChild(name);
+  let type = document.createElement("div");
+  type.className = "table-file-type";
+  type.textContent = getFileType(file);
+  row.appendChild(type);
+  let modified = document.createElement("div");
+  modified.className = "table-file-date";
+  let date = new Date(file.modified);
+  if (file.modified != null && !isNaN(date.getTime()) && file.name !== "..") modified.textContent = date.toLocaleString();
+  row.appendChild(modified);
+  let size = document.createElement("div");
+  size.className = "table-file-size";
+  if (!file.directory && file.length != null) size.textContent = file.length;
+  row.appendChild(size);
+  a.appendChild(row);
 }
 
 function tableSortChange(clickedSort) {
@@ -348,7 +446,7 @@ function tableSortChange(clickedSort) {
 }
 
 function doUpload() {
-  if (uploadInProgress) return;
+  if (uploadInProgress || !allowEditing || loadingListing || listingError) return;
   let input = document.getElementById("files");
   input.click();
 }
@@ -360,7 +458,7 @@ function onUploadFilesSelected(input) {
 }
 
 function startFilesUpload(basePath, files, relativePaths, emptyDirs) {
-  if (uploadInProgress || !allowEditing) return;
+  if (uploadInProgress || !allowEditing || loadingListing || listingError) return;
   let formData = new FormData();
   let listed = listedFileNames();
   let conflicts = new Set();
@@ -410,7 +508,7 @@ function startFilesUpload(basePath, files, relativePaths, emptyDirs) {
   }
 
   function uploadFinished() {
-    textElement.textContent = "UPLOAD FILES";
+    textElement.textContent = "Upload files";
     progressElement.classList.add('notransition');
     progressElement.style.width = "0%";
     progressElement.offsetHeight; // Trigger a reflow, flushing the CSS changes
@@ -419,7 +517,7 @@ function startFilesUpload(basePath, files, relativePaths, emptyDirs) {
     uploadInProgress = false;
   }
 
-  textElement.textContent = "UPLOADING...";
+  textElement.textContent = "Uploading…";
   showSpeed("");
 
   let xhr = new XMLHttpRequest();
@@ -512,7 +610,7 @@ function clearAllSelections(options = {}) {
 }
 
 function toggleFileSelection(href, a, e) {
-  if (a.textContent == "..") return;
+  if (a.dataset.parent === "true") return;
 
   // Check for Ctrl/Cmd key (for multi-select toggle)
   let ctrlKey = e && (e.ctrlKey || e.metaKey);
@@ -530,7 +628,7 @@ function toggleFileSelection(href, a, e) {
       }
       for (let i = startIndex; i <= endIndex; i++) {
         let elementA = items[i];
-        if (elementA.textContent == "..") continue;
+        if (elementA.dataset.parent === "true") continue;
         let elementHref = elementA.getAttribute("href");
         if (selectedFiles.indexOf(elementHref) === -1) {
           selectedFiles.push(elementHref);
@@ -573,22 +671,41 @@ function setItemSelected(a, selected) {
 function updateButtonStates() {
   let renameBtn = document.getElementById("rename-button");
   if (renameBtn) {
-    renameBtn.disabled = selectedFiles.length != 1;
-    document.getElementById("cut-button").disabled = selectedFiles.length == 0;
-    document.getElementById("copy-button").disabled = selectedFiles.length == 0;
-    document.getElementById("delete-button").disabled = selectedFiles.length == 0;
-    document.getElementById("zip-button").disabled = selectedFiles.length == 0;
+    let unavailable = !allowEditing || loadingListing || !!listingError;
+    renameBtn.disabled = unavailable || selectedFiles.length !== 1;
+    document.getElementById("cut-button").disabled = unavailable || selectedFiles.length === 0;
+    document.getElementById("copy-button").disabled = unavailable || selectedFiles.length === 0;
+    document.getElementById("delete-button").disabled = unavailable || selectedFiles.length === 0;
+    let zipButton = document.getElementById("zip-button");
+    zipButton.disabled = unavailable || selectedFiles.length === 0 || !sameParent(selectedFiles);
+    zipButton.title = selectedFiles.length && !sameParent(selectedFiles) ? "Select items from one folder to download a ZIP" : "Download selected items as ZIP";
     let pasteBtn = document.getElementById("paste-button");
     let clipboardJson = sessionStorage.getItem("clipboard");
-    pasteBtn.disabled = clipboardJson == null;
-    let clipboard = null;
-    if (clipboardJson != null) {
-      clipboard = JSON.parse(clipboardJson);
-    }
-    let spanInsidePasteBtn = pasteBtn.querySelector("span");
-    spanInsidePasteBtn.textContent = clipboard != null ? ("PASTE " + clipboard.length + " ITEMS") : "PASTE";
+    let clipboard = clipboardJson ? JSON.parse(clipboardJson) : null;
+    pasteBtn.disabled = unavailable || !clipboard || !clipboard.length;
+    pasteBtn.querySelector("span").textContent = clipboard && clipboard.length ? "Paste " + clipboard.length : "Paste";
+    document.querySelectorAll("#actionbar button").forEach(button => {
+      if (!button.id || button.id === "upload-button" || button.id === "search-button") {
+        button.disabled = loadingListing || (button.id !== "search-button" && !!listingError) || !allowEditing;
+      }
+    });
   }
+  updateStatus();
 }
+
+function selectionGroups(paths) {
+  let groups = new Map();
+  paths.forEach(href => {
+    let decoded = decodePath(href);
+    let name = extractFileOrFolderName(decoded);
+    if (!name || name === ".." || name === ".") return;
+    let folder = getParentPath(decoded);
+    if (!groups.has(folder)) groups.set(folder, []);
+    groups.get(folder).push(name);
+  });
+  return groups;
+}
+function sameParent(paths) { return selectionGroups(paths).size === 1; }
 
 function updateSearchButtonState() {
   let searchBtn = document.getElementById("search-button");
@@ -601,14 +718,12 @@ function updateSearchButtonState() {
 }
 
 function updateScreenSizeAvareUI() {
-  let neededViewModeElementDisplayMode = smallScreen ? "none" : "flex";
-  let viewModeElement = document.getElementById("view-mode");
-  if (viewModeElement.style.display == neededViewModeElementDisplayMode) return;
-  viewModeElement.style.display = neededViewModeElementDisplayMode;
-  renderFileList();
+  // Layout responds in CSS; avoid rebuilding files and losing selection on window resize.
+  document.getElementById("view-mode").style.display = "flex";
 }
 
 async function onNewFolderClick() {
+  if (!allowEditing || loadingListing || listingError) return;
   let name = prompt("Please enter new folder name", "New folder");
   if (name == null) return;
   try {
@@ -620,6 +735,7 @@ async function onNewFolderClick() {
 }
 
 async function onNewFileClick() {
+  if (!allowEditing || loadingListing || listingError) return;
   let name = prompt("Please enter new file name", "example.txt");
   if (name == null) return;
   let formData = new FormData();
@@ -633,8 +749,10 @@ async function onNewFileClick() {
 }
 
 async function onPasteClick() {
+  if (!allowEditing || loadingListing || listingError) return;
   let clipboardAction = sessionStorage.getItem("clipboardAction");
   let clipboard = JSON.parse(sessionStorage.getItem("clipboard"));
+  if (!clipboard || !clipboard.length) return;
 
   let listed = listedFileNames();
   let conflicts = clipboard.map(extractFileOrFolderName).filter(name => listed.includes(name));
@@ -668,6 +786,7 @@ function extractFileOrFolderName(path) {
 }
 
 async function onRenameClick(path = selectedFiles[0]) {
+  if (!allowEditing || loadingListing || listingError || !path || extractFileOrFolderName(decodePath(path)) === "..") return;
   let filePath = decodePath(path);
   let fileName = extractFileOrFolderName(filePath);
   let name = prompt("Please enter new name", fileName);
@@ -681,6 +800,7 @@ async function onRenameClick(path = selectedFiles[0]) {
 }
 
 function onPushToClipboardClick(action) {
+  if (!allowEditing || loadingListing || listingError || !selectedFiles.length) return;
   sessionStorage.setItem("clipboard", JSON.stringify(selectedFiles.map(decodePath)));
   sessionStorage.setItem("clipboardAction", action);
   // Clear selections after copying/cutting
@@ -688,27 +808,30 @@ function onPushToClipboardClick(action) {
 }
 
 async function onDeleteClick(paths = selectedFiles) {
-  if (!confirm("Are you sure you want to permamently delete " + paths.length + " selected item[s]")) return;
+  if (!allowEditing || loadingListing || listingError || !paths.length) return;
+  let groups = selectionGroups(paths);
+  if (!groups.size || !confirm("Permanently delete " + paths.length + " selected item(s)?")) return;
   try {
-    await api("DELETE", "/api/file/delete", {
-      path: currentPath,
-      files: paths.map(path => extractFileOrFolderName(decodePath(path)))
-    });
+    for (let [folder, names] of groups) {
+      await api("DELETE", "/api/file/delete", { path: folder, files: names });
+    }
   } catch (error) {
     alert("Error while deleting files: " + error.message);
   }
-  loadPath(currentPath);
+  loadPath(currentPath, currentSearchQuery);
 }
 
 function onZipClick(paths = selectedFiles) {
+  if (loadingListing || listingError || !paths.length || !sameParent(paths)) return;
+  let entry = selectionGroups(paths).entries().next().value;
   //instead of using xhr, we can use form submit to download file
   let form = document.createElement("form");
   form.setAttribute("method", "post");
   form.setAttribute("action", "/api/file/zip");
   form.setAttribute("target", "_blank");
   let fields = {
-    path: currentPath,
-    files: JSON.stringify(paths.map(path => extractFileOrFolderName(decodePath(path)))),
+    path: entry[0],
+    files: JSON.stringify(entry[1]),
     uncompressed: EXTENSIONS_TO_STORE_UNCOMPRESSED
   };
   for (let name in fields) {
@@ -740,39 +863,48 @@ function onSearchClick() {
   loadPath(currentPath, searchQuery);
 }
 
-async function loadPath(directoryPath, searchQuery = null) {
-  // Clear selections when navigating to a new path
-  clearAllSelections({ clearDom: false });
+async function loadPath(directoryPath, searchQuery = null, fromHistory = false) {
+  let request = ++listRequest;
+  clearAllSelections({ clearDom: false, updateButtons: false });
   currentPath = directoryPath;
   currentSearchQuery = searchQuery;
+  files = [];
+  loadingListing = true;
+  listingError = "";
   updateSearchButtonState();
   let viewMode = getViewMode();
-  let sort = "default";
-  let sortReversed = false;
-  if (viewMode == "grid") {
-    sort = "gallery";
-  } else if (viewMode == "table") {
-    sort = localStorage.sort ? localStorage.sort : "default";
-    sortReversed = localStorage.sortReversed == "true";
-  }
+  let sort = viewMode === "grid" ? "gallery" : viewMode === "table" ? (localStorage.sort || "default") : "default";
+  let sortReversed = viewMode === "table" && localStorage.sortReversed === "true";
   renderPathBreadcrumbs(directoryPath);
-  document.getElementById("loader").style.visibility = "visible";
-  if (window.history.state == null || window.history.state.path != directoryPath) {
-    window.history.pushState({ path: directoryPath }, directoryPath, encodePath(directoryPath));
+  if (!fromHistory) {
+    let state = history.state;
+    if (!state || !state.ayushFiles) {
+      history.replaceState({ ayushFiles: true, path: directoryPath, search: searchQuery, index: historyIndex }, "", encodePath(directoryPath));
+    } else if (state.path !== directoryPath || state.search !== searchQuery) {
+      historyIndex++;
+      lastHistoryIndex = historyIndex;
+      history.pushState({ ayushFiles: true, path: directoryPath, search: searchQuery, index: historyIndex }, "", encodePath(directoryPath));
+    }
   }
-  let query = new URLSearchParams({
-    path: directoryPath,
-    sort: sort,
-    "sort-reversed": sortReversed,
-    search: searchQuery || ""
-  });
+  updateNavigation();
+  renderFileList();
+  document.getElementById("loader").style.visibility = "visible";
+  let query = new URLSearchParams({ path: directoryPath, sort: sort, "sort-reversed": sortReversed, search: searchQuery || "" });
   try {
-    files = await api("GET", "/api/file/list?" + query);
-    renderFileList();
+    let result = await api("GET", "/api/file/list?" + query);
+    if (request !== listRequest) return;
+    if (!Array.isArray(result)) throw new Error("Invalid file listing");
+    files = result;
   } catch (error) {
-    alert("Error while loading list of files: " + error.message);
+    if (request !== listRequest) return;
+    listingError = error.message || "Unable to load";
+    console.warn("File listing failed:", listingError);
   } finally {
-    document.getElementById("loader").style.visibility = "hidden";
+    if (request === listRequest) {
+      loadingListing = false;
+      document.getElementById("loader").style.visibility = "hidden";
+      renderFileList();
+    }
   }
 }
 
@@ -782,7 +914,9 @@ function onFileItemClick(e) {
   let href = a.getAttribute("href");
   let isDirectory = a.dataset.directory == "true";
   
-  if (deviceHasPointer) {
+  if (e.ctrlKey && e.button === 0 && a.dataset.parent !== "true") {
+    toggleFileSelection(href, a, e);
+  } else if (deviceHasPointer) {
     // With pointer: single click selects, double click opens (handled by dblclick listener)
     toggleFileSelection(href, a, e);
   } else {
@@ -793,7 +927,7 @@ function onFileItemClick(e) {
 
 function viewModeChange(src) {
   localStorage.setItem("file-list-view-mode", src.value);
-  renderFileList();
+  loadPath(currentPath, currentSearchQuery);
 }
 
 function onPageResize() {
@@ -912,8 +1046,11 @@ function dragOverHandler(ev) {
 }
 
 function showContextMenu(x, y, href, isFolder) {
+  if (loadingListing || listingError) return;
   let contextMenu = document.getElementById("context-menu");
-  let extension = href.split('.').pop().toLowerCase();
+  let extension = decodePath(href).split('.').pop().toLowerCase();
+  if (extractFileOrFolderName(decodePath(href)) === "..") return;
+  document.getElementById("mo-open").onclick = () => onFileItemOpen(href, isFolder);
   let isMedia = !isFolder && isMediaPlayerFile(href);
   let moPlayMedia = document.getElementById("mo-play-media");
   if (moPlayMedia) {
@@ -930,22 +1067,23 @@ function showContextMenu(x, y, href, isFolder) {
   //edit as text
   let moEditAsText = document.getElementById("mo-edit-as-text");
   let nonEditableAsTextForSure = ["jpg", "jpeg", "png", "raw", "webp", "gif", "bmp", "tga", "avi", "mp4", "3gp", "mkv", "mov", "webm", "flv", "wmv", "ts", "m2ts", "mpg", "mpeg", "vob", "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "ac3", "dts", "zip", "apk", "exe", "pdf", "doc", "xls", "ppt", "rtf"].includes(extension);
-  moEditAsText.style.display = (isFolder || nonEditableAsTextForSure) ? "none" : "block";
-  moEditAsText.onclick = function () {
-    window.open(pageUrl("/shttps-static-public/text-editor/index.html?path=" + href), "_blank");
+  if (moEditAsText) {
+    moEditAsText.style.display = (!allowEditing || isFolder || nonEditableAsTextForSure) ? "none" : "block";
+    moEditAsText.onclick = function () {
+      if (allowEditing) window.open(pageUrl("/shttps-static-public/text-editor/index.html?path=" + encodeURIComponent(decodePath(href))), "_blank");
+    };
   }
-  //rename
   let moRename = document.getElementById("mo-rename");
-  moRename.style.display = !allowEditing ? "none" : "block";
-  moRename.onclick = function () {
-    onRenameClick(href);
+  if (moRename) {
+    moRename.style.display = allowEditing ? "block" : "none";
+    moRename.onclick = () => onRenameClick(href);
   }
-  //delete
   let moDelete = document.getElementById("mo-delete");
-  moDelete.style.display = !allowEditing ? "none" : "block";
-  moDelete.onclick = function () {
-    onDeleteClick([href]);
+  if (moDelete) {
+    moDelete.style.display = allowEditing ? "block" : "none";
+    moDelete.onclick = () => onDeleteClick([href]);
   }
+
   //download
   let moDownload = document.getElementById("mo-download");
   moDownload.style.display = isFolder ? "none" : "block";
@@ -1004,31 +1142,33 @@ function onPageLoad() {
     "mm-logout": onLogoutClick
   });
 
-  updateButtonStates();
+  allowEditing = document.getElementById("files") != null;
+  setFileTheme(localStorage.getItem("ayushserver-file-theme") || "auto");
+  let colorPreference = window.matchMedia("(prefers-color-scheme: dark)");
+  if (colorPreference.addEventListener) colorPreference.addEventListener("change", () => {
+    if (document.getElementById("file-theme").value === "auto") setFileTheme("auto");
+  });
+  else if (colorPreference.addListener) colorPreference.addListener(() => {
+    if (document.getElementById("file-theme").value === "auto") setFileTheme("auto");
+  });
   updateScreenSizeAvareUI();
-
   let actionBar = document.getElementById("actionbar");
   if (actionBar) actionBar.style.display = "flex";
+  let view = getViewMode();
+  let radioId = {icons: "radioIcons", list: "radioList", table: "radioTable", grid: "radioGrid"}[view];
+  document.getElementById(radioId).checked = true;
   document.getElementById("view-mode").style.visibility = "visible";
-  let viewMode = getViewMode();
-  let radioToCheck = document.getElementById("radioList");
-  if (viewMode == "table") {
-    radioToCheck = document.getElementById("radioTable");
-  } else if (viewMode == "grid") {
-    let gridElement = document.getElementById("radioGrid");
-    if (gridElement != null) {
-      radioToCheck = gridElement;
-    }
-  }
-  radioToCheck.checked = true;
-
-  allowEditing = document.getElementById("files") != null;
-
-  window.addEventListener("popstate", function (e) {
-    if (e.state == null) return;
-    loadPath(e.state.path);
+  document.querySelector(".file-pane").addEventListener("click", e => {
+    if (!e.target.closest(".file-item-wrapper") && !e.target.closest(".table-caption")) clearAllSelections();
+  });
+  window.addEventListener("popstate", e => {
+    if (!e.state || !e.state.ayushFiles) return;
+    historyIndex = e.state.index;
+    lastHistoryIndex = Math.max(lastHistoryIndex, historyIndex);
+    loadPath(e.state.path, e.state.search, true);
   });
 
+  history.replaceState(null, "", window.location.href);
   loadPath(currentPath);
 }
 
