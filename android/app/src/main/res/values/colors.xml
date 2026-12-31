@@ -1,36 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- YouTube Clean White & Monochrome Black (Light Theme) -->
-    <color name="bg_primary">#FFFFFF</color>
-    <color name="bg_card">#F8F8F8</color>
-    <color name="bg_secondary">#F1F1F1</color>
+    <color name="bg_primary">#F2F5F7</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="bg_secondary">#EAF0F3</color>
     <color name="bg_elevated">#FFFFFF</color>
-    <color name="bg_muted">#E5E5E5</color>
+    <color name="bg_muted">#DCE7EB</color>
 
-    <color name="accent_primary">#0F0F0F</color>
-    <color name="accent_secondary">#272727</color>
+    <color name="accent_primary">#08695E</color>
+    <color name="accent_secondary">#185450</color>
     <color name="accent_fg">#FFFFFF</color>
-    <color name="accent_text">#0F0F0F</color>
-    <color name="accent_blue">#065FD4</color>
+    <color name="accent_text">#06655B</color>
+    <color name="accent_blue">#175E98</color>
 
-    <color name="selected_bg">#0F0F0F</color>
+    <color name="selected_bg">#08695E</color>
     <color name="selected_fg">#FFFFFF</color>
 
-    <color name="text_primary">#0F0F0F</color>
-    <color name="text_secondary">#606060</color>
-    <color name="stroke_subtle">#D4D4D4</color>
+    <color name="text_primary">#142731</color>
+    <color name="text_secondary">#4C606C</color>
+    <color name="stroke_subtle">#D6E1E5</color>
 
-    <color name="status_green">#16A34A</color>
-    <color name="status_amber">#D97706</color>
-    <color name="status_red">#DC2626</color>
+    <color name="status_green">#087669</color>
+    <color name="status_amber">#A05607</color>
+    <color name="status_red">#B83242</color>
 
     <!-- Server action buttons (Light) -->
-    <color name="action_start_green">#16A34A</color>
-    <color name="action_start_green_pressed">#15803D</color>
-    <color name="action_stop_red">#DC2626</color>
+    <color name="action_start_green">#087669</color>
+    <color name="action_start_green_pressed">#07574D</color>
+    <color name="action_stop_red">#B83242</color>
     <color name="action_stop_red_pressed">#B91C1C</color>
     <color name="action_idle_red_stroke">#991B1B</color>
-    <color name="action_restart_blue">#2563EB</color>
+    <color name="action_restart_blue">#365A74</color>
     <color name="action_restart_blue_pressed">#1D4ED8</color>
     <color name="action_disabled_fg">#8A8A8A</color>
 

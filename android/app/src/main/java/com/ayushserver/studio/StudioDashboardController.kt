@@ -131,14 +131,14 @@ class StudioDashboardController(
 
         rootContainer.addView(TextView(context).apply {
             text = s.title
-            textSize = 18f
+            textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
         })
         if (s.subtitle.isNotBlank()) {
             rootContainer.addView(TextView(context).apply {
                 text = s.subtitle
-                textSize = 12.5f
+                textSize = 14f
                 setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                 setPadding(0, dp(3), 0, dp(6))
             })
@@ -157,23 +157,23 @@ class StudioDashboardController(
                     val totalSlots = maxOf(btns.size, fixedCols.coerceAtLeast(1))
                     btns.forEachIndexed { idx, spec ->
                         val b = DynamicActionExecutor.createStyledButton(context, spec).apply {
-                            textSize = 12.5f
-                            maxLines = 2
+                            textSize = 14f
+                            maxLines = 3
                             ellipsize = android.text.TextUtils.TruncateAt.END
                             gravity = Gravity.CENTER
                             insetTop = 0
                             insetBottom = 0
                             minWidth = 0
                             minimumWidth = 0
-                            minHeight = 0
-                            minimumHeight = 0
-                            setPadding(dp(8), dp(4), dp(8), dp(4))
+                            minHeight = dp(56)
+                            minimumHeight = dp(56)
+                            setPadding(dp(8), dp(12), dp(8), dp(12))
                             setOnClickListener {
                                 DynamicActionExecutor.execute(context, scope, spec.action, host)
                             }
                         }
                         val slotWeight = if (fixedCols > 0) 1f else spec.weight
-                        row.addView(b, LinearLayout.LayoutParams(0, dp(48), slotWeight).apply {
+                        row.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, slotWeight).apply {
                             if (fixedCols > 0) {
                                 marginStart = dp(4)
                                 marginEnd = dp(4)
@@ -283,7 +283,7 @@ class StudioDashboardController(
 
     private fun makeBody(msg: String): TextView = TextView(context).apply {
         text = msg
-        textSize = 12.5f
+        textSize = 14f
         setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
         setPadding(0, dp(6), 0, 0)
     }

@@ -28,7 +28,7 @@
                 android:maxLines="1"
                 android:text="Localhost (Loopback)"
                 android:textColor="@color/text_primary"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -38,7 +38,7 @@
                 android:layout_marginStart="8dp"
                 android:text="Local / Tunnel"
                 android:textColor="@color/status_green"
-                android:textSize="11sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <TextView
@@ -47,7 +47,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:fontFamily="monospace"
-            android:text="http://127.0.0.1:3000"
+            android:text="http://127.0.0.1:5000"
             android:textColor="@color/accent_text"
             android:textSize="14sp" />
     </LinearLayout>
@@ -58,5 +58,5 @@
         android:layout_marginStart="8dp"
         android:text="▼"
         android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
+        android:textSize="14sp" />
 </LinearLayout>

@@ -110,7 +110,7 @@ class StudioHomeController(
         )
         b.txtSimpleStatusTitle.text = title
         b.txtSimpleStatusDetail.text = state.statusDetail
-        b.txtSimplePortBadge.text = "Port :${state.port}"
+        b.txtSimplePortBadge.text = "Port ${state.port}"
 
         val canStart = state.status == ServerStatus.STOPPED || state.status == ServerStatus.ERROR
         val canStop = state.status == ServerStatus.RUNNING || state.status == ServerStatus.STARTING
@@ -122,11 +122,12 @@ class StudioHomeController(
         b.btnOpenSimpleWebUi.isEnabled = canRestart
         b.btnOpenSimpleBrowser.isEnabled = canRestart
 
-        b.btnSimpleStart.alpha = if (canStart) 1f else 0.55f
-        b.btnSimpleStop.alpha = if (canStop) 1f else 0.55f
-        b.btnSimpleRestart.alpha = if (canRestart) 1f else 0.55f
-        b.btnOpenSimpleWebUi.alpha = if (canRestart) 1f else 0.55f
-        b.btnOpenSimpleBrowser.alpha = if (canRestart) 1f else 0.55f
+        // Keep only valid actions in the row, including during transitions.
+        b.btnSimpleStart.visibility = if (canStart) View.VISIBLE else View.GONE
+        b.btnSimpleStop.visibility = if (canStop) View.VISIBLE else View.GONE
+        b.btnSimpleRestart.visibility = if (canRestart) View.VISIBLE else View.GONE
+        b.btnOpenSimpleWebUi.visibility = if (canRestart) View.VISIBLE else View.GONE
+        b.btnOpenSimpleBrowser.visibility = b.btnOpenSimpleWebUi.visibility
 
         if (state.status == ServerStatus.RUNNING || latestAddresses.isEmpty()) {
             refreshIpv4Addresses(showToast = false)

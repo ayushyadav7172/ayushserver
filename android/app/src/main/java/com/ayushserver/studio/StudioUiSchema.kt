@@ -6,11 +6,11 @@ import org.json.JSONObject
 import java.io.File
 
 data class UiThemeSchema(
-    val showParticles: Boolean = true,
+    val showParticles: Boolean = false,
     val cardCornerRadiusDp: Float = 14f,
     val accentColor: String = "",
-    val switchOnColor: String = "#16A34A",
-    val switchOffColor: String = "#DC2626"
+    val switchOnColor: String = "#087669",
+    val switchOffColor: String = "#687888"
 )
 
 data class UiHeaderSchema(
@@ -191,11 +191,11 @@ object StudioUiRepository {
 
         val themeObj = root.optJSONObject("theme") ?: JSONObject()
         val themeSchema = UiThemeSchema(
-            showParticles = themeObj.optBoolean("showParticles", true),
+            showParticles = themeObj.optBoolean("showParticles", false),
             cardCornerRadiusDp = themeObj.optDouble("cardCornerRadiusDp", 14.0).toFloat().coerceIn(4f, 28f),
             accentColor = themeObj.optString("accentColor", "").trim(),
-            switchOnColor = themeObj.optString("switchOnColor", "#16A34A").trim().ifBlank { "#16A34A" },
-            switchOffColor = themeObj.optString("switchOffColor", "#DC2626").trim().ifBlank { "#DC2626" }
+            switchOnColor = themeObj.optString("switchOnColor", "#087669").trim().ifBlank { "#087669" },
+            switchOffColor = themeObj.optString("switchOffColor", "#687888").trim().ifBlank { "#687888" }
         )
 
         val headerObj = root.optJSONObject("header") ?: JSONObject()
@@ -560,10 +560,10 @@ object StudioUiRepository {
     private const val FALLBACK_SCHEMA_JSON = """
     {
       "schemaVersion": 2,
-      "uiVersion": "1.9.1-dev",
-      "appTitle": "AyushServer SHTTPS",
-      "appSubtitle": "Simple HTTP Server (:5000) • Media Player",
-      "theme": {"showParticles":true,"cardCornerRadiusDp":14,"switchOnColor":"#16A34A","switchOffColor":"#DC2626"},
+      "uiVersion": "1.9.1-dev1",
+      "appTitle": "AyushServer",
+      "appSubtitle": "File server & media player",
+      "theme": {"showParticles":false,"cardCornerRadiusDp":14,"switchOnColor":"#087669","switchOffColor":"#687888"},
       "header": {"showSyncButton":false,"syncButtonText":"Sync UI","autoCheckSyncOnLaunch":false},
       "navigation": [
         {"id":"home","title":"Home","enabled":true,"icon":"home"},
@@ -574,7 +574,7 @@ object StudioUiRepository {
       "mediaStudio": {"title":"Media","subtitle":"","quickPresets":[],"operations":[],"customCommands":[]},
       "pdfStudio": {"title":"PDF","subtitle":"","tools":[]},
       "imageStudio": {"title":"Image","subtitle":"","tools":[]},
-      "dashboard": {"title":"Settings & Tools","subtitle":"FFmpeg engine, app updates, theme, live player sync & storage.","blocks":[]}
+      "dashboard": {"title":"Settings","subtitle":"Manage the app and media tools.","blocks":[]}
     }
     """
 }

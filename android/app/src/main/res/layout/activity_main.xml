@@ -35,9 +35,9 @@
                     android:id="@+id/txtAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="AyushServer SHTTPS"
+                    android:text="AyushServer"
                     android:textColor="@color/text_primary"
-                    android:textSize="21sp"
+                    android:textSize="24sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -45,22 +45,23 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Simple HTTP Server (:5000) • Media Player • GitHub Sync"
+                    android:text="File server &amp; media player"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSyncUiHeader"
                 style="@style/Widget.AyushServer.Button.Tonal"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minWidth="0dp"
                 android:paddingHorizontal="12dp"
                 android:text="Sync UI"
-                android:textSize="12sp" />
+                android:textSize="14sp" />
         </LinearLayout>
 
         <TextView
@@ -73,7 +74,7 @@
             android:paddingHorizontal="12dp"
             android:paddingVertical="8dp"
             android:textColor="@color/accent_text"
-            android:textSize="12sp"
+            android:textSize="14sp"
             android:visibility="gone" />
 
         <!-- Tab Content Container -->
@@ -123,7 +124,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="SHTTPS &amp; Player Logs"
+                        android:text="Activity log"
                         android:textColor="@color/text_primary"
                         android:textSize="17sp"
                         android:textStyle="bold" />
@@ -132,26 +133,28 @@
                         android:id="@+id/btnMainCopyLogs"
                         style="@style/Widget.AyushServer.Button.Tonal"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
+                        android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginEnd="8dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:minWidth="0dp"
                         android:paddingHorizontal="12dp"
                         android:text="Copy"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnMainClearLogs"
                         style="@style/Widget.AyushServer.Button.Outlined"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
+                        android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:minWidth="0dp"
                         android:paddingHorizontal="12dp"
                         android:text="Clear"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
                 </LinearLayout>
 
                 <ScrollView
@@ -167,7 +170,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:fontFamily="monospace"
-                        android:text="Start SHTTPS Server to view live HTTP, file browser, and FFmpeg logs."
+                        android:text="Start the server to see requests and playback activity."
                         android:textColor="@color/text_primary"
                         android:textIsSelectable="true"
                         android:textSize="11.5sp" />
@@ -204,8 +207,8 @@
             android:id="@+id/bottomNav"
             style="@style/Widget.AyushServer.BottomNavigationView"
             android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:background="@color/bg_primary"
+            android:layout_height="68dp"
+            android:background="@color/bg_card"
             app:itemActiveIndicatorStyle="@null"
             app:itemIconTint="@color/bottom_nav_item_tint"
             app:itemRippleColor="@color/bg_secondary"

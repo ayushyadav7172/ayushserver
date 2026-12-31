@@ -20,8 +20,8 @@ class StudioUiSchemaTest {
 
         val schema = StudioUiRepository.parseSchema(file.readText(), "Test")
         assertTrue(schema.uiVersion.startsWith("1.9."))
-        assertEquals("#16A34A", schema.theme.switchOnColor)
-        assertEquals("#DC2626", schema.theme.switchOffColor)
+        assertEquals("#087669", schema.theme.switchOnColor)
+        assertEquals("#687888", schema.theme.switchOffColor)
         assertEquals(2, schema.schemaVersion)
         assertEquals(3, schema.navigation.size)
         assertEquals(listOf("home", "logs", "dashboard"), schema.navigation.map { it.id })

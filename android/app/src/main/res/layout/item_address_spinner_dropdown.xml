@@ -30,7 +30,7 @@
             android:layout_marginStart="8dp"
             android:text="LAN Active"
             android:textColor="@color/status_green"
-            android:textSize="11sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <TextView

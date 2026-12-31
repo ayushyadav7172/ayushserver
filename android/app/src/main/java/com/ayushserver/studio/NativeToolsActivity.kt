@@ -68,14 +68,14 @@ class NativeToolsActivity : AppCompatActivity() {
             }
         }
         titleCol.addView(TextView(this).apply {
-            text = "Native Tools & Engines"
+            text = "Media tools"
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_primary))
         })
         txtSummary = TextView(this).apply {
             text = "Inspecting SHTTPS FFmpeg & FFprobe media engines..."
-            textSize = 12.5f
+            textSize = 14f
             setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_secondary))
             setPadding(0, dp(3), 0, 0)
         }
@@ -85,7 +85,7 @@ class NativeToolsActivity : AppCompatActivity() {
             this,
             UiButtonSpec(label = "Close", style = "outlined")
         ).apply {
-            textSize = 12f
+            textSize = 14f
             minWidth = 0
             minimumWidth = 0
             setOnClickListener { finish() }
@@ -104,7 +104,7 @@ class NativeToolsActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         actionHdr.addView(TextView(this).apply {
-            text = "GitHub Sync & Termux Repo"
+            text = "Tool updates"
             textSize = 14.5f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_primary))
@@ -119,8 +119,8 @@ class NativeToolsActivity : AppCompatActivity() {
         actionInner.addView(actionHdr)
 
         txtRepoNote = TextView(this).apply {
-            text = "FFmpeg + FFprobe power SHTTPS Media Player streaming, Remux & subtitle extraction."
-            textSize = 12f
+            text = "FFmpeg and FFprobe handle streaming, audio tracks and subtitles."
+            textSize = 14f
             setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_secondary))
             setPadding(0, dp(6), 0, 0)
         }
@@ -294,7 +294,7 @@ class NativeToolsActivity : AppCompatActivity() {
         }
         inner.addView(TextView(this).apply {
             text = metaText
-            textSize = 12f
+            textSize = 14f
             setTextColor(ContextCompat.getColor(this@NativeToolsActivity, R.color.text_secondary))
             setPadding(0, dp(6), 0, 0)
         })
@@ -409,7 +409,7 @@ class NativeToolsActivity : AppCompatActivity() {
         }
         return TextView(this).apply {
             text = if (isSystem) "SYSTEM TOOL" else "USER TOOL"
-            textSize = 10f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(fgColor)
             background = badgeBg

@@ -64,13 +64,13 @@ object DynamicActionExecutor {
         val wrapped = ContextThemeWrapper(context, R.style.Widget_AyushServer_Button_ServerAction)
         return MaterialButton(wrapped, null, com.google.android.material.R.attr.materialButtonStyle).apply {
             text = idleLabel
-            textSize = 12f
+            textSize = 14f
             isAllCaps = false
             isSingleLine = true
             minWidth = 0
             minimumWidth = 0
-            minHeight = (36 * density).toInt()
-            minimumHeight = (36 * density).toInt()
+            minHeight = (48 * density).toInt()
+            minimumHeight = (48 * density).toInt()
             setPadding((12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), (4 * density).toInt())
             setActionPhase(
                 context,

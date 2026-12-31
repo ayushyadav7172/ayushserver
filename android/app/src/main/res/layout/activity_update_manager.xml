@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@color/bg_primary">
 
-    <com.ayushserver.studio.ParticleBackgroundView
+    <com.ayushserver.studio.ParticleBackgroundView android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
@@ -23,7 +23,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Update Manager"
+                android:text="App updates"
                 android:textColor="@color/text_primary"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -48,15 +48,17 @@
                     android:id="@+id/btnCheckUpdates"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Check GitHub Releases" />
+                    android:text="Check for updates" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBackupDbNow"
                     style="@style/Widget.AyushServer.Button.Outlined"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:text="Backup DB" />
@@ -107,12 +109,13 @@
                         android:fontFamily="monospace"
                         android:text="Download Core Runtime (Node.js + Backend) once; preserved across future APK updates."
                         android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnInstallCoreRuntime"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginTop="10dp"
                         android:text="Install Core Runtime (Node.js + Backend)" />
 
@@ -121,6 +124,7 @@
                         style="@style/Widget.AyushServer.Button.Outlined"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginTop="8dp"
                         android:text="Install Everything (Core + FFmpeg + PDF Tools)" />
                 </LinearLayout>
@@ -158,13 +162,14 @@
                         android:fontFamily="monospace"
                         android:text="Update SHTTPS Media Player &amp; app UI directly from GitHub main branch without reinstalling the APK."
                         android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCheckProjectSync"
                         style="@style/Widget.AyushServer.Button.Outlined"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginTop="10dp"
                         android:text="Check Project Changes (main)" />
 
@@ -172,6 +177,7 @@
                         android:id="@+id/btnApplyProjectSync"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginTop="8dp"
                         android:enabled="false"
                         android:text="Sync Project Code (No APK Reinstall)"
@@ -197,7 +203,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="App APK Releases (GitHub Releases)"
+                        android:text="Available update"
                         android:textColor="@color/text_primary"
                         android:textSize="16sp"
                         android:textStyle="bold" />
@@ -207,7 +213,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Tap Check GitHub Releases to check for APK or full bundle releases."
+                        android:text="Check GitHub for the latest version."
                         android:textColor="@color/text_primary"
                         android:textSize="14sp" />
 
@@ -218,15 +224,16 @@
                         android:layout_marginTop="10dp"
                         android:text=""
                         android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnInstallApkUpdate"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginTop="12dp"
                         android:enabled="false"
-                        android:text="Download &amp; Install APK Update"
+                        android:text="Download and install"
                         android:visibility="gone" />
 
                     <com.google.android.material.button.MaterialButton
@@ -234,6 +241,7 @@
                         style="@style/Widget.AyushServer.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginTop="8dp"
                         android:enabled="false"
                         android:text="Download &amp; Apply Backend Bundle Update"
@@ -273,13 +281,14 @@
                         android:fontFamily="monospace"
                         android:text="Checking installed tools..."
                         android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCheckTermuxTools"
                         style="@style/Widget.AyushServer.Button.Outlined"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginTop="10dp"
                         android:text="Check Termux APT Repo" />
 
@@ -287,6 +296,7 @@
                         android:id="@+id/btnUpdateTermuxTools"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                         android:layout_marginTop="8dp"
                         android:enabled="false"
                         android:text="Update Native Tools from Termux Repo"

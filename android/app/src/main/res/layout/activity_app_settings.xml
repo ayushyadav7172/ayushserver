@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@color/bg_primary">
 
-    <com.ayushserver.studio.ParticleBackgroundView
+    <com.ayushserver.studio.ParticleBackgroundView android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
@@ -36,7 +36,7 @@
                 android:fontFamily="monospace"
                 android:text="AyushServer Studio"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:textSize="14sp" />
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
@@ -65,9 +65,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Choose Warm Cream Light, Pure Black Dark, or System Default appearance."
+                        android:text="Choose how AyushServer looks on this device."
                         android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
 
                     <RadioGroup
                         android:id="@+id/radioGroupTheme"
@@ -83,7 +83,7 @@
                             android:layout_marginBottom="6dp"
                             android:background="@drawable/bg_unselected_row"
                             android:paddingHorizontal="10dp"
-                            android:text="System Default (Auto)"
+                            android:text="Use device theme"
                             android:textColor="@color/text_primary" />
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
@@ -93,7 +93,7 @@
                             android:layout_marginBottom="6dp"
                             android:background="@drawable/bg_unselected_row"
                             android:paddingHorizontal="10dp"
-                            android:text="Dark Theme (Pure Black &amp; Gold)"
+                            android:text="Dark"
                             android:textColor="@color/text_primary" />
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
@@ -102,7 +102,7 @@
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_unselected_row"
                             android:paddingHorizontal="10dp"
-                            android:text="Light Theme (Warm Cream &amp; Olive)"
+                            android:text="Light"
                             android:textColor="@color/text_primary" />
                     </RadioGroup>
                 </LinearLayout>

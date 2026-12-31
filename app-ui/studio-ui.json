@@ -1,14 +1,14 @@
 {
   "schemaVersion": 2,
-  "uiVersion": "1.9.1-dev",
-  "appTitle": "AyushServer SHTTPS",
-  "appSubtitle": "Simple HTTP Server (:5000) • Media Player",
+  "uiVersion": "1.9.1-dev1",
+  "appTitle": "AyushServer",
+  "appSubtitle": "File server & media player",
   "announcement": "",
   "theme": {
-    "showParticles": true,
+    "showParticles": false,
     "cardCornerRadiusDp": 14,
-    "switchOnColor": "#16A34A",
-    "switchOffColor": "#DC2626"
+    "switchOnColor": "#087669",
+    "switchOffColor": "#687888"
   },
   "header": {
     "showSyncButton": false,
@@ -40,8 +40,8 @@
     ]
   },
   "dashboard": {
-    "title": "Settings & Tools",
-    "subtitle": "FFmpeg engine, app updates, theme, live player sync & storage.",
+    "title": "Settings",
+    "subtitle": "Manage the app and media tools.",
     "showRefreshButton": false,
     "showSyncButton": false,
     "showSimpleServerCard": false,
@@ -73,10 +73,10 @@
       {
         "id": "sync_card",
         "type": "sync_card",
-        "title": "GitHub Live Sync (Player & UI)",
+        "title": "Web interface",
         "visible": true,
         "buttons": [
-          { "id": "sync_now", "label": "Sync Now", "style": "action_green", "action": "sync_github" }
+          { "id": "sync_now", "label": "Sync now", "style": "action_green", "action": "sync_github" }
         ]
       }
     ]

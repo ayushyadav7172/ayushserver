@@ -34,7 +34,7 @@
                 android:fontFamily="monospace"
                 android:text="v1.8.1 • Open Source (MIT + LGPL-2.1)"
                 android:textColor="@color/accent_text"
-                android:textSize="12sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -49,6 +49,7 @@
                 style="@style/Widget.AyushServer.Button.Tonal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                 android:layout_marginTop="16dp"
                 android:text="GitHub Repository" />
 
@@ -61,13 +62,14 @@
                 android:gravity="center"
                 android:text="https://github.com/ayushyadav7172/ayushserver"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAboutWebsite"
                 style="@style/Widget.AyushServer.Button.Primary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                 android:layout_marginTop="12dp"
                 android:text="Open Website (ayushserver.dpdns.org)" />
 
@@ -79,13 +81,14 @@
                 android:gravity="center"
                 android:text="https://ayushserver.dpdns.org"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAboutClose"
                 style="@style/Widget.AyushServer.Button.Outlined"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                 android:layout_marginTop="16dp"
                 android:text="Close" />
         </LinearLayout>

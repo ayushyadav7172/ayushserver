@@ -1,36 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- YouTube Pure AMOLED Black & Crisp White (Dark Theme) -->
-    <color name="bg_primary">#000000</color>
-    <color name="bg_card">#0F0F0F</color>
-    <color name="bg_secondary">#1A1A1A</color>
-    <color name="bg_elevated">#1F1F1F</color>
-    <color name="bg_muted">#272727</color>
+    <color name="bg_primary">#0C141A</color>
+    <color name="bg_card">#152129</color>
+    <color name="bg_secondary">#1C2D37</color>
+    <color name="bg_elevated">#22333D</color>
+    <color name="bg_muted">#2B414A</color>
 
-    <color name="accent_primary">#FFFFFF</color>
-    <color name="accent_secondary">#D9D9D9</color>
-    <color name="accent_fg">#0F0F0F</color>
-    <color name="accent_text">#F1F1F1</color>
-    <color name="accent_blue">#3EA6FF</color>
+    <color name="accent_primary">#76D9C6</color>
+    <color name="accent_secondary">#8ECCBF</color>
+    <color name="accent_fg">#052F29</color>
+    <color name="accent_text">#80DECE</color>
+    <color name="accent_blue">#97CDFF</color>
 
-    <color name="selected_bg">#FFFFFF</color>
-    <color name="selected_fg">#0F0F0F</color>
+    <color name="selected_bg">#76D9C6</color>
+    <color name="selected_fg">#052F29</color>
 
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#AAAAAA</color>
-    <color name="stroke_subtle">#2E2E2E</color>
+    <color name="text_primary">#EDF5F8</color>
+    <color name="text_secondary">#B1C4CC</color>
+    <color name="stroke_subtle">#344851</color>
 
-    <color name="status_green">#22C55E</color>
-    <color name="status_amber">#F59E0B</color>
-    <color name="status_red">#EF4444</color>
+    <color name="status_green">#63DDB0</color>
+    <color name="status_amber">#FFC66C</color>
+    <color name="status_red">#FF939E</color>
 
     <!-- Server action buttons (Dark) -->
-    <color name="action_start_green">#16A34A</color>
-    <color name="action_start_green_pressed">#15803D</color>
-    <color name="action_stop_red">#DC2626</color>
+    <color name="action_start_green">#087669</color>
+    <color name="action_start_green_pressed">#07574D</color>
+    <color name="action_stop_red">#B83242</color>
     <color name="action_stop_red_pressed">#B91C1C</color>
     <color name="action_idle_red_stroke">#F87171</color>
-    <color name="action_restart_blue">#3B82F6</color>
+    <color name="action_restart_blue">#365A74</color>
     <color name="action_restart_blue_pressed">#2563EB</color>
     <color name="action_disabled_fg">#787878</color>
 
