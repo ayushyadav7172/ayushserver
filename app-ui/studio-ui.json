@@ -288,8 +288,7 @@
             "action": "open_webview:/shttps-static-public/status/monitor.html",
             "icon": "info"
           }
-        ],
-        "openOnSelect": true
+        ]
       },
       "details": {
         "title": "Server details",
