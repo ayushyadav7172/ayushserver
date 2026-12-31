@@ -1,0 +1,47 @@
+name: Publish signed AyushServer 2.0.1-dev5
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-2.0.1-dev5.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.repository == 'ayushyadav7172/ayushserver'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            release
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 53015470945
+          github-token: ${{ github.token }}
+          name: AyushServer-Android-ARM64
+          path: dist
+      - name: Apply offline signing changes and verify exact APK
+        working-directory: dist
+        run: |
+          set -eu
+          echo "91e0b4f65998e1ecb0df840dcaa75fa346b0552357e7480b05b93cc223f73b01  AyushServer-release.apk" | sha256sum -c -
+          git -C .. apply --no-index --directory=dist -p2 release/2.0.1-dev5/offline-signature.patch
+          echo "ec788a84f740a561ab0635800abdeb175f43091f44407e891a92a42e1c5a91d8  AyushServer-release.apk" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$SIGNER" verify --verbose --print-certs AyushServer-release.apk > cert.txt
+          cat cert.txt
+          tr -d ': ' < cert.txt | grep -Fi '0235c29d4d058d71f6b8100181d6761b1da1e881cdd633ad6f9e1d00a1e6298a'
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
+          "$AAPT" dump badging AyushServer-release.apk > badging.txt
+          grep -F "package: name='com.ayushserver.studio' versionCode='52' versionName='2.0.1-dev5'" badging.txt
+      - name: Publish stable release from tested main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.0.1-dev5 dist/AyushServer-release.apk dist/SHA256SUMS.txt \
+            --repo ayushyadav7172/ayushserver --target "$GITHUB_SHA" --latest \
+            --title 'AyushServer v2.0.1-dev5 (Stable)' \
+            --notes-file release/2.0.1-dev5/notes.md
