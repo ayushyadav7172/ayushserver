@@ -2,7 +2,7 @@ name: Publish signed AyushServer 2.0.1-dev1
 on:
   push:
     branches: [main]
-    paths: ['release/2.0.1-dev1/offline-signature.patch']
+    paths: ['.github/workflows/publish-2.0.1-dev1.yml']
 permissions:
   actions: read
   contents: write
@@ -39,6 +39,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create v2.0.1-dev1 dist/AyushServer-release.apk dist/SHA256SUMS.txt \
-            --repo ayushyadav7172/ayushserver --target 97781f32b3f13b407f88090ab2f0d2082801eb15 --latest \
+            --repo ayushyadav7172/ayushserver --target "$GITHUB_SHA" --latest \
             --title 'AyushServer v2.0.1-dev1 (Stable)' \
             --notes-file release/2.0.1-dev1/notes.md
