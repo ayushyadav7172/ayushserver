@@ -1,6 +1,9 @@
 name: Android live UI smoke test
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ui-smoke.yml']
 
 permissions:
   contents: read
@@ -81,3 +84,44 @@ jobs:
           echo '{}' | adb shell -T run-as "$pkg" tee files/server/app-ui/studio-ui.json >/dev/null
           launch
           grep -q 'Start server' /tmp/tree.xml
+          python3 - <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          def adb(*args): return subprocess.check_output(['adb',*args],text=True)
+          def tree():
+              adb('shell','uiautomator','dump','/sdcard/view.xml')
+              raw=adb('exec-out','cat','/sdcard/view.xml')
+              return ET.fromstring(raw)
+          def tap(label):
+              for attempt in range(5):
+                  root=tree()
+                  node=next((n for n in root.iter('node') if n.get('text','').strip().casefold()==label.casefold()),None)
+                  if node is not None:
+                      x,y,u,v=map(int,re.findall(r'\d+',node.get('bounds')))
+                      adb('shell','input','tap',str((x+u)//2),str((y+v)//2))
+                      time.sleep(1)
+                      return
+                  size=adb('shell','wm','size')
+                  w,h=map(int,re.findall(r'(\d+)x(\d+)',size)[-1])
+                  adb('shell','input','swipe',str(w//2),str(int(h*.78)),str(w//2),str(int(h*.3)),'300')
+              raise RuntimeError('Could not find '+label)
+          def expect(text):
+              assert any(text.casefold() in n.get('text','').casefold() for n in tree().iter('node')),text
+          tap('Settings')
+          tap('Server tools')
+          expect('Connected devices')
+          expect('Battery protection')
+          expect('Auto-stop timer')
+          expect('Backup settings')
+          tap('Battery protection · Off')
+          expect('Enable protection')
+          expect('Battery temperature')
+          tap('Cancel')
+          tap('Server tools')
+          tap('Auto-stop timer · Off')
+          expect('Minutes from server start')
+          tap('Cancel')
+          tap('Connected devices')
+          expect('HTTP outbound bytes')
+          expect('No recent HTTP clients')
+          tap('Close')
+          PY
