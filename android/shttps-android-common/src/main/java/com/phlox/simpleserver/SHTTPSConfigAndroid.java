@@ -9,6 +9,7 @@ import com.phlox.server.utils.SHTTPSLoggerProxy;
 import com.phlox.server.utils.docfile.DocumentFile;
 import com.phlox.simpleserver.middleware.intentsenders.IntentSender;
 import com.phlox.simpleserver.utils.KeyStoreCrypt;
+import com.phlox.simpleserver.utils.FolderSourcePolicy;
 import com.phlox.simpleserver.utils.SHTTPSPlatformUtils;
 import com.phlox.simpleserver.utils.docfile.MediaStoreFileCollectionFile;
 import com.phlox.simpleserver.utils.docfile.TreeDocumentFile;
@@ -54,6 +55,13 @@ public class SHTTPSConfigAndroid implements SHTTPSConfig {
                 String name = relativePath.substring(relativePath.lastIndexOf('/') + 1);
                 return new MediaStoreFileCollectionFile(context, null, Uri.parse(rootDirStr), name, relativePath);
             } else if (rootDirStr.startsWith("content:")) {
+                if (FolderSourcePolicy.isGoogleDrive(context, Uri.parse(rootDirStr))) {
+                    logger.i("Replacing previously selected Google Drive root with an empty local share");
+                    File localShare = new File(context.getFilesDir(), "local-share");
+                    localShare.mkdirs();
+                    setRootDir(localShare.getAbsolutePath());
+                    return DocumentFile.fromFile(localShare);
+                }
                 DocumentFile root = TreeDocumentFile.fromTreeUri(context, Uri.parse(rootDirStr));
                 if (root == null) {
                     // A non-tree content URI used to crash here, and it was persisted before the

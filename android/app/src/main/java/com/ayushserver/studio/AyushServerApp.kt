@@ -12,6 +12,7 @@ import com.phlox.simpleserver.SHTTPSConfigAndroid
 import com.phlox.simpleserver.database.DatabaseFabricAndroid
 import com.phlox.simpleserver.utils.AndroidLogger
 import com.phlox.simpleserver.utils.PlatformUtilsAndroid
+import com.phlox.simpleserver.utils.FolderSourcePolicy
 import java.io.File
 
 class AyushServerApp : Application() {
@@ -155,6 +156,7 @@ class AyushServerApp : Application() {
                 config.setRootDir(filesDir.absolutePath)
             }
 
+            FolderSourcePolicy.releaseDrivePermissions(this)
             val databaseFabric = DatabaseFabricAndroid(this, utils)
             SHTTPSApp.init(config, utils, databaseFabric)
 
